@@ -7,7 +7,6 @@ import { execSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { ipcMain, type BrowserWindow } from 'electron';
 import { startHookServer, stopHookServer, CLI_REFERENCE } from '../../../hookServer';
 import { getApiPort } from '../../../apiPort';
 import { getCliReferencePath } from '../../../cliReferencePath';
@@ -27,8 +26,10 @@ import { defaultSandboxSettingKey, sandboxCliAccessSettingKey, type SandboxSpec 
 import { installHomeChatWakes } from '../../../chat/wake';
 import { installAskNodes } from '../../../chat/askNodes';
 import { getNonoProfile } from '../../../sandbox/nono/config';
+import { registerSandboxProviders } from '../../../sandbox';
 import { decide, decisions, ended } from '../../../decisions';
 import { initCliPanels } from '../../../cliPanels';
+import { invoke, onPush } from '../../../ipc/helpers';
 import type { CliAskOp } from '../../../types';
 import { HOME_CHAT_SETTING_KEYS, type HomeChatState } from '../../../chat/preferences';
 import { transcriptText, type AskNode, type ChatSnapshot, type UserMessageNode } from '../../../chat/model';
@@ -43,17 +44,13 @@ vi.mock('../../../ptyManager', () => ({
 }));
 
 const pushes: [string, ...unknown[]][] = [];
-const window = {
-  isDestroyed: () => false,
-  webContents: { send: (channel: string, ...args: unknown[]) => pushes.push([channel, ...args]) },
-} as unknown as BrowserWindow;
+onPush((channel, args) => pushes.push([channel, ...args]));
 
 const CASSETTE = 'home-chat-claude';
 const originalPath = process.env.PATH;
 let repo: string;
 let chat: string;
 let token: string;
-let respond: Parameters<typeof ipcMain.handle>[1];
 
 async function api(method: string, route: string, body?: Record<string, unknown>) {
   const res = await fetch(`http://127.0.0.1:${getApiPort()}/api/${route}`, {
@@ -99,12 +96,12 @@ beforeAll(async () => {
     HOME_CHAT_SETTING_KEYS.wake,
     JSON.stringify({ turnEnded: false, asked: false, taskMoved: true, hookFailed: false }),
   );
+  registerSandboxProviders();
   installHomeChatWakes();
   installAskNodes();
   installHomeChat();
-  await startHookServer(window);
-  initCliPanels(window);
-  respond = vi.mocked(ipcMain.handle).mock.calls.find(([channel]) => channel === 'cli-asks:respond')![1];
+  await startHookServer();
+  initCliPanels();
   const home = await startHomeChat();
   chat = home.info.id;
   await until(() => chatHost.snapshot(chat)?.info.status === 'idle', 'Chat to start');
@@ -176,7 +173,7 @@ describe('what Chat can do', () => {
     const deciding = decide(ask.id, { kind: 'run' });
     const op = await until(() => pushes.find(([channel]) => channel === 'cli:ask-op')?.[1] as CliAskOp, 'the run');
     expect(op).toMatchObject({ askId: ask.id, fromPtyId: chat, ask: { command: "echo 'from the host'" } });
-    await respond({} as never, op.requestId, { ok: true, started: 'running' });
+    await invoke('cli-asks:respond', [op.requestId, { ok: true, started: 'running' }]);
     await deciding;
     expect(line()).toMatchObject({ state: 'running', startedAt: expect.any(Number) });
     ended(ask.id, { exitCode: 0, output: 'from the host' });

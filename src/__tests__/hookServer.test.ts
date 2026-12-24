@@ -6,7 +6,6 @@ import * as os from 'node:os';
 import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import * as ts from 'typescript';
-import type { BrowserWindow } from 'electron';
 
 import {
   startHookServer,
@@ -19,12 +18,12 @@ import {
   PI_EXTENSION,
   OPENCODE_WRAPPER,
   OPENCODE_PLUGIN,
-  NONO_SHIM,
   CLI_REFERENCE,
 } from '../hookServer';
 import { getApiPort } from '../apiPort';
 import { getCliReferencePath } from '../cliReferencePath';
 import { issueToken, revokeAllTokens } from '../apiAuth';
+import { onPush } from '../ipc/helpers';
 
 const hasZsh = (() => {
   try {
@@ -37,6 +36,7 @@ const hasZsh = (() => {
 
 // Mutable homedir for install tests — must be declared before vi.mock
 let _testHomedir = '';
+let _testBundle = '';
 
 vi.mock('node:os', async (importOriginal) => {
   const actual = await importOriginal<typeof os>();
@@ -52,6 +52,9 @@ vi.mock('node:os', async (importOriginal) => {
 vi.mock('../paths', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../paths')>()),
   getWrapperBinDir: () => path.join(_testHomedir || os.homedir(), '.config', 'Ouijit', 'bin'),
+  getCliCommandPath: () => path.join(_testHomedir || os.homedir(), '.config', 'Ouijit', 'bin', 'ouijit'),
+  resolveBundledBinary: (name: string) =>
+    _testBundle && fs.existsSync(path.join(_testBundle, name)) ? path.join(_testBundle, name) : name,
 }));
 
 vi.mock('../ptyManager', () => ({
@@ -66,12 +69,7 @@ interface HookSettings {
 }
 
 const mockSend = vi.fn();
-function createMockWindow(destroyed = false) {
-  return {
-    isDestroyed: () => destroyed,
-    webContents: { send: mockSend },
-  } as unknown as BrowserWindow;
-}
+let stopListening = () => {};
 
 /**
  * Auth-aware POST helper. Infers the ptyId from the body and issues a
@@ -109,10 +107,12 @@ let tmpHome: string;
 
 beforeEach(() => {
   mockSend.mockClear();
+  stopListening = onPush((channel, args) => mockSend(channel, ...args));
   tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), 'hookserver-test-'));
 });
 
 afterEach(async () => {
+  stopListening();
   await stopHookServer();
   revokeAllTokens();
   fs.rmSync(tmpHome, { recursive: true, force: true });
@@ -154,24 +154,21 @@ describe('CLI_REFERENCE', () => {
 
 describe('startHookServer', () => {
   test('resolves with port > 0 once listening', async () => {
-    const win = createMockWindow();
-    await startHookServer(win);
+    await startHookServer();
     expect(getApiPort()).toBeGreaterThan(0);
   });
 
   test('calling twice is a no-op', async () => {
-    const win = createMockWindow();
-    await startHookServer(win);
+    await startHookServer();
     const port1 = getApiPort();
-    await startHookServer(win);
+    await startHookServer();
     expect(getApiPort()).toBe(port1);
   });
 });
 
 describe('stopHookServer', () => {
   test('stops listening and resets state', async () => {
-    const win = createMockWindow();
-    await startHookServer(win);
+    await startHookServer();
     const port = getApiPort();
     await stopHookServer();
 
@@ -190,7 +187,7 @@ describe('HTTP server', () => {
   let port: number;
 
   beforeEach(async () => {
-    await startHookServer(createMockWindow());
+    await startHookServer();
     port = getApiPort();
   });
 
@@ -278,7 +275,7 @@ describe('status action', () => {
   let port: number;
 
   beforeEach(async () => {
-    await startHookServer(createMockWindow());
+    await startHookServer();
     port = getApiPort();
   });
 
@@ -306,15 +303,6 @@ describe('status action', () => {
     await post(port, { action: 'status', ptyId: 123, status: 'thinking' });
     expect(mockSend).not.toHaveBeenCalled();
   });
-
-  test('does not send when window is destroyed', async () => {
-    await stopHookServer();
-    await startHookServer(createMockWindow(true));
-    port = getApiPort();
-
-    await post(port, { action: 'status', ptyId: 'pty-123', status: 'thinking' });
-    expect(mockSend).not.toHaveBeenCalled();
-  });
 });
 
 // ── Plan detection (removed) ─────────────────────────────────────────
@@ -332,7 +320,7 @@ describe('plan detection', () => {
     fs.mkdirSync(path.join(tmpHome, '.claude', 'plans'), { recursive: true });
     fs.writeFileSync(path.join(tmpHome, '.claude', 'plans', 'a-plan.md'), '# Plan\n');
 
-    await startHookServer(createMockWindow());
+    await startHookServer();
     installWrapper();
 
     expect(fs.existsSync(path.join(binDir, 'ouijit-plan-hook'))).toBe(false);
@@ -464,17 +452,35 @@ describe('installWrapper', () => {
     expect(fs.readFileSync(pluginPath, 'utf-8')).toBe(OPENCODE_PLUGIN);
   });
 
-  test('creates nono shim preferring OUIJIT_NONO_PATH with a PATH fallthrough', () => {
-    installWrapper();
+  test('copies the ouijit command and nono into bin, and replaces them by rename so a running copy stays whole', () => {
+    _testBundle = fs.mkdtempSync(path.join(os.tmpdir(), 'hookserver-bundle-'));
+    try {
+      const bin = path.join(tmpHome, '.config', 'Ouijit', 'bin');
+      fs.writeFileSync(path.join(_testBundle, 'ouijit'), '#!/bin/sh\necho one\n', { mode: 0o755 });
+      fs.writeFileSync(path.join(_testBundle, 'nono'), '#!/bin/sh\necho nono\n', { mode: 0o755 });
+      installWrapper();
 
-    const shimPath = path.join(tmpHome, '.config', 'Ouijit', 'bin', 'nono');
-    const shim = fs.readFileSync(shimPath, 'utf-8');
-    expect(shim).toContain('#!/bin/bash');
-    // Sandboxed sessions: exec the vendored binary the provider injected.
-    expect(shim).toContain('exec "$OUIJIT_NONO_PATH" "$@"');
-    // Everywhere else: resolve the real nono on PATH via the shared resolver.
-    expect(shim).toContain('REAL_BIN=');
-    expect(shim).toContain('exec "$REAL_BIN" "$@"');
+      expect(execFileSync(path.join(bin, 'ouijit'), { encoding: 'utf8' })).toBe('one\n');
+      expect(execFileSync(path.join(bin, 'nono'), { encoding: 'utf8' })).toBe('nono\n');
+      expect(fs.lstatSync(path.join(bin, 'ouijit')).isSymbolicLink()).toBe(false);
+
+      const before = fs.statSync(path.join(bin, 'ouijit')).ino;
+      installWrapper();
+      expect(fs.statSync(path.join(bin, 'ouijit')).ino).toBe(before);
+
+      fs.writeFileSync(path.join(_testBundle, 'ouijit'), '#!/bin/sh\necho two\n');
+      fs.utimesSync(path.join(_testBundle, 'ouijit'), new Date(), new Date(Date.now() + 5000));
+      fs.rmSync(path.join(_testBundle, 'nono'));
+      installWrapper();
+
+      expect(fs.statSync(path.join(bin, 'ouijit')).ino).not.toBe(before);
+      expect(execFileSync(path.join(bin, 'ouijit'), { encoding: 'utf8' })).toBe('two\n');
+      expect(fs.existsSync(path.join(bin, 'nono'))).toBe(false);
+      expect(fs.readdirSync(bin).filter((f) => f.endsWith('.partial'))).toEqual([]);
+    } finally {
+      fs.rmSync(_testBundle, { recursive: true, force: true });
+      _testBundle = '';
+    }
   });
 
   test('creates CLI reference file with command documentation', () => {
@@ -636,47 +642,6 @@ describe('the reference a sandboxed agent loads', () => {
       expect(custom).not.toContain('nono why');
     } finally {
       fs.rmSync(realDir, { recursive: true, force: true });
-    }
-  });
-});
-
-describe('NONO_SHIM', () => {
-  test('execs the vendored binary when OUIJIT_NONO_PATH is set, else the real nono on PATH', () => {
-    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'nono-shim-'));
-    try {
-      const wrapperDir = path.join(tmp, 'wrapper-bin');
-      const realDir = path.join(tmp, 'real-bin');
-      fs.mkdirSync(wrapperDir);
-      fs.mkdirSync(realDir);
-      const shimPath = path.join(wrapperDir, 'nono');
-      fs.writeFileSync(shimPath, NONO_SHIM, { mode: 0o755 });
-
-      // Stand-ins for the vendored binary (as the app resources would hold it)
-      // and a user-installed nono on PATH.
-      const vendored = path.join(tmp, 'vendored-nono');
-      fs.writeFileSync(vendored, '#!/bin/bash\necho VENDORED_OK\nprintf "%s\\n" "$@"\n', { mode: 0o755 });
-      fs.writeFileSync(path.join(realDir, 'nono'), '#!/bin/bash\necho PATH_NONO_OK\n', { mode: 0o755 });
-
-      const fakePath = [wrapperDir, realDir, '/usr/bin', '/bin'].join(':');
-
-      // Sandboxed session: the provider-injected env var wins and argv passes through.
-      const sandboxed = execFileSync('bash', [shimPath, 'why', '--path', '/x'], {
-        env: { PATH: fakePath, HOME: tmp, OUIJIT_NONO_PATH: vendored },
-        encoding: 'utf8',
-        timeout: 10_000,
-      });
-      expect(sandboxed).toContain('VENDORED_OK');
-      expect(sandboxed).toContain('why');
-
-      // Host session (no env var): falls through to the user's nono on PATH.
-      const host = execFileSync('bash', [shimPath, 'why'], {
-        env: { PATH: fakePath, HOME: tmp },
-        encoding: 'utf8',
-        timeout: 10_000,
-      });
-      expect(host).toContain('PATH_NONO_OK');
-    } finally {
-      fs.rmSync(tmp, { recursive: true, force: true });
     }
   });
 });
@@ -899,7 +864,7 @@ describe('ouijit-hook script → hook server integration', () => {
 
   beforeEach(async () => {
     _testHomedir = tmpHome;
-    await startHookServer(createMockWindow());
+    await startHookServer();
     port = getApiPort();
 
     // Install wrapper to get the helper script on disk
@@ -994,7 +959,7 @@ describe('wrapper → ouijit-hook → hook server (end-to-end)', () => {
 
   beforeEach(async () => {
     _testHomedir = tmpHome;
-    await startHookServer(createMockWindow());
+    await startHookServer();
     port = getApiPort();
     installWrapper();
     binDir = path.join(tmpHome, '.config', 'Ouijit', 'bin');

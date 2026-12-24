@@ -135,7 +135,6 @@ export const AlignMenu = memo(function AlignMenu({ projectPath, position, onClos
   );
 
   const tasks = useProjectTasks(projectPath);
-  const displayStates = useTerminalStore((s) => s.displayStates);
 
   const handleGridLayout = useCallback(() => {
     const canvas = useCanvasStore.getState().canvasByProject[projectPath];
@@ -192,6 +191,7 @@ export const AlignMenu = memo(function AlignMenu({ projectPath, position, onClos
     const hGap = 80;
     const vGap = 60;
 
+    const { displayStates } = useTerminalStore.getState();
     const taskToNodes = new Map<number, TerminalNode[]>();
     for (const node of canvas.nodes) {
       const display = displayStates[node.data.ptyId];
@@ -277,7 +277,7 @@ export const AlignMenu = memo(function AlignMenu({ projectPath, position, onClos
 
     useCanvasStore.getState().loadCanvas(projectPath, { ...canvas, nodes: updatedNodes as TerminalNode[] });
     persistCanvas(projectPath);
-  }, [projectPath, tasks, displayStates]);
+  }, [projectPath, tasks]);
 
   const canvasNodes = useCanvasStore((s) => s.canvasByProject[projectPath]?.nodes);
   const selectedCount = canvasNodes?.filter((n) => n.selected).length ?? 0;

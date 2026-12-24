@@ -105,7 +105,7 @@ import type {
 } from '../sandbox/types';
 import type { HookStatusEntry } from '../hookStatus';
 import type { HealthStatus } from '../healthCheck';
-import type { CaptureNavigatePayload } from '../capture/types';
+import type { CaptureNavigatePayload, CaptureShot, CaptureShotRequest } from '../capture/types';
 import type {
   ChatAgentId,
   ChatAnswer,
@@ -144,7 +144,8 @@ export interface IpcInvokeContract {
   'clone:cancel': { args: [projectPath: string]; return: void };
   'clone:retry': { args: [projectPath: string]; return: StartCloneResult };
   'show-folder-picker': { args: [options?: FolderPickerOptions]; return: { canceled: boolean; filePaths: string[] } };
-  'projects:get-default-folder': { args: []; return: string };
+  /** `on`, a path on another machine such as its `ssh://host/~`, routes the call there; this machine ignores it. */
+  'projects:get-default-folder': { args: [on?: string]; return: string };
   'projects:prepare-folder-change': { args: [newFolder: string]; return: ProjectsFolderChangePlan };
   'projects:apply-folder-change': {
     args: [newFolder: string, action: ProjectsFolderChangeAction];
@@ -241,7 +242,7 @@ export interface IpcInvokeContract {
     return: { success: boolean; error?: string };
   };
   'task:save-attachment': {
-    args: [data: Uint8Array, ext: string];
+    args: [data: Uint8Array, name: string];
     return: { success: boolean; path?: string; error?: string };
   };
 
@@ -289,6 +290,7 @@ export interface IpcInvokeContract {
   'cli-terminals:respond': { args: [requestId: number, response: CliTerminalResponse]; return: void };
   'cli-asks:respond': { args: [requestId: number, response: CliAskResponse]; return: void };
   'cli-asks:ended': { args: [askId: string, run: AskRunEnd]; return: void };
+  'capture:shot': { args: [requestId: number, shot: CaptureShot]; return: void };
 
   // ── Scripts ──────────────────────────────────────────────────────────
   'scripts:get-all': { args: [projectPath: string]; return: Script[] };
@@ -306,11 +308,17 @@ export interface IpcInvokeContract {
   // ── Health ───────────────────────────────────────────────────────────
   'health:check': { args: []; return: HealthStatus };
   'window:zoom': { args: [direction: import('../types').ZoomDirection]; return: void };
+  'window:is-fullscreen': { args: []; return: boolean };
+  'update:cancel': { args: []; return: void };
+  'app:ouid-ready': { args: []; return: import('../types').LaunchTimes };
+  'file-access:status': { args: []; return: { app: boolean; server: boolean } };
+  'file-access:open-settings': { args: []; return: void };
 
   // ── Sandbox (cross-provider) ─────────────────────────────────────────
   'sandbox:status': { args: [projectPath: string]; return: SandboxProviderStatus[] };
   'sandbox:nono-profile': { args: [projectPath: string]; return: NonoProfile };
   'sandbox:choose-nono-profile': { args: [projectPath: string]; return: NonoProfile | null };
+  'sandbox:set-nono-profile': { args: [projectPath: string, file: string]; return: NonoProfile };
   'sandbox:reset-nono-profile': { args: [projectPath: string]; return: NonoProfile };
   'sandbox:open-nono-profile': { args: [projectPath: string]; return: { success: boolean; error?: string } };
   'sandbox:custom-config': { args: [projectPath: string]; return: CustomSandboxConfig };
@@ -493,13 +501,18 @@ export interface IpcInvokeContract {
   'github:task-from-pr': { args: [projectPath: string, prNumber: number]; return: PromoteToTaskResult };
 
   // ── Chat ─────────────────────────────────────────────────────────────
-  'chat:probe': { args: [agent: ChatAgentId]; return: DriverProbe };
+  /** On the machine `projectPath` is on; `fresh` skips the answer kept from the last minute. */
+  'chat:probe': { args: [agent: ChatAgentId, projectPath?: string, fresh?: boolean]; return: DriverProbe };
   'chat:start': { args: [options: ChatStartOptions]; return: ChatSnapshot };
+  'chat:news-since': { args: [seq: number]; return: import('../chat/preferences').FollowerNews[] };
   'chat:snapshot': { args: [id: string]; return: ChatSnapshot | null };
   /** Sessions running in the main process, for a reloaded window to put their cards back. */
   'chat:list-live': { args: []; return: ChatSessionInfo[] };
+  /** Every running chat but Chat's, and the stored ones of chat cards; no transcripts. */
+  'chat:list-cards': { args: []; return: import('../chat/model').CardSession[] };
   'chat:since': { args: [id: string, seq: number]; return: SequencedChatEvent[] | null };
   'chat:latest-for-task': { args: [projectPath: string, taskId: number]; return: ChatSnapshot | null };
+  'chat:empty-for-task': { args: [projectPath: string, taskId: number]; return: ChatSessionInfo | null };
   'chat:card-chats': { args: [projectPath: string]; return: CardChatSummary[] };
   'chat:prompt': {
     args: [
@@ -513,6 +526,8 @@ export interface IpcInvokeContract {
   'chat:answer': { args: [id: string, requestId: string, answer: ChatAnswer]; return: boolean };
   'chat:interrupt': { args: [id: string]; return: void };
   'chat:attachment-preview': { args: [path: string]; return: string | null };
+  'chat:kept-image': { args: [sessionId: string, name: string]; return: string | null };
+  'chat:local-image': { args: [sessionId: string, href: string]; return: string | null };
   /** Bytes, or null for a file that is gone or is not a file. */
   'chat:attachment-size': { args: [path: string]; return: number | null };
   'chat:set-model': { args: [id: string, model: string]; return: void };
@@ -520,7 +535,10 @@ export interface IpcInvokeContract {
   'chat:set-mode': { args: [id: string, mode: string]; return: void };
   'chat:rewind': { args: [id: string, userMessageId: string]; return: void };
   'chat:compact': { args: [id: string]; return: void };
-  'chat:mcp': { args: [id: string, action: McpAction]; return: void };
+  /** Start a chat refused for want of a sandbox without one, on the user's say-so, for that chat alone. */
+  'chat:run-unsandboxed': { args: [id: string]; return: void };
+  /** A sign-in answers with the page to open in the browser. */
+  'chat:mcp': { args: [id: string, action: McpAction]; return: string | null };
   'chat:stopBackground': { args: [id: string, taskId: string]; return: void };
   'chat:backgroundOutput': { args: [id: string, taskId: string]; return: string | null };
   'chat:fork': { args: [id: string]; return: ChatSnapshot };
@@ -551,6 +569,9 @@ export interface IpcInvokeContract {
   /** To the trash; the state after, with the open conversation moved on if it was the one. */
   'homeChat:delete': { args: [id: string]; return: HomeChatState };
   'homeChat:restore': { args: [id: string]; return: HomeChatState };
+  'homeChat:pin': { args: [id: string]; return: HomeChatState };
+  'homeChat:unpin': { args: [id: string]; return: HomeChatState };
+  'homeChat:setPinned': { args: [ids: string[]]; return: HomeChatState };
 
   'trash:list': { args: []; return: TrashContents };
   /** Its branch goes too, unmerged commits and all. */
@@ -559,6 +580,79 @@ export interface IpcInvokeContract {
   'trash:empty': { args: []; return: void };
 
   'decisions:list': { args: []; return: Decision[] };
+
+  // ── ouid ─────────────────────────────────────────────────────────────
+  'ouid:status': { args: []; return: { version: string; pid: number; apiPort: number; draining: boolean } };
+  'ouid:full-disk-access': { args: []; return: boolean };
+  /** For the app: where it runs from now, which may have moved since it started this ouid. */
+  'ouid:owner': { args: [resources: string]; return: void };
+  /** Restart once no chat has a turn running; terminals carry on in their holders. */
+  'ouid:restart': { args: []; return: void };
+  /** Resolves once no chat has a turn running, then ouid exits without being started again. */
+  'ouid:stop-for-update': { args: []; return: void };
+  'e2e:api': { args: []; return: { url: string; token: string } };
+  /** A sandboxed command's token in that terminal, or with `host`, the token a host chat or terminal is given. */
+  'e2e:token-for': { args: [ptyId: string, host?: boolean]; return: string };
+  'ouid:shutdown': { args: []; return: void };
+  /** Where this machine's paths live, so another machine's ouid can tell them in what it relays. */
+  'ouid:roots': { args: []; return: string[] };
+  /** For the app: keys an Electron ouid left under `safeStorage`, which only the app can still decrypt. */
+  'linear:legacy-keys': { args: []; return: Array<{ key: string; ciphertext: string }> };
+  /** For the app: one of those keys, decrypted, for ouid to keep; its row goes once it is kept. */
+  'linear:adopt-key': { args: [key: string, apiKey: string]; return: { adopted: boolean } };
+  /** For the app: a project image squared for ouid, or null when it could not be decoded. */
+  'project-icon:squared': { args: [id: number, png: Uint8Array | null]; return: void };
+  'linear:relay-answer': {
+    args: [id: number, answer: import('../types').RelayAnswer];
+    return: void;
+  };
+  /** An API call another machine's ouid forwards here, answered with this machine's own authority. */
+  'ouid:api': { args: [call: import('../types').ForwardedCall]; return: import('../types').ForwardedAnswer };
+  'machines:list': { args: []; return: import('../types').MachineInfo[] };
+  'machines:set-enabled': { args: [host: string, enabled: boolean]; return: import('../types').MachineInfo[] };
+  /** A host or `user@host:port`, connected, installed and started; saved only once its ouid answers. */
+  'machines:add': { args: [target: string, name?: string]; return: import('../types').MachineInfo[] };
+  'machines:cancel-add': { args: [host: string]; return: import('../types').MachineInfo[] };
+  'machines:remove': { args: [host: string, forget?: boolean]; return: import('../types').MachineRemoval };
+  'machines:ssh-hosts': { args: []; return: import('../types').SshHost[] };
+  /** Leave the ouid there running as it is, rather than restart it onto what was installed. */
+  'machines:cancel-update': { args: [host: string]; return: import('../types').MachineInfo[] };
+  /** Verify a nono for it again, and install it with this computer's ouid if that works. */
+  'machines:retry-sandbox': { args: [host: string]; return: import('../types').MachineInfo[] };
+  /** On a machine's own ouid: stop waiting to restart. */
+  'ouid:cancel-restart': { args: []; return: boolean };
+  /** Folders at a path on whichever machine it names, `~` for this one's home. */
+  'fs:list-folder': { args: [path: string]; return: import('../types').FolderListing };
+  /** Every machine's sessions, counted. */
+  'sessions:summary': { args: []; return: import('../types').MachineSessions[] };
+  /** This machine's sessions, counted; a remote ouid answers it for its own. */
+  'sessions:local': { args: []; return: import('../types').MachineSessions };
+  /** Kill every terminal and chat on one machine, or all, and count what is left. */
+  /** `''` is this computer alone. */
+  'sessions:stop-all': { args: [host?: string | null]; return: { left: number } };
+  /** Kill this machine's own terminals and chats; a remote ouid answers it for its own. */
+  'sessions:stop-local': { args: []; return: { left: number } };
+  'power:status': { args: []; return: import('../types').KeepAwakeStatus };
+  /** Copy this computer's ouid there: the first time, or an update of an older one, drained. */
+  'machines:install': { args: [host: string]; return: import('../types').MachineInfo[] };
+  /** Trust the ouid that now answers there in place of the one trusted before. */
+  'machines:trust': { args: [host: string]; return: import('../types').MachineInfo[] };
+  'machines:connect': { args: [host: string]; return: import('../types').MachineInfo[] };
+  /** Asks each connected machine again which agents it has and whether they are signed in. */
+  'machines:refresh-agents': { args: []; return: void };
+  /** The ssh command that logs in once for every connection to it, run in a terminal here. */
+  'machines:login-command': { args: [host: string]; return: { command: string; cwd: string } };
+  'machines:set-option': {
+    args: [host: string, option: import('../types').MachineOption, on: boolean];
+    return: import('../types').MachineInfo[];
+  };
+  /** On a machine's own ouid: whether it keeps running after logout, and the command that would make it. */
+  'ouid:linger': { args: []; return: { keeps: boolean; command?: string } };
+  /** On a machine's own ouid: start it when the machine boots, or stop doing so. */
+  'ouid:start-at-boot': { args: [on: boolean]; return: void };
+  /** On a machine's own ouid: an SSH agent a connection brought, for its terminals and chats to use. */
+  'ouid:agent-socket': { args: [socket: string]; return: void };
+  'card:states': { args: []; return: Record<string, import('../types').CardState> };
   'decisions:decide': { args: [id: string, choice: DecisionChoice]; return: boolean };
 }
 
@@ -571,7 +665,9 @@ export interface IpcSendContract {
   'pty:resize': { args: [ptyId: string, cols: number, rows: number] };
   'pty:kill': { args: [ptyId: string] };
   'pty:set-label': { args: [ptyId: string, label: string] };
-  'pty:set-window': { args: [] };
+  /** A card's panels and layout, and when it was last in front, kept with its terminal. */
+  /** A card's layout and when it was last in front, or null once the card is closed. */
+  'card:set-state': { args: [id: string, state: import('../types').CardState | null] };
   'renderer:listening': { args: [] };
 }
 
@@ -584,11 +680,29 @@ export interface IpcSendContract {
  */
 export interface IpcPushContract {
   'chat:event': { args: [sessionId: string, event: SequencedChatEvent] };
+  /** Something a chat that follows the subject hears about, on whichever machine that chat runs. */
+  'chat:news': { args: [news: import('../chat/preferences').FollowerNews] };
+  /** A task changed column, for a machine whose Chat may follow it. */
+  'task:status': { args: [change: import('../taskEvents').TaskStatusChange] };
   /** A card's chat not running has a message waiting for it. */
   'chat:wanted': { args: [sessionId: string] };
   /** Chat's conversations or the current one changed. */
   'homeChat:changed': { args: [state: HomeChatState] };
   'decisions:changed': { args: [decisions: Decision[]] };
+  /** A terminal whose holder was lost started again under the same id; its card reattaches. */
+  'pty:restarted': { args: [ptyId: string] };
+  /** The app lost ouid and found it again: every card reattaches to its terminal or chat. */
+  'ouid:reconnected': { args: [] };
+  /** From the app: ouid is failing, or no longer is. */
+  'ouid:failed': { args: [failure: import('../types').OuidFailure | null] };
+  'machines:changed': { args: [machines: import('../types').MachineInfo[]] };
+  'power:changed': { args: [status: import('../types').KeepAwakeStatus] };
+  /** From the app, Dock or menu bar menu: ask, in the window, before stopping everything. */
+  'sessions:confirm-stop-all': { args: [] };
+  /** From the menu bar menu: bring a terminal or chat to the front. */
+  'sessions:focus': { args: [sessionId: string, projectPath: string] };
+  /** Settings… in the app menu. */
+  'open-settings': { args: [] };
   'fullscreen-change': { args: [isFullscreen: boolean] };
   /** A swipe across the trackpad, or the back or forward key a Windows mouse sends as an app command. */
   navigate: { args: [direction: 'back' | 'forward'] };
@@ -602,10 +716,12 @@ export interface IpcPushContract {
   'plan:content-changed': { args: [planPath: string, content: string] };
   health: { args: [status: HealthStatus] };
   'update-available': { args: [info: { version: string; url: string }] };
+  'update-status': { args: [status: import('../types').UpdateStatus] };
   'shell-unsupported': { args: [info: { shell: string }] };
   'sandbox-launch-failed': { args: [info: SandboxLaunchFailedPayload] };
   'terminal-sandbox': { args: [info: TerminalSandboxPayload] };
-  'clone:changed': { args: [jobs: CloneJob[]] };
+  /** Every clone on the machine whose `home` it is; other machines' clones are pushed by them. */
+  'clone:changed': { args: [jobs: CloneJob[], home: string] };
   'clone:landed': { args: [projectPath: string] };
   'whats-new': { args: [info: { version: string; notes: string }] };
   'show-about': { args: [info: { version: string }] };
@@ -663,6 +779,8 @@ export interface IpcPushContract {
     ];
   };
   'capture:navigate': { args: [payload: CaptureNavigatePayload] };
+  /** For the app, which holds the window: take a screenshot of it and answer on `capture:shot`. */
+  'capture:shoot': { args: [request: CaptureShotRequest] };
   /** A review draft was written or discarded outside the renderer (the CLI). */
   'github:drafts-changed': { args: [payload: GithubDraftsChangedPayload] };
   /** The same, for a comment staged against a Linear issue. */

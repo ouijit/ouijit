@@ -10,6 +10,7 @@ import { addProject } from '../db';
 import { createProject, validateProjectFolder } from '../projectCreator';
 import { setDefaultProjectsDir } from '../projectsFolder';
 import { recordFirstProjectIfNeeded } from '../onboarding';
+import { rememberFolder } from '../folders';
 import type {
   CreateProjectOptions,
   CreateProjectResult,
@@ -36,6 +37,7 @@ export async function addExistingProject(
     return { success: false, error: error instanceof Error ? error.message : 'Unknown error' };
   }
   await recordFirstProjectIfNeeded(folderPath, source);
+  await rememberFolder(folderPath);
   return { success: true };
 }
 

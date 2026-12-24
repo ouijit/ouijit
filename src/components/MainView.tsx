@@ -18,7 +18,6 @@ import { HomeChatView } from './chat/HomeChatView';
 import { CloningProjectView } from './CloningProjectView';
 import { ProjectSourceList, openAddProject } from './projectSources';
 import { RecentTasksPanel } from './RecentTasksPanel';
-import { ResumeBanner } from './ResumeBanner';
 import { openProjectPage, openShell } from './navigation';
 import { showAdjacentTask } from './sidebar/adjacentTask';
 import { usePanelStore } from '../stores/panelStore';
@@ -206,22 +205,24 @@ function Selected({
 function NothingSelected() {
   const projects = useAppStore((s) => s.projects);
   const homeRecents = useAppStore((s) => s.homeRecents);
+  const awaitingLastView = useAppStore((s) => s.awaitingLastView);
+  const newTerminalKey = useShortcutText('new-terminal');
+  if (awaitingLastView) return null;
   const noProjects = projects.length === 0;
   const noRecents = !noProjects && homeRecents !== null && homeRecents.length === 0;
-  const newTerminalKey = useShortcutText('new-terminal');
 
   return (
     <div
       className="fixed top-[var(--content-top)] right-4 bottom-4 z-[100] overflow-visible"
       style={{
         left: 'calc(var(--sidebar-offset, 0px) + 16px)',
-        transition: 'left 0.2s ease-out, right 0.25s ease, top 0.2s ease',
+        transition: 'left var(--sidebar-slide), right var(--sidebar-slide), top var(--sidebar-slide)',
       }}
     >
       {noProjects ? (
         <div className="absolute inset-0 flex items-center justify-center overflow-hidden p-6">
           <div className="w-full max-w-[36rem]">
-            <ProjectSourceList title="Start a project" onChoose={openAddProject} />
+            <ProjectSourceList title="Start a project" onChoose={(kind) => openAddProject(kind)} />
           </div>
         </div>
       ) : noRecents ? (
@@ -229,9 +230,6 @@ function NothingSelected() {
           className="absolute inset-0 flex flex-col items-center justify-center gap-3 text-text-tertiary rounded-[14px] border border-dashed border-ink/10"
           style={{ background: 'var(--color-terminal-bg)' }}
         >
-          <div className="w-full max-w-[36rem] px-6 empty:hidden">
-            <ResumeBanner />
-          </div>
           <div className="text-sm">No tasks yet.</div>
           {newTerminalKey && (
             <div className="flex items-center gap-2 text-xs">
@@ -243,7 +241,6 @@ function NothingSelected() {
       ) : (
         <div className="absolute inset-0 flex items-center justify-center overflow-hidden p-6">
           <div className="w-full max-w-[36rem] flex flex-col gap-3 max-h-full min-h-0">
-            <ResumeBanner />
             <RecentTasksPanel projects={projects} />
           </div>
         </div>

@@ -1,74 +1,39 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { DndContext, closestCenter, PointerSensor, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core';
-import { SortableContext, useSortable, verticalListSortingStrategy, arrayMove } from '@dnd-kit/sortable';
-import { CSS } from '@dnd-kit/utilities';
-import { useShallow } from 'zustand/react/shallow';
-import { ProjectTile } from './ProjectTile';
-import type { CloneJob, Project } from '../types';
-import { SANDBOX_LABELS } from '../types';
-import { loadProjectConfig, useProjectDataStore } from '../stores/projectDataStore';
-import { useAppStore, isSettings, selectCloneJob, type ProjectPage } from '../stores/appStore';
-import { useExperimentalStore, useProjectFlags } from '../stores/experimentalStore';
-import {
-  projectUnit,
-  stackFrom,
-  tagUnit,
-  terminalUnit,
-  useTerminalStore,
-  type TerminalDisplayState,
-} from '../stores/terminalStore';
+import { useEffect, useState } from 'react';
+import { useAppStore, isSettings } from '../stores/appStore';
+import { useExperimentalStore } from '../stores/experimentalStore';
+import { useTerminalStore, type TerminalDisplayState } from '../stores/terminalStore';
 import {
   useUIStore,
   SIDEBAR_DEFAULT_WIDTH,
   SIDEBAR_MAX_WIDTH,
   SIDEBAR_MIN_WIDTH,
-  type SidebarGroupMode,
+  type SidebarView,
 } from '../stores/uiStore';
 import { ResizeHandle } from './common/ResizeHandle';
 import { Icon } from './terminal/Icon';
-import { StatusGlyph } from './terminal/StatusDot';
+import { TooltipButton } from './ui/TooltipButton';
 import { Tooltip } from './ui/Tooltip';
-import { HistoryArrows } from './HistoryArrows';
-import { FadeLine } from './ui/FadeLine';
-import {
-  openProject,
-  openProjectChat,
-  openProjectPage,
-  openShell,
-  openTaskTerminal,
-  reopenProjectChat,
-} from './navigation';
-import { closedChats, earlierChatsEntry } from './kanban/taskMenu';
-import { loadCardChats, useChatStore } from '../stores/chatStore';
-import { isModKey } from '../utils/modKey';
-import { openTaskSheet } from '../utils/openTaskComposer';
-import { ContextMenu, type ContextMenuEntry, type ContextMenuItem } from './ui/ContextMenu';
-import { PAGE_TITLES } from './TitleBarReact';
-import { LIST_TITLES, usePanelStore, type PanelList } from '../stores/panelStore';
-import { groupByTag, groupByTask } from './sidebar/sidebarTree';
 import { useSidebarShown } from './sidebar/sidebarShown';
 import { useHomeChatStore } from '../stores/homeChatStore';
-import { deleteHomeChat, newHomeChat, openHomeChat } from './chat/homeChatActions';
-import { useWaitingCount } from './waiting/WaitingArea';
-import {
-  GroupDots,
-  GroupRows,
-  ROW_IDLE,
-  ROW_SELECTED,
-  SidebarRow,
-  type Rename,
-  homeRelative,
-  useGroupCollapsed,
-  showInListOrder,
-  useShownPtyId,
-} from './sidebar/SidebarRows';
+import { machineHostOf, useMachineStore } from '../stores/machineStore';
+import { openAppSettings } from './settings/SettingsView';
+import { unavailable } from './machines/machineState';
+import { newHomeChat } from './chat/homeChatActions';
+import { openTaskSheet } from '../utils/openTaskComposer';
+import { ROW_BUTTON, ROW_IDLE, rowButtonState, useOnScreen, useShownPtyId } from './sidebar/SidebarRows';
+import { PinnedChats, useShownPins } from './sidebar/PinnedChats';
+import { VIEW_LABELS, ViewPicker } from './sidebar/ViewPicker';
+import { ChatsView, InboxView, MachinesView, ProjectsView, TagsView, TasksView } from './sidebar/SidebarViews';
 
 // Off a Mac the window keeps its own title bar, so nothing here makes room for traffic lights.
 const isMac = navigator.platform.toLowerCase().includes('mac');
 
+const HEADER_BUTTON =
+  'w-9 h-9 flex items-center justify-center rounded-[10px] text-text-secondary transition-colors duration-150 hover:bg-background-secondary hover:text-text-primary [-webkit-app-region:no-drag] [&>svg]:w-5 [&>svg]:h-5';
+
 function groupKeysOf(display: TerminalDisplayState): string[] {
-  const tags = display.tags.length > 0 ? display.tags.map((tag) => `tag:${tag.toLowerCase()}`) : ['tag:'];
-  return [display.projectPath, ...tags];
+  const tags = display.tags.length > 0 ? display.tags.map((tag) => `tag:${tag.toLowerCase()}`) : ['notag'];
+  return [display.projectPath, `machine:${machineHostOf(display.projectPath) ?? 'local'}`, ...tags];
 }
 
 function useRevealShown(): void {
@@ -79,19 +44,49 @@ function useRevealShown(): void {
   }, [shown]);
 }
 
+function useProjectFlagsLoaded(): void {
+  const projects = useAppStore((s) => s.projects);
+  const loadedFlags = useExperimentalStore((s) => s.flagsByProject);
+  useEffect(() => {
+    for (const project of projects) {
+      if (!loadedFlags[project.path]) void useExperimentalStore.getState().loadFor(project.path);
+    }
+  }, [projects, loadedFlags]);
+}
+
 interface SidebarProps {
   onAddProject: () => void;
   onCloneSelect: (projectPath: string) => void;
+}
+
+function SearchButton() {
+  const paletteOpen = useUIStore((s) => s.paletteOpen);
+  return (
+    <Tooltip text="Search" placement="bottom">
+      <button
+        type="button"
+        aria-label="Toggle search"
+        aria-expanded={paletteOpen}
+        className={`${HEADER_BUTTON} ${paletteOpen ? 'bg-background-secondary text-text-primary' : ''}`}
+        onClick={() => useUIStore.getState().togglePalette()}
+      >
+        <Icon name="magnifying-glass" />
+      </button>
+    </Tooltip>
+  );
 }
 
 export function Sidebar({ onAddProject, onCloneSelect }: SidebarProps) {
   const shown = useSidebarShown();
   const width = useUIStore((s) => s.sidebarWidth);
   const chatEnabled = useHomeChatStore((s) => s.enabled);
+  const pins = useShownPins();
   const settingsOpen = useAppStore((s) => isSettings(s.selection));
+  const fullscreen = useAppStore((s) => s.fullscreen);
   const open = shown && !settingsOpen;
 
   useRevealShown();
+  useProjectFlagsLoaded();
 
   useEffect(() => {
     document.documentElement.style.setProperty('--sidebar-width', `${width}px`);
@@ -125,7 +120,7 @@ export function Sidebar({ onAddProject, onCloneSelect }: SidebarProps) {
           {
             '--sidebar-bg': 'color-mix(in srgb, var(--color-surface) 22%, var(--color-background))',
             width: open ? 'var(--sidebar-width)' : 0,
-            transition: 'width 200ms ease-out',
+            transition: 'width var(--sidebar-slide)',
             background: 'var(--sidebar-bg)',
           } as React.CSSProperties
         }
@@ -134,741 +129,177 @@ export function Sidebar({ onAddProject, onCloneSelect }: SidebarProps) {
           {/* Electron sizes drag regions by layout, not by what is clipped, so a
               collapsed sidebar would still claim this strip over the title bar. */}
           <div
-            className={`${isMac ? 'h-[72px]' : 'h-[52px]'} shrink-0 flex items-center justify-end gap-0.5 px-2.5 ${open ? '[-webkit-app-region:drag]' : ''}`}
+            className={`${isMac ? 'h-[72px]' : 'h-[52px]'} shrink-0 flex items-center gap-0.5 px-2.5 ${open ? '[-webkit-app-region:drag]' : ''}`}
           >
-            <HistoryArrows />
-            <SearchButton />
-            <Tooltip text={shown ? 'Hide sidebar' : 'Keep sidebar open'} placement="bottom-end">
-              <button
-                type="button"
-                aria-label={shown ? 'Hide sidebar' : 'Keep sidebar open'}
-                className="w-9 h-9 flex items-center justify-center rounded-[10px] text-text-secondary transition-colors duration-150 hover:bg-background-secondary hover:text-text-primary [-webkit-app-region:no-drag] [&>svg]:w-5 [&>svg]:h-5"
+            {/* Where the title bar's Show sidebar sits while the sidebar is hidden, so the toggle never moves. */}
+            <span className={`flex ${isMac && !fullscreen ? 'ml-[78px]' : ''}`}>
+              <TooltipButton
+                text={shown ? 'Hide sidebar' : 'Keep sidebar open'}
+                className={HEADER_BUTTON}
                 onClick={() => useUIStore.getState().setSidebarShown(!shown)}
               >
                 <Icon name="sidebar-simple" />
-              </button>
-            </Tooltip>
+              </TooltipButton>
+            </span>
+            <span className="flex-1" />
+            <SearchButton />
+            {chatEnabled && (
+              <TooltipButton text="New chat" className={HEADER_BUTTON} onClick={() => void newHomeChat()}>
+                <Icon name="note-pencil" />
+              </TooltipButton>
+            )}
           </div>
 
-          <div
-            data-sidebar-scroller
-            className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-2.5 pt-1 pb-4 flex flex-col [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-          >
-            {chatEnabled && <ChatGroup />}
-            <TreeSection onCloneSelect={onCloneSelect} />
-          </div>
+          {pins.length > 0 && <PinnedChats ids={pins} />}
+
+          <ViewArea banded={pins.length > 0} onAddProject={onAddProject} onCloneSelect={onCloneSelect} />
 
           <div className="shrink-0 px-2.5 pt-2 pb-3 pane-seam-top">
-            <FooterButton icon="plus" label="Add project" onClick={onAddProject} />
-            <FooterButton
-              icon="gear"
-              label="Settings"
+            <button
+              type="button"
+              className={`w-full h-7 flex items-center gap-2.5 pl-1.5 rounded-[7px] text-[13px] text-text-secondary hover:text-text-primary ${ROW_IDLE}`}
               onClick={() => useAppStore.getState().select({ kind: 'app-settings' })}
-            />
+            >
+              <Icon name="gear" className="w-3.5 h-3.5" />
+              <span>Settings</span>
+            </button>
           </div>
         </div>
       </aside>
 
-      {open && (
-        <div className="fixed top-0 bottom-0 z-[10002] flex" style={{ left: 'calc(var(--sidebar-width) - 1px)' }}>
-          <ResizeHandle
-            width={width}
-            onWidth={useUIStore.getState().setSidebarWidth}
-            min={SIDEBAR_MIN_WIDTH}
-            max={SIDEBAR_MAX_WIDTH}
-            defaultWidth={SIDEBAR_DEFAULT_WIDTH}
-            label="Resize sidebar"
-            onResizing={resizing}
-          />
-        </div>
-      )}
-    </div>
-  );
-}
-
-function SearchButton() {
-  const paletteOpen = useUIStore((s) => s.paletteOpen);
-  return (
-    <Tooltip text="Search" placement="bottom-end">
-      <button
-        type="button"
-        aria-label="Toggle search"
-        aria-expanded={paletteOpen}
-        className={`w-9 h-9 flex items-center justify-center rounded-[10px] transition-colors duration-150 hover:bg-background-secondary hover:text-text-primary [-webkit-app-region:no-drag] [&>svg]:w-5 [&>svg]:h-5 ${
-          paletteOpen ? 'bg-background-secondary text-text-primary' : 'text-text-secondary'
-        }`}
-        onClick={() => useUIStore.getState().togglePalette()}
+      <div
+        className="fixed top-0 bottom-0 z-[10002] flex"
+        inert={!open}
+        style={{
+          left: open ? 'calc(var(--sidebar-width) - 1px)' : -1,
+          // Hidden only once the slide back has ended, so the seam rides it in both directions.
+          visibility: open ? 'visible' : 'hidden',
+          transition: `left var(--sidebar-slide), visibility 0s linear ${open ? '0ms' : 'var(--sidebar-slide-duration)'}`,
+        }}
       >
-        <Icon name="magnifying-glass" />
-      </button>
-    </Tooltip>
-  );
-}
-
-function FooterButton({
-  icon,
-  label,
-  selected = false,
-  onClick,
-}: {
-  icon: string;
-  label: string;
-  selected?: boolean;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      className={`w-full h-7 flex items-center gap-2.5 pl-1.5 rounded-[7px] text-[13px] text-text-secondary hover:text-text-primary ${selected ? ROW_SELECTED : ROW_IDLE}`}
-      aria-current={selected ? 'page' : undefined}
-      onClick={onClick}
-    >
-      <Icon name={icon} className="w-3.5 h-3.5" />
-      <span>{label}</span>
-    </button>
-  );
-}
-
-const CHAT_ROWS_SHOWN = 6;
-const EDGE_FADE = 28;
-
-/**
- * Which ends of a scrolled list have more past them, faded so a list left
- * scrolled down still shows there are newer rows above.
- */
-function useScrollEdges(deps: unknown): {
-  ref: (node: HTMLDivElement | null) => void;
-  onScroll: () => void;
-  style: React.CSSProperties | undefined;
-} {
-  const node = useRef<HTMLDivElement | null>(null);
-  const [edges, setEdges] = useState({ above: false, below: false });
-  const measure = useCallback(() => {
-    const el = node.current;
-    if (!el) return;
-    const above = el.scrollTop > 0;
-    const below = el.scrollTop + el.clientHeight < el.scrollHeight - 1;
-    setEdges((was) => (was.above === above && was.below === below ? was : { above, below }));
-  }, []);
-  useEffect(measure, [measure, deps]);
-  const ref = useCallback(
-    (el: HTMLDivElement | null) => {
-      node.current = el;
-      measure();
-    },
-    [measure],
-  );
-  if (!edges.above && !edges.below) return { ref, onScroll: measure, style: undefined };
-  const top = edges.above ? EDGE_FADE : 0;
-  const bottom = edges.below ? EDGE_FADE : 0;
-  const mask = `linear-gradient(to bottom, transparent, black ${top}px, black calc(100% - ${bottom}px), transparent)`;
-  return { ref, onScroll: measure, style: { maskImage: mask, WebkitMaskImage: mask } };
-}
-
-/** Chat's conversations, above the projects they work across, newest started first. */
-function ChatGroup() {
-  const [collapsed, toggle] = useGroupCollapsed('home-chat');
-  const currentId = useHomeChatStore((s) => s.currentId);
-  const chats = useHomeChatStore((s) => s.chats);
-  const inChat = useAppStore((s) => s.selection.kind === 'chat');
-  const [menu, setMenu] = useState<{ x: number; y: number; id: string } | null>(null);
-  const [renaming, setRenaming] = useState<string | null>(null);
-  const edges = useScrollEdges(chats.length);
-  return (
-    <div className="flex flex-col mb-2" data-group="home-chat">
-      <div className={`group/header h-7 flex items-center gap-0.5 px-1 rounded-[7px] ${ROW_IDLE}`}>
-        <button
-          type="button"
-          aria-label={collapsed ? 'Show chats' : 'Hide chats'}
-          aria-expanded={!collapsed}
-          className="w-5 h-5 flex items-center justify-center shrink-0 rounded-md text-text-secondary hover:text-text-primary hover:bg-ink/10"
-          onClick={toggle}
-        >
-          <Icon
-            name="caret-right"
-            className="w-3 h-3 transition-transform duration-150 ease-out"
-            style={{ transform: collapsed ? 'none' : 'rotate(90deg)' }}
-          />
-        </button>
-        <button
-          type="button"
-          aria-label="Chat"
-          className="flex-1 min-w-0 h-7 flex items-center pl-1 text-[13px] font-medium text-text-primary"
-          onClick={() => void openHomeChat(currentId)}
-        >
-          Chats
-        </button>
-        <Tooltip text="New chat" placement="bottom">
-          <button
-            type="button"
-            aria-label="New chat"
-            className={`${ROW_BUTTON} ${rowButtonState(false)} opacity-0 group-hover/header:opacity-100 focus-visible:opacity-100`}
-            onClick={() => void newHomeChat()}
-          >
-            <Icon name="plus" className="w-3.5 h-3.5" />
-          </button>
-        </Tooltip>
+        <ResizeHandle
+          width={width}
+          onWidth={useUIStore.getState().setSidebarWidth}
+          min={SIDEBAR_MIN_WIDTH}
+          max={SIDEBAR_MAX_WIDTH}
+          defaultWidth={SIDEBAR_DEFAULT_WIDTH}
+          label="Resize sidebar"
+          onResizing={resizing}
+        />
       </div>
-      {!collapsed && (
-        <div className="relative">
-          <div
-            ref={edges.ref}
-            onScroll={edges.onScroll}
-            className="overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-            style={{ maxHeight: CHAT_ROWS_SHOWN * 28, ...edges.style }}
-            data-chat-list
-          >
-            {chats.map((chat) => (
-              <ChatRow
-                key={chat.id}
-                id={chat.id}
-                title={chat.title}
-                selected={inChat && chat.id === currentId}
-                rename={
-                  renaming === chat.id
-                    ? {
-                        initial: chat.title,
-                        onCommit: (title) => {
-                          void window.api.homeChat.rename(chat.id, title);
-                          setRenaming(null);
-                        },
-                        onCancel: () => setRenaming(null),
-                      }
-                    : undefined
-                }
-                onContextMenu={(e) => {
-                  e.preventDefault();
-                  setMenu({ x: e.clientX, y: e.clientY, id: chat.id });
-                }}
-              />
-            ))}
-          </div>
-        </div>
-      )}
-      {menu && (
-        <ContextMenu
-          x={menu.x}
-          y={menu.y}
-          items={[
-            { label: 'Rename', icon: 'pencil-simple', onClick: () => setRenaming(menu.id) },
-            { label: 'Delete', icon: 'trash', danger: true, onClick: () => void deleteHomeChat(menu.id) },
-          ]}
-          onClose={() => setMenu(null)}
-        />
-      )}
     </div>
   );
 }
 
-function ChatRow({
-  id,
-  title,
-  selected,
-  rename,
-  onContextMenu,
+function ViewArea({
+  banded,
+  onAddProject,
+  onCloneSelect,
 }: {
-  id: string;
-  title: string;
-  selected: boolean;
-  rename?: Rename;
-  onContextMenu: (e: React.MouseEvent) => void;
+  banded: boolean;
+  onAddProject: () => void;
+  onCloneSelect: (projectPath: string) => void;
 }) {
-  const waiting = useWaitingCount(id);
-  const working = useHomeChatStore((s) => s.chats.find((chat) => chat.id === id)?.working ?? false);
-  const unread = useHomeChatStore((s) => !!s.unread[id]);
-  useEffect(() => {
-    if (selected) useHomeChatStore.getState().markRead(id);
-  }, [selected, unread, id]);
+  const view = useUIStore((s) => s.sidebarView);
+  const [picking, setPicking] = useState(false);
+  const [newTag, setNewTag] = useState(false);
+  const plus = useViewPlus(view, onAddProject, () => setNewTag(true));
   return (
-    <SidebarRow
-      icon={null}
-      title={title}
-      unread={unread}
-      trailing={
-        waiting > 0 ? (
-          <span
-            className="w-1.5 h-1.5 rounded-full shrink-0"
-            style={{ background: 'var(--color-status-unread)' }}
-            aria-label={`${waiting} waiting on you`}
+    <div
+      data-sidebar-scroller
+      data-view-area
+      className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-2.5 pb-4 flex flex-col [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+    >
+      <div
+        data-picker-row
+        className={`sticky top-0 z-[1] shrink-0 -mx-2.5 px-2.5 pb-3 ${banded ? 'pt-3 pane-seam-top' : 'pt-1'}`}
+        style={{ background: 'var(--sidebar-bg)' }}
+      >
+        <div className="flex items-center pl-1">
+          <ViewPicker
+            view={view}
+            open={picking}
+            setOpen={setPicking}
+            onPick={(next) => {
+              setNewTag(false);
+              useUIStore.getState().setSidebarView(next);
+            }}
           />
-        ) : working ? (
-          <span className="w-3.5 flex items-center justify-center shrink-0" aria-label="Working">
-            <StatusGlyph status="thinking" />
-          </span>
-        ) : (
-          unread && (
-            <span className="w-3.5 flex items-center justify-center shrink-0" aria-label="Done, not yet read">
-              <StatusGlyph status="ready" unread />
-            </span>
-          )
-        )
-      }
-      tooltip={title}
-      bright={selected}
-      selected={selected}
-      onClick={() => void openHomeChat(id)}
-      onContextMenu={onContextMenu}
-      rename={rename}
-    />
-  );
-}
-
-function SectionHeading({ children }: { children: ReactNode }) {
-  return (
-    <div className="h-[26px] shrink-0 flex items-center pl-2.5 pr-0.5 text-[11.5px] font-semibold text-text-secondary">
-      {children}
-    </div>
-  );
-}
-
-// ── Projects and tags ────────────────────────────────────────────────
-
-function TreeSection({ onCloneSelect }: { onCloneSelect: (projectPath: string) => void }) {
-  const mode = useUIStore((s) => s.sidebarGroupMode);
-  const setMode = useUIStore((s) => s.setSidebarGroupMode);
-  const tab = (value: SidebarGroupMode, label: string) => (
-    <button
-      type="button"
-      role="tab"
-      data-mode={value}
-      aria-selected={mode === value}
-      tabIndex={mode === value ? 0 : -1}
-      className={`h-full transition-colors duration-100 ${
-        mode === value ? 'text-text-secondary' : 'text-text-tertiary hover:text-text-secondary'
-      }`}
-      onClick={() => setMode(value)}
-    >
-      {label}
-    </button>
-  );
-
-  return (
-    <section aria-label={mode === 'project' ? 'Projects' : 'Tags'} className="flex flex-col">
-      <SectionHeading>
-        <div
-          role="tablist"
-          aria-label="Group by"
-          className="h-full flex gap-3"
-          onKeyDown={(e) => {
-            if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
-            const next = mode === 'project' ? 'tag' : 'project';
-            setMode(next);
-            e.currentTarget.querySelector<HTMLElement>(`[data-mode="${next}"]`)?.focus();
-          }}
-        >
-          {tab('project', 'Projects')}
-          {tab('tag', 'Tags')}
-        </div>
-      </SectionHeading>
-      {mode === 'project' ? <ProjectsTree onCloneSelect={onCloneSelect} /> : <TagsTree />}
-    </section>
-  );
-}
-
-function ProjectsTree({ onCloneSelect }: { onCloneSelect: (projectPath: string) => void }) {
-  const projects = useAppStore((s) => s.projects);
-  const cloningPaths = useAppStore(useShallow((s) => s.cloneJobs.map((job) => job.projectPath)));
-  const unregistered = useTerminalStore(
-    useShallow((s) => {
-      const known = new Set([...projects.map((p) => p.path), ...cloningPaths]);
-      const paths = new Set<string>();
-      for (const id of s.order) {
-        const path = s.displayStates[id]?.projectPath;
-        if (path && !known.has(path)) paths.add(path);
-      }
-      return [...paths].sort();
-    }),
-  );
-
-  const orderedPaths = useMemo(() => projects.map((p) => p.path), [projects]);
-
-  const loadedFlags = useExperimentalStore((s) => s.flagsByProject);
-  useEffect(() => {
-    for (const project of projects) {
-      if (!loadedFlags[project.path]) void useExperimentalStore.getState().loadFor(project.path);
-    }
-  }, [projects, loadedFlags]);
-
-  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }));
-  const handleDragEnd = useCallback(
-    (event: DragEndEvent) => {
-      const { active, over } = event;
-      if (!over || active.id === over.id) return;
-      const next = arrayMove(
-        projects,
-        orderedPaths.indexOf(active.id as string),
-        orderedPaths.indexOf(over.id as string),
-      );
-      useAppStore.getState().setProjects(next);
-      void window.api.reorderProjects(next.map((p) => p.path));
-    },
-    [orderedPaths, projects],
-  );
-
-  return (
-    <div className="flex flex-col gap-1.5">
-      {orderedPaths.length === 0 && cloningPaths.length === 0 && unregistered.length === 0 && (
-        <p className="px-2.5 py-1 text-[12.5px] leading-snug text-text-tertiary">
-          No projects yet. Add one to list its tasks and terminals here.
-        </p>
-      )}
-      <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
-        <SortableContext items={orderedPaths} strategy={verticalListSortingStrategy}>
-          {projects.map((project) => (
-            <ProjectGroup key={project.path} project={project} />
-          ))}
-        </SortableContext>
-      </DndContext>
-      {cloningPaths.map((path) => (
-        <CloneRow key={path} projectPath={path} onSelect={() => onCloneSelect(path)} />
-      ))}
-      {unregistered.map((path) => (
-        <PathGroup key={path} path={path} />
-      ))}
-    </div>
-  );
-}
-
-/** In the order they were opened: the sidebar holds still while you move between terminals. */
-function useTerminalsAt(projectPath: string): string[] {
-  return useTerminalStore(useShallow((s) => s.terminalsByProject[projectPath] ?? []));
-}
-
-interface GroupHeaderProps {
-  groupKey: string;
-  name: string;
-  ptyIds: string[];
-  icon?: ReactNode;
-  selected?: boolean;
-  actions?: ReactNode;
-  rowProps?: Record<string, unknown>;
-  onContextMenu?: (e: React.MouseEvent) => void;
-  projectPath?: string;
-  /** What clicking the name does. Without it the name folds the group too. */
-  onOpen?: () => void;
-  /** Stacks every terminal in the group, on ⌘-clicking the name. */
-  onOpenAll?: () => void;
-}
-
-function GroupHeader({
-  groupKey,
-  name,
-  ptyIds,
-  icon,
-  selected,
-  actions,
-  rowProps,
-  onContextMenu,
-  projectPath,
-  onOpen,
-  onOpenAll,
-}: GroupHeaderProps) {
-  const [collapsed, toggle] = useGroupCollapsed(groupKey);
-  return (
-    <div
-      {...rowProps}
-      className={`group/header h-7 flex items-center gap-0.5 px-1 rounded-[7px] ${selected ? ROW_SELECTED : ROW_IDLE}`}
-      data-selected={selected || undefined}
-      data-project-path={projectPath}
-      data-group={groupKey}
-      onContextMenu={onContextMenu}
-    >
-      <button
-        type="button"
-        aria-label={collapsed ? `Show ${name}` : `Hide ${name}`}
-        aria-expanded={!collapsed}
-        className="w-5 h-5 flex items-center justify-center shrink-0 rounded-md text-text-secondary hover:text-text-primary hover:bg-ink/10"
-        onClick={toggle}
-      >
-        <Icon
-          name="caret-right"
-          className="w-3 h-3 transition-transform duration-150 ease-out"
-          style={{ transform: collapsed ? 'none' : 'rotate(90deg)' }}
-        />
-      </button>
-      <button
-        type="button"
-        className="flex-1 min-w-0 h-7 flex items-center gap-2 pl-0.5 pr-1 text-left text-[13px] font-medium text-text-primary"
-        onClick={(e) => {
-          if (onOpenAll && isModKey(e)) onOpenAll();
-          else (onOpen ?? toggle)();
-        }}
-      >
-        {icon}
-        <FadeLine className="flex-1">{name}</FadeLine>
-        {collapsed && <GroupDots ptyIds={ptyIds} />}
-      </button>
-      {actions}
-    </div>
-  );
-}
-
-const PAGE_ICONS: Record<ProjectPage, string> = {
-  board: 'kanban',
-  settings: 'gear',
-  'pull-requests': 'git-pull-request',
-  analysis: 'binoculars',
-};
-
-const LIST_ICONS: Record<PanelList, string> = {
-  pulls: 'git-pull-request',
-  issues: 'circle-dashed',
-};
-
-const ROW_BUTTON = 'w-6 h-6 flex items-center justify-center rounded-md transition-colors duration-100';
-const rowButtonState = (active: boolean) =>
-  active ? 'bg-ink/10 text-text-primary' : 'text-text-secondary hover:text-text-primary hover:bg-ink/10';
-
-function ProjectGroup({ project }: { project: Project }) {
-  const ptyIds = useTerminalsAt(project.path);
-  const [collapsed] = useGroupCollapsed(project.path);
-  const openPage = useAppStore((s) =>
-    s.selection.kind === 'page' && s.selection.projectPath === project.path ? s.selection.page : null,
-  );
-  const flags = useProjectFlags(project.path);
-  const config = useProjectDataStore((s) => s.configByProject[project.path]);
-  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
-  const chatEnabled = useHomeChatStore((s) => s.enabled);
-  const earlierChats = useChatStore((s) => s.cardChats[project.path]);
-  const { listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: project.path });
-
-  // Everything the row's own buttons do not: the other pages, a shell, and removal.
-  const overflowPages: ProjectPage[] = [...(flags.analysis ? (['analysis'] as const) : []), 'settings'];
-  const lists: PanelList[] = [
-    ...(flags.github ? (['pulls'] as const) : []),
-    ...(flags.tracker ? (['issues'] as const) : []),
-  ];
-  const trackerLists: ContextMenuItem[] = lists.map((list) => ({
-    label: LIST_TITLES[list],
-    icon: LIST_ICONS[list],
-    onClick: () => {
-      usePanelStore.getState().setListView(list);
-      void openProjectPage(project.path, 'pull-requests');
-    },
-  }));
-  const overflow: ContextMenuEntry[] = [
-    { label: 'New terminal', icon: 'terminal', onClick: () => void openShell(project.path) },
-    ...(config?.availableSandboxProviders ?? []).map((backend): ContextMenuItem => ({
-      label: `New ${SANDBOX_LABELS[backend].toLowerCase()} terminal`,
-      icon: 'terminal',
-      onClick: () => void openShell(project.path, backend),
-    })),
-    ...(chatEnabled
-      ? [
-          { label: 'New chat', icon: 'chat-circle', onClick: () => void openProjectChat(project.path) },
-          ...(config?.availableSandboxProviders ?? []).map((backend): ContextMenuItem => ({
-            label: `New ${SANDBOX_LABELS[backend].toLowerCase()} chat`,
-            icon: 'chat-circle',
-            onClick: () => void openProjectChat(project.path, backend),
-          })),
-          ...earlierChatsEntry(closedChats(earlierChats, null), (chat) => void reopenProjectChat(project.path, chat)),
-        ]
-      : []),
-    ...(ptyIds.length > 0
-      ? [{ label: 'All terminals', icon: 'cards-three', onClick: () => showProject(project.path, ptyIds) }]
-      : []),
-    { separator: true },
-    ...trackerLists,
-    ...overflowPages.map((page): ContextMenuItem => ({
-      label: PAGE_TITLES[page],
-      icon: PAGE_ICONS[page],
-      onClick: () => void openProjectPage(project.path, page),
-    })),
-  ];
-  const openMenuAt = (x: number, y: number) => {
-    if (!config) void loadProjectConfig(project.path);
-    void loadCardChats(project.path);
-    setMenu({ x, y });
-  };
-
-  return (
-    <div
-      ref={setNodeRef}
-      className="flex flex-col"
-      style={{ transform: CSS.Transform.toString(transform), transition, opacity: isDragging ? 0.5 : 1 }}
-    >
-      <GroupHeader
-        groupKey={project.path}
-        name={project.name}
-        ptyIds={ptyIds}
-        projectPath={project.path}
-        onOpen={() => void openProject(project.path)}
-        onOpenAll={() => showProject(project.path, ptyIds)}
-        icon={<ProjectTile project={project} />}
-        selected={openPage !== null}
-        rowProps={listeners}
-        onContextMenu={(e) => {
-          e.preventDefault();
-          openMenuAt(e.clientX, e.clientY);
-        }}
-        actions={
-          <div
-            // Hidden, they take no width either: the name has the whole row until they show.
-            className={`flex gap-px shrink-0 overflow-hidden ${
-              menu
-                ? ''
-                : 'max-w-0 group-hover/header:max-w-none focus-within:max-w-none opacity-0 group-hover/header:opacity-100 focus-within:opacity-100'
-            }`}
-          >
-            <Tooltip text={PAGE_TITLES.board} placement="bottom">
-              <button
-                type="button"
-                aria-label={PAGE_TITLES.board}
-                aria-current={openPage === 'board' ? 'page' : undefined}
-                className={`${ROW_BUTTON} ${rowButtonState(openPage === 'board')}`}
-                onClick={() => void openProjectPage(project.path, 'board')}
-              >
-                <Icon name={PAGE_ICONS.board} className="w-3.5 h-3.5" />
-              </button>
-            </Tooltip>
-            <Tooltip text="New task" placement="bottom">
-              <button
-                type="button"
-                aria-label={`New task in ${project.name}`}
-                className={`${ROW_BUTTON} ${rowButtonState(false)}`}
-                onClick={() => openTaskSheet(project.path)}
-              >
+          {plus && (
+            <span className="ml-auto mr-1 flex" data-view-plus={view}>
+              <TooltipButton text={plus.label} className={`${ROW_BUTTON} ${rowButtonState(false)}`} onClick={plus.run}>
                 <Icon name="plus" className="w-3.5 h-3.5" />
-              </button>
-            </Tooltip>
-            <Tooltip text="More" placement="bottom">
-              <button
-                type="button"
-                aria-label={`More for ${project.name}`}
-                aria-haspopup="menu"
-                aria-expanded={menu !== null}
-                className={`${ROW_BUTTON} ${rowButtonState(menu !== null || (openPage !== null && openPage !== 'board'))}`}
-                onClick={(e) => {
-                  const box = e.currentTarget.getBoundingClientRect();
-                  openMenuAt(box.left, box.bottom + 4);
-                }}
-              >
-                <Icon name="dots-three" className="w-3.5 h-3.5" />
-              </button>
-            </Tooltip>
-          </div>
-        }
-      />
-      {!collapsed && <GroupRows ptyIds={ptyIds} idleIn={project.path} />}
-      {menu && <ContextMenu x={menu.x} y={menu.y} items={overflow} onClose={() => setMenu(null)} />}
+              </TooltipButton>
+            </span>
+          )}
+        </div>
+      </div>
+      <section aria-label={VIEW_LABELS[view]} className="flex flex-col" key={view}>
+        {view === 'projects' && <ProjectsView onCloneSelect={onCloneSelect} />}
+        {view === 'inbox' && <InboxView />}
+        {view === 'machines' && <MachinesView onCloneSelect={onCloneSelect} />}
+        {view === 'tags' && <TagsView newTag={newTag} onNewTagDone={() => setNewTag(false)} />}
+        {view === 'tasks' && <TasksView />}
+        {view === 'chats' && <ChatsView />}
+      </section>
     </div>
   );
 }
 
-/**
- * Stacks everything in a project, resuming its in-progress and in-review tasks
- * that have nothing open, as picking them in the tree does. With nothing to
- * stack, its board.
- */
-function showProject(projectPath: string, ptyIds: string[]): void {
-  const stack = stackFrom([projectUnit(projectPath)]);
-  const { displayStates } = useTerminalStore.getState();
-  const { taskCacheByProject } = useAppStore.getState();
-  const sleeping = groupByTask(ptyIds, displayStates, taskCacheByProject, [], projectPath).tasks.flatMap((group) =>
-    group.ptyIds.length === 0 && group.task ? [group.task] : [],
-  );
-  if (ptyIds.length === 0 && sleeping.length === 0) return void openProjectPage(projectPath, 'board');
-  void Promise.all(sleeping.map((task) => openTaskTerminal(projectPath, task, undefined, { stack }))).then(() =>
-    showInListOrder(stack, [], projectPath),
-  );
+/** What the + on the picker's line makes in each view, if anything. */
+function useViewPlus(
+  view: SidebarView,
+  onAddProject: () => void,
+  onNewTag: () => void,
+): { label: string; run: () => void } | null {
+  const chatEnabled = useHomeChatStore((s) => s.enabled);
+  const onScreen = useOnScreen();
+  const taskProject = useNewTaskProject();
+  switch (view) {
+    case 'projects':
+      return { label: 'Add project', run: onAddProject };
+    case 'inbox':
+      return null;
+    case 'machines':
+      return {
+        label: 'Add machine',
+        run: () => {
+          openAppSettings('Machines');
+          useMachineStore.getState().requestAdd();
+        },
+      };
+    case 'tags':
+      return onScreen.length > 0 ? { label: 'New tag', run: onNewTag } : null;
+    case 'tasks':
+      return taskProject
+        ? { label: `New task in ${taskProject.name}`, run: () => openTaskSheet(taskProject.path) }
+        : null;
+    case 'chats':
+      return chatEnabled ? { label: 'New chat', run: () => void newHomeChat() } : null;
+  }
 }
 
-function cloneSummary(job: CloneJob): string {
-  if (job.status === 'failed') return 'Failed';
-  return job.percent === null ? `${job.phase}…` : `${job.percent}%`;
-}
-
-/** A project that is still arriving: no drag, no context menu and nothing under it. */
-function CloneRow({ projectPath, onSelect }: { projectPath: string; onSelect: () => void }) {
-  const job = useAppStore(useMemo(() => selectCloneJob(projectPath), [projectPath]));
-  const selected = useAppStore((s) => s.activeProjectPath === projectPath);
-  if (!job) return null;
-  return (
-    <button
-      type="button"
-      className={`h-7 flex items-center gap-2 pl-[26px] pr-2.5 rounded-[7px] text-[13px] text-left ${selected ? ROW_SELECTED : ROW_IDLE}`}
-      onClick={onSelect}
-    >
-      <span className="opacity-50">
-        <ProjectTile project={{ name: job.name }} />
-      </span>
-      <FadeLine className="flex-1 font-medium text-text-secondary">{job.name}</FadeLine>
-      <span
-        className={`shrink-0 font-mono text-[10.5px] ${job.status === 'failed' ? 'text-error' : 'text-text-tertiary'}`}
-      >
-        {cloneSummary(job)}
-      </span>
-    </button>
+/** The project of what is on screen, else the one a task was last made in; never one out of reach. */
+function useNewTaskProject(): { name: string; path: string } | null {
+  const projects = useAppStore((s) => s.projects);
+  const tasks = useAppStore((s) => s.taskCacheByProject);
+  const onScreenPath = useAppStore((s) =>
+    s.selection.kind === 'chat' || s.selection.kind === 'app-settings' ? null : s.activeProjectPath,
   );
-}
-
-/** Terminals opened somewhere no project is registered, such as a shell in the home directory. */
-function PathGroup({ path }: { path: string }) {
-  const ptyIds = useTerminalsAt(path);
-  const [collapsed] = useGroupCollapsed(path);
-  return (
-    <div className="flex flex-col">
-      <GroupHeader
-        groupKey={path}
-        name={homeRelative(path)}
-        ptyIds={ptyIds}
-        onOpenAll={() => showInListOrder(stackFrom([projectUnit(path)]))}
-      />
-      {!collapsed && <GroupRows ptyIds={ptyIds} />}
-    </div>
-  );
-}
-
-function TagsTree() {
-  const opened = useTerminalStore(useShallow((s) => Object.values(s.terminalsByProject).flat()));
-  const displays = useTerminalStore((s) => s.displayStates);
-  const projectOrder = useAppStore(useShallow((s) => s.projects.map((p) => p.path)));
-  const groups = useMemo(() => groupByTag(opened, displays), [opened, displays]);
-  const tagged = groups.some((group) => group.tag !== null);
-  return (
-    <div className="flex flex-col gap-1.5">
-      {!tagged && (
-        <p className="px-2.5 py-1 text-[12.5px] leading-snug text-text-tertiary">
-          No tags yet. Tag a terminal from its header to group it here.
-        </p>
-      )}
-      {groups.map((group) => (
-        <TagGroup
-          key={group.key}
-          groupKey={group.key}
-          tag={group.tag}
-          ptyIds={group.ptyIds}
-          projectOrder={projectOrder}
-        />
-      ))}
-    </div>
-  );
-}
-
-function TagGroup({
-  groupKey,
-  tag,
-  ptyIds,
-  projectOrder,
-}: {
-  groupKey: string;
-  tag: string | null;
-  ptyIds: string[];
-  projectOrder: string[];
-}) {
-  const [collapsed] = useGroupCollapsed(groupKey);
-  const wholeStack = tag ? stackFrom([tagUnit(tag)]) : null;
-  return (
-    <div className="flex flex-col">
-      <GroupHeader
-        groupKey={groupKey}
-        name={tag ?? 'No tag'}
-        ptyIds={ptyIds}
-        icon={tag ? <Icon name="tag" className="w-3.5 h-3.5 text-text-secondary" /> : undefined}
-        onOpen={wholeStack ? () => showInListOrder(wholeStack, projectOrder) : undefined}
-        onOpenAll={() => showInListOrder(wholeStack ?? stackFrom(ptyIds.map(terminalUnit)), projectOrder)}
-      />
-      {!collapsed && <GroupRows ptyIds={ptyIds} underTag projectOrder={projectOrder} />}
-    </div>
-  );
+  const machines = useMachineStore((s) => s.machines);
+  const reachable = (path: string) => {
+    const host = machineHostOf(path);
+    return (
+      !host ||
+      !unavailable(
+        machines.find((m) => m.host === host),
+        Date.now(),
+      )
+    );
+  };
+  const candidates = projects.filter((p) => reachable(p.path));
+  const here = candidates.find((p) => p.path === onScreenPath);
+  if (here) return here;
+  const newest = (path: string) => Math.max(0, ...(tasks[path] ?? []).map((t) => Date.parse(t.createdAt) || 0));
+  return [...candidates].sort((a, b) => newest(b.path) - newest(a.path))[0] ?? null;
 }

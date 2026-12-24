@@ -34,10 +34,19 @@ import {
   type UserMessageNode,
   type WakeNote,
   type CardChatSummary,
+  type CardSession,
 } from './model';
 import { chatLog, settled, HostedSession, type ChatListener } from './hostedSession';
-import { launch, spawnAgent } from './sessionLaunch';
-import { deliverPrompt, holdCommand, holdNext, type PromptInput } from './promptDelivery';
+import { launch, runUnsandboxed, spawnAgent, stopLaunchWatch } from './sessionLaunch';
+import {
+  deliverPrompt,
+  endTurn,
+  holdCommand,
+  holdForLaunch,
+  holdForNextTurn,
+  holdQueues,
+  type PromptInput,
+} from './promptDelivery';
 import * as commands from './conversationCommands';
 
 export type { ChatListener } from './hostedSession';
@@ -89,6 +98,24 @@ export class ChatHost {
 
   list(): ChatSessionInfo[] {
     return [...this.sessions.values()].map((session) => session.info);
+  }
+
+  /** What was queued while a restart was coming, sent now that it is not. */
+  sendHeldQueues(): void {
+    holdQueues(false);
+    for (const session of this.sessions.values()) {
+      if (session.driver && session.info.status === 'idle' && session.queued.length > 0) void endTurn(session);
+    }
+  }
+
+  /** Every running chat but Chat's, and these cards' stored ones, without their transcripts. */
+  cardSessions(cardIds: string[]): CardSession[] {
+    const live = this.list().filter((info) => info.role !== 'home');
+    const stopped = cardIds.flatMap((id) => {
+      const row = this.sessions.has(id) ? undefined : storedRow(id);
+      return row ? [storedInfo(row)] : [];
+    });
+    return [...live.map((info) => ({ info, live: true })), ...stopped.map((info) => ({ info, live: false }))];
   }
 
   context(id: string): { projectPath: string; taskId: number | null; cwd: string } | null {
@@ -169,6 +196,20 @@ export class ChatHost {
       });
   }
 
+  /** A running chat on the task with nothing sent to it yet. */
+  emptyTaskChat(projectPath: string, taskId: number): ChatSessionInfo | null {
+    return (
+      this.list().find(
+        (info) =>
+          info.role === 'card' &&
+          info.projectPath === projectPath &&
+          info.taskId === taskId &&
+          this.firstAsked(info.id) === null &&
+          this.unread(info.id).length === 0,
+      ) ?? null
+    );
+  }
+
   /** The most recent stored session of a task. */
   latestForTask(projectPath: string, taskId: number): ChatSnapshot | null {
     const [row] = getChatRepo().listForTask(projectPath, taskId);
@@ -225,19 +266,29 @@ export class ChatHost {
       stored?.created_at ?? new Date().toISOString(),
       (sessionId, event) => this.broadcast(sessionId, event),
     );
-    if (stored) session.nodes = storedNodes(id);
+    // What the agent before had not read goes to the one now, in the order it was sent, with what Ouijit held.
+    if (stored)
+      session.nodes = storedNodes(id).map((node) =>
+        node.kind === 'user_message' && node.unread ? { ...node, unread: undefined, held: true } : node,
+      );
+    session.queued.push(
+      ...session.nodes.filter((node): node is UserMessageNode => node.kind === 'user_message' && node.held === true),
+    );
     session.seq = stored?.seq ?? 0;
     session.instructions = options.instructions ?? '';
     session.launchMode = options.mode ?? this.openersMode(options);
+    session.launchModel = options.model;
+    session.background = !!options.background;
     for (const node of settled(session.nodes)) session.emit({ type: 'node', node });
     this.sessions.set(id, session);
+    if (!stored) session.flush();
 
     const resume =
       options.resume ?? (base.agentSessionId ? { agentSessionId: base.agentSessionId, fork: false } : null);
     if (options.resume)
       session.info = { ...session.info, agentSessionId: options.resume.fork ? null : options.resume.agentSessionId };
     session.starting = launch(session, resume, {
-      probe: (agent) => this.probe(agent),
+      probe: (agent, fresh) => this.probe(agent, fresh),
       spawn: (token, spawn) => spawnAgent(session, token, spawn, this.options.spawnProcess ?? spawnAgentProcess),
     });
     if (!options.eager) await session.starting;
@@ -245,11 +296,12 @@ export class ChatHost {
   }
 
   /** A version check spawns the agent's binary, so one that passed holds for the rest of the run. */
-  private async probe(agent: ChatAgentId): Promise<DriverProbe> {
+  private async probe(agent: ChatAgentId, fresh = false): Promise<DriverProbe> {
     const known = this.probed.get(agent);
-    if (known) return known;
+    if (known && !fresh) return known;
     const probe = await getDriver(agent).probe();
-    if (probe.installed && !probe.problem) this.probed.set(agent, probe);
+    if (probe.installed && !probe.problem && probe.loggedIn !== false) this.probed.set(agent, probe);
+    else this.probed.delete(agent);
     return probe;
   }
 
@@ -289,6 +341,11 @@ export class ChatHost {
   }
 
   async prompt(id: string, input: PromptInput, delivery: ChatDelivery = 'auto'): Promise<string> {
+    const blocked = this.require(id);
+    await blocked.starting;
+    if (!blocked.driver && (blocked.info.agentLogin || blocked.info.sandboxRefused)) {
+      return holdForLaunch(blocked, input);
+    }
     const { session, driver } = await this.requireDriver(id);
     const busy = session.info.status === 'running' || session.info.status === 'awaiting';
     const command = parseSlashCommand(input.text, session.info.commands, session.info.agent);
@@ -306,7 +363,7 @@ export class ChatHost {
       return '';
     }
     if (delivery === 'interrupt' && busy) {
-      const id = holdNext(session, input);
+      const id = holdForNextTurn(session, input);
       await commands.interrupt(session);
       return id;
     }
@@ -341,12 +398,11 @@ export class ChatHost {
     this.openers.set(key, chat);
   }
 
-  /** Stops a project's chats and forgets who started its tasks, whose numbers a project added back reuses. */
-  async endProject(projectPath: string): Promise<void> {
-    const chats = this.list().filter((info) => info.projectPath === projectPath);
-    await Promise.all(chats.map((info) => this.stop(info.id)));
+  /** Forgets who started a removed project's tasks, whose numbers a project added back reuses. */
+  forgetOpeners(matches: (projectPath: string) => boolean): void {
     for (const key of this.openers.keys()) {
-      if (taskOfKey(key)?.projectPath === projectPath) this.openers.delete(key);
+      const task = taskOfKey(key);
+      if (task && matches(task.projectPath)) this.openers.delete(key);
     }
   }
 
@@ -444,6 +500,13 @@ export class ChatHost {
     return commands.backgroundOutput(this.require(id), taskId);
   }
 
+  async runUnsandboxed(id: string): Promise<void> {
+    const session = this.require(id);
+    await session.starting;
+    runUnsandboxed(session);
+    await session.starting;
+  }
+
   async compact(id: string): Promise<void> {
     await commands.compact(this.require(id));
   }
@@ -508,6 +571,7 @@ export class ChatHost {
     // A start waiting on an agent that never answers settles only once the agent is gone.
     if (!session.driver) for (const proc of session.processes) proc.kill('SIGTERM');
     await session.starting;
+    stopLaunchWatch(session);
     session.cancelAsks();
     const driver = session.driver;
     session.driver = null;
@@ -565,8 +629,22 @@ export class ChatHost {
     await Promise.all([...this.sessions.keys()].map((id) => this.stop(id)));
   }
 
+  /** A session whose agent would not close when asked: its processes go by force, and it is dropped as exited. */
+  kill(id: string): void {
+    const session = this.sessions.get(id);
+    if (!session) return;
+    for (const proc of session.processes) proc.kill('SIGKILL');
+    session.emit({ type: 'session', patch: { status: 'exited' } });
+    session.flush();
+    this.sessions.delete(id);
+    revokeToken(id);
+    this.releaseChatProfile(session);
+  }
+
   /** App-quit: no time to wait for a graceful close. */
+  /** Ends every session for good: what their agents report as they go is not heard. */
   killAll(): void {
+    this.listeners.clear();
     for (const session of this.sessions.values()) {
       session.flush();
       for (const proc of session.processes) proc.kill('SIGTERM');

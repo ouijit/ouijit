@@ -6,7 +6,8 @@ import { deleteGlobalSetting, getChatRepo, getGlobalSetting, setGlobalSetting } 
 import { getLogger } from '../logger';
 import { homeChatDir } from './homeChatDir';
 import { trashItem } from '../platform';
-import { chatHost } from './host';
+import { chatHost, isProjectChat } from './host';
+import { findChat } from './lookup';
 import { HOME_CHAT_INSTRUCTIONS } from './homeChatInstructions';
 import {
   CHAT_SETTING_KEYS,
@@ -31,6 +32,12 @@ const chatLog = getLogger().scope('chat:home');
 /** One of Chat's conversations, by the role its session was created with, and not in the trash. */
 export function isHomeChat(id: string): boolean {
   return chatHost.roleOf(id) === 'home' && !getChatRepo().get(id)?.trashed_at;
+}
+
+export function isPinnable(id: string): boolean {
+  if (isHomeChat(id)) return true;
+  const row = getChatRepo().get(id);
+  return isProjectChat(row) && !row.trashed_at;
 }
 
 function isTrashedHomeChat(id: string): boolean {
@@ -114,13 +121,58 @@ export async function homeChatState(): Promise<HomeChatState> {
   chats.sort((a, b) => b.activeAt - a.activeAt);
   const following: Record<string, FollowedRef[]> = {};
   for (const { chatId, subject } of getChatRepo().allFollowing()) {
-    const info = taskOfKey(subject) ? null : chatHost.snapshot(subject)?.info;
+    const info = taskOfKey(subject) ? null : await findChat(subject).catch(() => null);
     const ref =
       taskOfKey(subject) ?? (info && { chat: subject, projectPath: info.projectPath, label: info.label ?? '' });
     if (ref) (following[chatId] ??= []).push(ref);
   }
-  // A conversation is listed once it has been asked something; until then it is only where the plus leads.
-  return { currentId, chats: chats.filter((chat) => chat.title !== UNTITLED_CHAT), following };
+  const pinnedIds = await pinnedHomeChatIds();
+  // An untitled conversation is listed only while it is open, unless it is pinned.
+  const listed = chats.filter(
+    (chat) => chat.title !== UNTITLED_CHAT || chat.id === currentId || pinnedIds.includes(chat.id),
+  );
+  return { currentId, chats: listed, pinnedIds, following };
+}
+
+/** Null until the first conversation is created, which is pinned then. */
+async function storedPins(): Promise<string[] | null> {
+  const raw = await getGlobalSetting(HOME_CHAT_SETTING_KEYS.pinned);
+  if (raw === undefined) return null;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function pinnedHomeChatIds(): Promise<string[]> {
+  return ((await storedPins()) ?? []).filter(isPinnable);
+}
+
+async function writePins(ids: string[]): Promise<void> {
+  await setGlobalSetting(HOME_CHAT_SETTING_KEYS.pinned, JSON.stringify(ids));
+}
+
+export async function pinHomeChat(id: string): Promise<HomeChatState> {
+  if (!isPinnable(id)) throw new Error(`Not a chat that can be pinned: ${id}`);
+  const pins = await pinnedHomeChatIds();
+  if (!pins.includes(id)) await writePins([...pins, id]);
+  await announce();
+  return homeChatState();
+}
+
+export async function unpinHomeChat(id: string): Promise<HomeChatState> {
+  await writePins((await pinnedHomeChatIds()).filter((pin) => pin !== id));
+  await announce();
+  return homeChatState();
+}
+
+/** Ids that cannot be pinned are left out. */
+export async function setPinnedHomeChats(ids: string[]): Promise<HomeChatState> {
+  await writePins([...new Set(ids)].filter(isPinnable));
+  await announce();
+  return homeChatState();
 }
 
 export function onHomeChatChange(listener: (state: HomeChatState) => void): () => void {
@@ -139,7 +191,7 @@ async function choose(id: string): Promise<void> {
   await setGlobalSetting(HOME_CHAT_SETTING_KEYS.current, id);
 }
 
-async function startConversation(id: string, eager: boolean | undefined): Promise<ChatSnapshot> {
+async function startConversation(id: string, eager: boolean | undefined, background = false): Promise<ChatSnapshot> {
   const dir = conversationDir(id);
   const [settings] = await Promise.all([loadHomeChatSettings(), fs.mkdir(dir, { recursive: true })]);
   const snapshot = await chatHost.start({
@@ -154,6 +206,7 @@ async function startConversation(id: string, eager: boolean | undefined): Promis
     role: 'home',
     reconfigure: true,
     eager,
+    background,
   });
   void announce();
   return snapshot;
@@ -161,7 +214,14 @@ async function startConversation(id: string, eager: boolean | undefined): Promis
 
 /** Start Chat's current conversation, or resume it, under its settings. */
 export async function startHomeChat(options: { eager?: boolean } = {}): Promise<ChatSnapshot> {
-  return startConversation(await currentHomeChatId(), options.eager);
+  const id = await currentHomeChatId();
+  const creating = !chatHost.roleOf(id);
+  const snapshot = await startConversation(id, options.eager);
+  if (creating && (await storedPins()) === null) {
+    await writePins([id]);
+    void announce();
+  }
+  return snapshot;
 }
 
 /** `id` lets the caller show the conversation before this returns; it has to be new. */
@@ -182,7 +242,7 @@ export async function switchHomeChat(id: string): Promise<ChatSnapshot> {
 export async function resumeHomeChat(id: string): Promise<void> {
   if (!isHomeChat(id) || chatHost.isLive(id)) return;
   if ((await getGlobalSetting(CHAT_SETTING_KEYS.enabled)) !== '1') return;
-  await startConversation(id, true);
+  await startConversation(id, true, true);
 }
 
 /** Its agent again on the conversation on screen, after it stopped or failed. */
@@ -232,6 +292,8 @@ export async function trashHomeChat(id: string): Promise<HomeChatState> {
   if (!isHomeChat(id)) throw new Error(`Not one of Chat's conversations: ${id}`);
   const wasCurrent = (await currentHomeChatId()) === id;
   await chatHost.trash(id);
+  // Restoring it does not pin it again.
+  await writePins((await pinnedHomeChatIds()).filter((pin) => pin !== id));
   if (wasCurrent) {
     const next = getChatRepo().listHome()[0]?.id ?? newId();
     await choose(next);

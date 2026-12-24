@@ -34,13 +34,18 @@ export function mainGitDirOf(projectPath: string): string | null {
     return null;
   }
   if (stat.isDirectory()) return dotGit;
+  const cached = linkedGitDirs.get(projectPath);
+  if (cached) return cached;
   const out = execFileSync('git', [...HARDENED_GIT_CONFIG, 'rev-parse', '--path-format=absolute', '--git-common-dir'], {
     cwd: projectPath,
     encoding: 'utf8',
     stdio: ['ignore', 'pipe', 'pipe'],
   }).trim();
+  if (out) linkedGitDirs.set(projectPath, out);
   return out || null;
 }
+
+const linkedGitDirs = new Map<string, string>();
 
 const adminDirCache = new Map<string, string>();
 
@@ -93,16 +98,20 @@ interface GitLocation {
  * The stand-in carries only what git reads there: `commondir`, fixed here, and
  * a copy of `HEAD`. The index stays the worktree's own, through `GIT_INDEX_FILE`.
  */
-function standInGitDir(commonDir: string, adminDir: string): { dir: string; head: string } {
+function makeStandInGitDir(commonDir: string, adminDir: string): string {
   const dir = path.join(getUserDataPath(), 'git-worktrees', createHash('sha1').update(adminDir).digest('hex'));
   fs.mkdirSync(dir, { recursive: true });
   writeIfChanged(path.join(dir, 'commondir'), `${commonDir}\n`);
+  return dir;
+}
+
+function copyHead(adminDir: string, standInDir: string): string {
   const head = fs.readFileSync(path.join(adminDir, 'HEAD'), 'utf8');
   if (!/^(ref: refs\/heads\/\S+|[0-9a-f]{40}|[0-9a-f]{64})\n?$/.test(head)) {
     throw new Error(`${adminDir}/HEAD is not a branch or a commit`);
   }
-  writeIfChanged(path.join(dir, 'HEAD'), head);
-  return { dir, head };
+  writeIfChanged(path.join(standInDir, 'HEAD'), head);
+  return head;
 }
 
 function writeIfChanged(file: string, contents: string): void {
@@ -121,20 +130,56 @@ function replaceFile(file: string, contents: string): void {
   fs.renameSync(temp, file);
 }
 
+interface TaskRepository {
+  worktreePath: string;
+  commonDir: string;
+  adminDir: string;
+  standInDir: string;
+}
+
+const taskRepositories = new Map<string, TaskRepository>();
+
+function findTaskRepository(dir: string): TaskRepository | null {
+  const task = getTaskHoldingPath(dir);
+  if (!task) return null;
+  const commonDir = mainGitDirOf(task.projectPath);
+  if (!commonDir) return null;
+  const adminDir = worktreeAdminDir(commonDir, task.worktreePath);
+  const standInDir = makeStandInGitDir(commonDir, adminDir);
+  const repository = { worktreePath: task.worktreePath, commonDir, adminDir, standInDir };
+  taskRepositories.set(dir, repository);
+  return repository;
+}
+
+/**
+ * The admin dir is checked again on every call, as `worktreeAdminDir` does:
+ * the sandbox can rewrite the entry's `gitdir` at any time.
+ */
+function taskRepository(dir: string): TaskRepository | null {
+  const cached = taskRepositories.get(dir);
+  if (cached) {
+    try {
+      if (worktreeAdminDir(cached.commonDir, cached.worktreePath) === cached.adminDir) return cached;
+    } catch {
+      // Removed or re-pointed since; look it up afresh.
+    }
+    taskRepositories.delete(dir);
+  }
+  return findTaskRepository(dir);
+}
+
 /** Where git looks for a repository when run in `dir`: in a task's worktree, the git dirs Ouijit made for it. */
 function locate(dir: string): GitLocation {
-  const task = getTaskHoldingPath(path.resolve(dir));
-  if (!task) return { args: HARDENED_GIT_CONFIG };
-  const commonDir = mainGitDirOf(task.projectPath);
-  if (!commonDir) return { args: HARDENED_GIT_CONFIG };
-  const adminDir = worktreeAdminDir(commonDir, task.worktreePath);
-  const standIn = standInGitDir(commonDir, adminDir);
+  const repository = taskRepository(path.resolve(dir));
+  if (!repository) return { args: HARDENED_GIT_CONFIG };
+  const { worktreePath, commonDir, adminDir, standInDir } = repository;
+  const head = copyHead(adminDir, standInDir);
   return {
-    args: [...HARDENED_GIT_CONFIG, `--git-dir=${standIn.dir}`, `--work-tree=${task.worktreePath}`],
+    args: [...HARDENED_GIT_CONFIG, `--git-dir=${standInDir}`, `--work-tree=${worktreePath}`],
     env: { GIT_COMMON_DIR: commonDir, GIT_INDEX_FILE: path.join(adminDir, 'index') },
     settle: () => {
-      const head = fs.readFileSync(path.join(standIn.dir, 'HEAD'), 'utf8');
-      if (head !== standIn.head) replaceFile(path.join(adminDir, 'HEAD'), head);
+      const moved = fs.readFileSync(path.join(standInDir, 'HEAD'), 'utf8');
+      if (moved !== head) replaceFile(path.join(adminDir, 'HEAD'), moved);
     },
   };
 }

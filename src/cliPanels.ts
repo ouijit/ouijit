@@ -15,8 +15,7 @@
  * and runners live there too.
  */
 
-import { BrowserWindow, ipcMain } from 'electron';
-import { typedPush } from './ipc/helpers';
+import { hasPushListeners, typedHandle, typedPush } from './ipc/helpers';
 import { getLogger } from './logger';
 import {
   TERMINAL_READY_WAIT_MS,
@@ -29,13 +28,13 @@ import {
   type CliAskOp,
   type CliAskResponse,
 } from './types';
+import type { CaptureShot, CaptureShotRequest } from './capture/types';
 
 const cliPanelsLog = getLogger().scope('cliPanels');
 
 /** How long to wait for the renderer's reply before giving up. */
 const REQUEST_TIMEOUT_MS = TERMINAL_READY_WAIT_MS + 2000;
 
-let mainWindow: BrowserWindow | null = null;
 let nextRequestId = 1;
 
 interface Pending {
@@ -47,7 +46,7 @@ const pending = new Map<number, Pending>();
 
 function settle(
   requestId: number,
-  response: CliPanelResponse | CliTagResponse | CliTerminalResponse | CliAskResponse,
+  response: CliPanelResponse | CliTagResponse | CliTerminalResponse | CliAskResponse | CaptureShot,
 ): void {
   const entry = pending.get(requestId);
   if (!entry) return; // late or duplicate reply — request already settled
@@ -56,20 +55,12 @@ function settle(
   entry.resolve(response as never);
 }
 
-export function initCliPanels(window: BrowserWindow): void {
-  mainWindow = window;
-  ipcMain.handle('cli-panels:respond', (_event, requestId: number, response: CliPanelResponse) =>
-    settle(requestId, response),
-  );
-  ipcMain.handle('cli-tags:respond', (_event, requestId: number, response: CliTagResponse) =>
-    settle(requestId, response),
-  );
-  ipcMain.handle('cli-terminals:respond', (_event, requestId: number, response: CliTerminalResponse) =>
-    settle(requestId, response),
-  );
-  ipcMain.handle('cli-asks:respond', (_event, requestId: number, response: CliAskResponse) =>
-    settle(requestId, response),
-  );
+export function initCliPanels(): void {
+  typedHandle('cli-panels:respond', (requestId, response) => settle(requestId, response));
+  typedHandle('cli-tags:respond', (requestId, response) => settle(requestId, response));
+  typedHandle('cli-terminals:respond', (requestId, response) => settle(requestId, response));
+  typedHandle('cli-asks:respond', (requestId, response) => settle(requestId, response));
+  typedHandle('capture:shot', (requestId, response) => settle(requestId, response));
 }
 
 /**
@@ -78,11 +69,11 @@ export function initCliPanels(window: BrowserWindow): void {
  * so callers translate a single failure shape into an HTTP error.
  */
 function request<R extends { ok: boolean; error?: string }>(
-  push: (window: BrowserWindow, requestId: number) => void,
+  push: (requestId: number) => void,
   logContext: Record<string, unknown>,
   timeout: { ms: number; response?: R } = { ms: REQUEST_TIMEOUT_MS },
 ): Promise<R> {
-  if (!mainWindow || mainWindow.isDestroyed()) {
+  if (!hasPushListeners()) {
     return Promise.resolve({ ok: false, error: 'Ouijit window is not available' } as R);
   }
 
@@ -99,12 +90,12 @@ function request<R extends { ok: boolean; error?: string }>(
     }, timeout.ms);
 
     pending.set(requestId, { resolve, timer });
-    push(mainWindow as BrowserWindow, requestId);
+    push(requestId);
   });
 }
 
 export function cliPanelRequest(op: Omit<CliPanelOp, 'requestId'>): Promise<CliPanelResponse> {
-  return request((window, requestId) => typedPush(window, 'cli:panel-op', { requestId, ...op }), {
+  return request((requestId) => typedPush('cli:panel-op', { requestId, ...op }), {
     ptyId: op.ptyId,
     action: op.action,
     kind: op.kind,
@@ -112,7 +103,7 @@ export function cliPanelRequest(op: Omit<CliPanelOp, 'requestId'>): Promise<CliP
 }
 
 export function cliTerminalRequest(op: Omit<CliTerminalOp, 'requestId'>): Promise<CliTerminalResponse> {
-  return request((window, requestId) => typedPush(window, 'cli:terminal-op', { requestId, ...op }), {
+  return request((requestId) => typedPush('cli:terminal-op', { requestId, ...op }), {
     ptyId: op.ptyId,
     action: op.action,
   });
@@ -120,15 +111,19 @@ export function cliTerminalRequest(op: Omit<CliTerminalOp, 'requestId'>): Promis
 
 /** Start an ask the user approved in a runner on its card; the window reports the run's end on its own. */
 export function cliAskRunRequest(op: Omit<CliAskOp, 'requestId'>): Promise<CliAskResponse> {
-  return request((window, requestId) => typedPush(window, 'cli:ask-op', { requestId, ...op }), {
+  return request((requestId) => typedPush('cli:ask-op', { requestId, ...op }), {
     fromPtyId: op.fromPtyId,
     action: 'ask-run',
   });
 }
 
 export function cliTagRequest(op: Omit<CliTagOp, 'requestId'>): Promise<CliTagResponse> {
-  return request((window, requestId) => typedPush(window, 'cli:tag-op', { requestId, ...op }), {
+  return request((requestId) => typedPush('cli:tag-op', { requestId, ...op }), {
     ptyId: op.ptyId,
     action: op.action,
   });
+}
+
+export function captureShot(op: Omit<CaptureShotRequest, 'requestId'>): Promise<CaptureShot> {
+  return request((requestId) => typedPush('capture:shoot', { requestId, ...op }), { action: 'capture' });
 }

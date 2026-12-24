@@ -765,6 +765,10 @@ export async function getAllProjects(): Promise<{ path: string; name: string; ad
   return pr.getAll().map((row) => ({ path: row.path, name: row.name, addedAt: row.added_at }));
 }
 
+export function isProjectRegistered(folderPath: string): boolean {
+  return !!repos().projectRepo.getByPath(folderPath);
+}
+
 export async function addProject(folderPath: string): Promise<void> {
   const name = path.basename(folderPath);
   const { projectRepo: pr } = repos();
@@ -826,6 +830,10 @@ export async function setGlobalSetting(key: string, value: string): Promise<{ su
     dbLog.error('failed to set global setting', { key, error: error instanceof Error ? error.message : String(error) });
     return { success: false };
   }
+}
+
+export function globalSettingsStartingWith(prefix: string): Array<{ key: string; value: string }> {
+  return repos().globalSettingsRepo.startingWith(prefix);
 }
 
 export function deleteGlobalSetting(key: string): void {

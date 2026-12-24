@@ -4,7 +4,6 @@ import * as path from 'node:path';
 import * as os from 'node:os';
 import { execSync } from 'node:child_process';
 import { Command } from 'commander';
-import type { BrowserWindow } from 'electron';
 
 import { registerPrCommands } from '../../cli/commands/pr';
 import { registerIssueCommands } from '../../cli/commands/issue';
@@ -155,8 +154,6 @@ async function ouijit(...args: string[]): Promise<{ json: unknown; stderr: strin
   return { json: JSON.parse(out.join('')), stderr: err.join('') };
 }
 
-const fakeWindow = { isDestroyed: () => false, webContents: { send: () => {} } } as unknown as BrowserWindow;
-
 beforeEach(async () => {
   _resetCacheForTesting();
   revokeAllTokens();
@@ -172,7 +169,7 @@ beforeEach(async () => {
     label: 'Agent',
     sandbox: { provider: 'nono', settings: repoDir },
   });
-  await startHookServer(fakeWindow);
+  await startHookServer();
   vi.stubEnv('OUIJIT_API_URL', `http://127.0.0.1:${getApiPort()}`);
   vi.stubEnv('OUIJIT_API_TOKEN', issueToken('pty-agent', 'sandbox'));
   vi.stubEnv('OUIJIT_SESSION_ID', 'pty-agent');

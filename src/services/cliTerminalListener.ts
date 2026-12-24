@@ -59,6 +59,7 @@ async function open(op: CliTerminalOp): Promise<CliTerminalResponse> {
       label: (op.chat.id && (await window.api.chat.snapshot(op.chat.id))?.info.label) || UNTITLED_CHAT,
       background: true,
       ...(op.chat.prompt && { firstPrompt: op.chat.prompt }),
+      ...(op.chat.model && { model: op.chat.model }),
     });
   } else {
     opened = await addProjectTerminal(projectPath, undefined, {
@@ -117,8 +118,8 @@ async function chatOp(ptyId: string, op: CliTerminalOp): Promise<CliTerminalResp
     useChatStore.getState().setDraft(ptyId, draft + (op.text ?? ''));
     return { ok: true, ptyId };
   }
-  const snapshot = useChatStore.getState().sessions[ptyId] ?? (await window.api.chat.snapshot(ptyId));
-  const lines = transcriptText(snapshot?.nodes ?? []).split('\n');
+  const nodes = useChatStore.getState().sessions[ptyId]?.nodes ?? (await window.api.chat.snapshot(ptyId))?.nodes;
+  const lines = transcriptText(nodes ?? []).split('\n');
   return { ok: true, ptyId, text: lines.slice(-(op.lines ?? DEFAULT_READ_LINES)).join('\n'), alternateScreen: false };
 }
 

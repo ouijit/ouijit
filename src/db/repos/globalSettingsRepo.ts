@@ -22,6 +22,12 @@ export class GlobalSettingsRepo {
     this.setStmt.run(key, value);
   }
 
+  startingWith(prefix: string): Array<{ key: string; value: string }> {
+    return this.db
+      .prepare('SELECT key, value FROM global_settings WHERE substr(key, 1, length(?)) = ?')
+      .all(prefix, prefix) as Array<{ key: string; value: string }>;
+  }
+
   delete(key: string): void {
     this.db.prepare('DELETE FROM global_settings WHERE key = ?').run(key);
   }

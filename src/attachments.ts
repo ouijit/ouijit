@@ -1,25 +1,12 @@
-/**
- * Task prompt attachments — images/media pasted into a task's prompt input.
- *
- * Pasted images are written to a stable directory under userData. The saved
- * file's absolute path is inserted into the task prompt text so CLI agents
- * (Claude Code, Codex, …) can read the image when the task runs.
- */
-
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { getUserDataPath } from './paths';
 import { generateId } from './utils/ids';
-import { decodeAttachmentPath } from './utils/descriptionAttachments';
-import log from './log';
+import { decodeAttachmentPath, MAX_ATTACHMENT_BYTES } from './utils/descriptionAttachments';
+import { getLogger } from './logger';
+import { readImageDataUrl } from './markdownImages';
 
-const attachmentsLog = log.scope('attachments');
-
-/** Image extensions accepted from a paste. Keyed by normalized lowercase ext. */
-const ALLOWED_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'svg']);
-
-/** Reject anything larger than 25 MB — a pasted screenshot is far smaller. */
-const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024;
+const attachmentsLog = getLogger().scope('attachments');
 
 export interface SaveAttachmentResult {
   success: boolean;
@@ -32,12 +19,6 @@ export function getAttachmentsDir(): string {
   return path.join(getUserDataPath(), 'attachments');
 }
 
-/**
- * Persist a pasted image to disk and return its absolute path.
- *
- * @param data Raw image bytes from the clipboard.
- * @param ext  File extension (with or without leading dot).
- */
 /** Markdown image markers `![](path)` — pulls out the absolute path tokens. */
 const ATTACHMENT_PATH_REGEX = /!\[\]\(([^)]+)\)/g;
 
@@ -74,12 +55,33 @@ export async function deleteOrphanedAttachments(orphans: readonly string[]): Pro
   }
 }
 
-export async function saveAttachment(data: Uint8Array, ext: string): Promise<SaveAttachmentResult> {
+export function isStoredAttachment(file: string): boolean {
+  return path.dirname(path.resolve(file)) === getAttachmentsDir();
+}
+
+export async function attachmentSize(file: string): Promise<number | null> {
+  const stat = await fs.promises.stat(file).catch(() => null);
+  return stat?.isFile() ? stat.size : null;
+}
+
+export interface AttachmentReads {
+  preview(file: string): Promise<string | null>;
+  size(file: string): Promise<number | null>;
+}
+
+/**
+ * The window's process reads a file the user attached from elsewhere, which
+ * ouid may not be let into; ouid reads its own store.
+ */
+export function appAttachmentReads(ouid: AttachmentReads): AttachmentReads {
+  return {
+    preview: (file) => (isStoredAttachment(file) ? ouid.preview(file) : readImageDataUrl(file)),
+    size: (file) => (isStoredAttachment(file) ? ouid.size(file) : attachmentSize(file)),
+  };
+}
+
+export async function saveAttachment(data: Uint8Array, name: string): Promise<SaveAttachmentResult> {
   try {
-    const normalizedExt = ext.replace(/^\./, '').toLowerCase();
-    if (!ALLOWED_EXTENSIONS.has(normalizedExt)) {
-      return { success: false, error: `Unsupported attachment type: ${ext}` };
-    }
     if (data.byteLength === 0) {
       return { success: false, error: 'Attachment is empty' };
     }
@@ -90,7 +92,8 @@ export async function saveAttachment(data: Uint8Array, ext: string): Promise<Sav
     const dir = getAttachmentsDir();
     await fs.promises.mkdir(dir, { recursive: true });
 
-    const filePath = path.join(dir, `${generateId('img')}.${normalizedExt}`);
+    const base = path.basename(name.replace(/\\/g, '/')).replace(/^\.+/, '') || 'attachment';
+    const filePath = path.join(dir, `${generateId('att')}-${base}`);
     await fs.promises.writeFile(filePath, Buffer.from(data));
 
     attachmentsLog.info('saved attachment', { filePath, bytes: data.byteLength });

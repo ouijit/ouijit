@@ -34,6 +34,28 @@ if (process.env.RECORD_CASSETTES === '1') {
     });
   }
   process.env.PATH = [binDir, process.env.PATH ?? ''].join(path.delimiter);
+  // Re-reading the login shell's environment would put the real PATH back in front of these.
+  process.env.OUIJIT_E2E_STUB_AGENTS = '1';
+}
+
+/** Where `trash` puts what a test sends to the Trash: each item in a folder of its own, under its own name. */
+export const TEST_TRASH = path.join(home, 'test-trash');
+const trashBin = path.join(home, '.trash-guard-bin');
+fs.mkdirSync(trashBin);
+fs.mkdirSync(TEST_TRASH);
+fs.writeFileSync(
+  path.join(trashBin, 'trash'),
+  `#!/bin/sh\nfor p in "$@"; do d=$(mktemp -d '${TEST_TRASH}/XXXXXX') && mv "$p" "$d/" || exit 1; done\n`,
+  { mode: 0o755 },
+);
+process.env.PATH = [trashBin, process.env.PATH ?? ''].join(path.delimiter);
+
+/** Each item named `name` that went to the Trash, where it is now. */
+export function trashed(name: string): string[] {
+  return fs
+    .readdirSync(TEST_TRASH)
+    .map((dir) => path.join(TEST_TRASH, dir, name))
+    .filter((item) => fs.existsSync(item));
 }
 
 // os.homedir() reads HOME, so this also moves Ouijit's own ~/.config/Ouijit and

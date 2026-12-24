@@ -6,6 +6,7 @@
 import type { Command } from 'commander';
 import { del, get, post, put, projectQuery } from '../api';
 import { printError, printJson, readBody } from '../output';
+import { startRefusal } from '../chatStart';
 import { resolveSessionId } from '../sessionId';
 import { SANDBOX_FLAG, parseSandboxFlag, sandboxFlagHelp } from '../sandboxFlag';
 
@@ -62,23 +63,38 @@ Examples:
     .option('--prompt <text>', 'its first message, sent once the agent is up, or - to read it from stdin')
     .option('--from <chat-id>', 'another chat on the task, whose conversation so far it starts from')
     .option('--agent <agent>', 'claude, codex, pi, opencode or acp; omitted, the chat setting')
+    .option(
+      '--model <id>',
+      'the model, chosen before its first message; an id the agent lacks fails, listing those it has',
+    )
     .option(SANDBOX_FLAG, sandboxFlagHelp('where it runs; omitted, as the task menu would open it'))
-    .action(async (opts: { task?: string; prompt?: string; from?: string; agent?: string; sandbox?: string }) => {
-      const parsed = parseSandboxFlag(opts.sandbox);
-      if ('error' in parsed) return printError(parsed.error);
-      const task = opts.task === undefined ? undefined : parseInt(opts.task, 10);
-      if (task !== undefined && isNaN(task)) return printError('Task number must be an integer');
-      const prompt = opts.prompt === undefined ? undefined : await readBody(opts.prompt);
-      printJson(
-        await post(`/api/chats${projectQuery(await requireProject())}`, {
+    .action(
+      async (opts: {
+        task?: string;
+        prompt?: string;
+        from?: string;
+        agent?: string;
+        model?: string;
+        sandbox?: string;
+      }) => {
+        const parsed = parseSandboxFlag(opts.sandbox);
+        if ('error' in parsed) return printError(parsed.error);
+        const task = opts.task === undefined ? undefined : parseInt(opts.task, 10);
+        if (task !== undefined && isNaN(task)) return printError('Task number must be an integer');
+        const prompt = opts.prompt === undefined ? undefined : await readBody(opts.prompt);
+        const opened = await post<{ sessionId?: string }>(`/api/chats${projectQuery(await requireProject())}`, {
           ...(task !== undefined && { task }),
           ...(prompt && { prompt }),
           ...(opts.from && { from: opts.from }),
           ...(opts.agent && { agent: opts.agent }),
+          ...(opts.model && { model: opts.model }),
           ...(parsed.sandbox && { sandbox: parsed.sandbox }),
-        }),
-      );
-    });
+        });
+        const refused = opts.model && opened?.sessionId && (await startRefusal(opened.sessionId));
+        if (refused) throw new Error(refused);
+        printJson(opened);
+      },
+    );
 
   chat
     .command('read')
@@ -99,7 +115,10 @@ Examples:
     .description('Send a chat a message; while it works, the agent reads it at its next step')
     .argument('<session-id>', 'chat session id')
     .argument('<text>', 'the message, or - to read it from stdin')
-    .option('--interrupt', 'stop the running turn, ending what it has running, and start the next with this message')
+    .option(
+      '--interrupt',
+      'stop the running turn, ending what it has running; this message goes next, after any sent before it',
+    )
     .action(async (id: string, text: string, options: { interrupt?: boolean }) => {
       const body = await readBody(text);
       printJson(
@@ -113,7 +132,7 @@ Examples:
     .argument('<session-id>', 'chat session id')
     .argument('<request-id>', 'from the pending list of `chat read`')
     .option('--option <id>', 'pick one of the request options')
-    .option('--message <text>', 'with --option, a note for the agent')
+    .option('--message <text>', 'with --option, a note for the agent, or - to read it from stdin')
     .option('--answer <id=value...>', 'answer questions by id')
     .option('--cancel', 'dismiss the request')
     .action(
@@ -124,7 +143,7 @@ Examples:
       ) => {
         const body: Record<string, unknown> = {};
         if (options.option) body.option = options.option;
-        if (options.message) body.message = options.message;
+        if (options.message) body.message = await readBody(options.message);
         if (options.cancel) body.cancel = true;
         if (options.answer) {
           const answers: Record<string, string[]> = {};

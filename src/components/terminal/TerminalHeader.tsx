@@ -5,6 +5,7 @@ import { getProjectConfig, loadTasks, useProjectConfig, useProjectTask } from '.
 import { tasksOpenAsChat } from '../../services/chatSettings';
 import { useShallow } from 'zustand/react/shallow';
 import { terminalInstances } from './terminalRegistry';
+import { refreshTerminalGitStatus } from './terminalReact';
 import { addProjectTerminal, renameTerminal } from './terminalActions';
 import { completeTask } from '../../services/taskCompletion';
 import { Icon } from './Icon';
@@ -22,6 +23,7 @@ import { openTaskChat, openTaskSession, openTaskTerminal } from '../navigation';
 import { BranchFromTaskDialog } from '../dialogs/BranchFromTaskDialog';
 import { describeDiffComparison, filesInDiff } from '../../diffSource';
 import { useWantsYou } from './wantsYou';
+import { chatBlocked } from '../chat/ChatBlocked';
 import { useChatStore } from '../../stores/chatStore';
 import { addChatCard } from '../chat/chatActions';
 
@@ -43,6 +45,8 @@ export const TerminalHeader = memo(function TerminalHeader({
   stackPosition,
   onClose,
 }: TerminalHeaderProps) {
+  const blocked = useChatStore((s) => chatBlocked(s.sessions[ptyId]?.info));
+  const unsandboxed = useChatStore((s) => !!s.sessions[ptyId]?.info.unsandboxed);
   // One shallow-compared subscription replaces many individual selectors.
   const { label, status, gitFileStatus, lastOscTitle, tags, sandboxProvider, taskId, diffPanelOpen, surface } =
     useTerminalStore(
@@ -62,6 +66,11 @@ export const TerminalHeader = memo(function TerminalHeader({
       }),
     );
   const chatCapabilities = useChatStore((s) => s.sessions[ptyId]?.info.capabilities);
+
+  useEffect(() => {
+    const instance = terminalInstances.get(ptyId);
+    if (instance && instance.gitFileStatus === null) void refreshTerminalGitStatus(instance);
+  }, [ptyId]);
 
   const unread = useWantsYou(ptyId);
 
@@ -308,6 +317,8 @@ export const TerminalHeader = memo(function TerminalHeader({
   return (
     <TerminalHeaderView
       status={status}
+      blocked={blocked}
+      unsandboxed={unsandboxed}
       sandboxProvider={sandboxProvider}
       unread={unread}
       stackPosition={stackPosition}

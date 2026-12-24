@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useLayoutEffect, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import {
   useFloating,
@@ -27,6 +27,8 @@ export interface TooltipOptions {
    * buttons in a row, where a tooltip beside one covers the next.
    */
   keepAxis?: boolean;
+  /** Placed beside this rather than the element hovered. */
+  positionReference?: Element | null;
 }
 
 const DEFAULT_WRAP = 320;
@@ -36,7 +38,16 @@ export type TooltipReferenceProps = Record<string, unknown>;
 /** Empty `text` shows nothing, so a conditional explanation can pass `undefined`. */
 export function useTooltip(
   text: ReactNode,
-  { placement = 'bottom', delay = 100, offsetPx = 6, disabled, onHoverChange, wrapAt, keepAxis }: TooltipOptions = {},
+  {
+    placement = 'bottom',
+    delay = 100,
+    offsetPx = 6,
+    disabled,
+    onHoverChange,
+    wrapAt,
+    keepAxis,
+    positionReference,
+  }: TooltipOptions = {},
 ) {
   const [isOpen, setIsOpen] = useState(false);
 
@@ -55,6 +66,10 @@ export function useTooltip(
     ],
     whileElementsMounted: autoUpdate,
   });
+
+  useLayoutEffect(() => {
+    if (positionReference) refs.setPositionReference(positionReference);
+  }, [positionReference, refs]);
 
   const hover = useHover(context, { move: false, delay: { open: delay } });
   const focus = useFocus(context);

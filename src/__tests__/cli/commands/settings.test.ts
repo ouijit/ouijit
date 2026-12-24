@@ -112,6 +112,9 @@ describe('settings commands', () => {
     await run('chat', 'set', '--task-agent', 'pi');
     expect(put).toHaveBeenLastCalledWith('/api/chat-settings', { taskAgent: 'pi' });
     expect(await refused('chat', 'set', '--task-agent', 'gpt')).toContain('Invalid --task-agent');
+    vi.mocked(get).mockResolvedValueOnce({ pinned: ['home-a', 'home-b'] });
+    await run('chat', 'set', '--pin', 'home-c', '--unpin', 'home-a');
+    expect(put).toHaveBeenLastCalledWith('/api/chat-settings', { pinned: ['home-b', 'home-c'] });
   });
 
   test('a bad or empty set is refused before anything is sent', async () => {

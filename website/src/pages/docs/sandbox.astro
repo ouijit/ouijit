@@ -1,6 +1,7 @@
 ---
 import Docs from '../../layouts/Docs.astro';
 import '../../styles/pages/docs-sandbox.css';
+import { SANDBOX_CONTRACT } from '../../../../src/sandbox/contract';
 
 const LOCKED_PROFILE = `{
   "meta": { "name": "ouijit-myapp-1a2b3c" },
@@ -200,7 +201,7 @@ while (d := s.recv(65536)): sys.stdout.buffer.write(d); sys.stdout.buffer.flush(
     Ouijit runs <code>&lt;launcher&gt; [args] -- &lt;shell&gt; [shell args]</code> with the working directory set
     to the task worktree and the full terminal environment: <code>OUIJIT_API_URL</code> and a
     <strong>sandbox-scoped</strong> <code>OUIJIT_API_TOKEN</code>, <code>OUIJIT_SESSION_ID</code>,
-    <code>OUIJIT_WRAPPER_DIR</code>, <code>OUIJIT_CLI_PATH</code> (when the bundled CLI is present),
+    <code>OUIJIT_WRAPPER_DIR</code>,
     <code>OUIJIT_SHELL_INTEGRATION_DIR</code>,
     and the shell integration's <code>ZDOTDIR</code>. The launcher's argv is exactly the configured command,
     split on whitespace with shell-style quoting. Nothing is expanded except a leading <code>~/</code> on the
@@ -220,8 +221,7 @@ while (d := s.recv(65536)): sys.stdout.buffer.write(d); sys.stdout.buffer.flush(
       <tr><td><code>OUIJIT_SANDBOX_GIT_WRITABLE_FILES</code></td><td>Colon-separated files under it to make writable: the task branch's ref, its <code>.lock</code>, its reflog, and <code>packed-refs.lock</code>. Empty outside a task.</td></tr>
       <tr><td><code>OUIJIT_SANDBOX_HOOK_PORT</code></td><td>The localhost port that must stay reachable for agent status to report back.</td></tr>
       <tr><td><code>OUIJIT_SANDBOX_CACHE_DIR</code></td><td>A per-project package-manager cache outside any worktree, read+write. Shared by every task of the project.</td></tr>
-      <tr><td><code>OUIJIT_SANDBOX_WRAPPER_DIR</code></td><td>Ouijit's agent shims and CLI reference, read-only. Its <code>bin/</code> is first on <code>PATH</code>.</td></tr>
-      <tr><td><code>OUIJIT_SANDBOX_CLI_DIR</code></td><td>The bundled <code>ouijit</code> CLI the shim runs, read-only. Set only when the bundled CLI is present.</td></tr>
+      <tr><td><code>OUIJIT_SANDBOX_WRAPPER_DIR</code></td><td>The <code>ouijit</code> command, the agent shims and the CLI reference, read-only. Its <code>bin/</code> is first on <code>PATH</code>.</td></tr>
     </tbody>
   </table>
 
@@ -229,7 +229,7 @@ while (d := s.recv(65536)): sys.stdout.buffer.write(d); sys.stdout.buffer.flush(
   <ul>
     <li>Exec the argv after <code>--</code> with the inherited environment intact: at least <code>PATH</code>, <code>ZDOTDIR</code>, every <code>OUIJIT_*</code> variable, <code>TERM</code>, <code>HOME</code>, <code>SHELL</code>, and the locale. Shell integration, the status dot, and the <code>ouijit</code> and agent shims are all carried by the environment. A launcher that scrubs it starts a bare shell.</li>
     <li>Own the boundary. Ouijit adds no <code>--allow</code> or <code>--read</code> flags.</li>
-    <li>Keep the hook port reachable if you block the network.</li>
+    <li>{SANDBOX_CONTRACT} That is all the <code>ouijit</code> command needs to work inside.</li>
     <li>Exit non-zero to refuse. Whatever the launcher wrote to stderr appears in the terminal, the exit line prints
     red, and Ouijit raises a "sandbox failed to start" notice. Ouijit never falls back to an unsandboxed
     shell.</li>

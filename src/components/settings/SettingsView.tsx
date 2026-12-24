@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { create } from 'zustand';
 import { useAppStore } from '../../stores/appStore';
+import { useMachineStore } from '../../stores/machineStore';
 import { loadScripts } from '../../stores/projectDataStore';
 import { useExperimentalStore } from '../../stores/experimentalStore';
 import { useWorktreeSettingsStore } from '../../stores/worktreeSettingsStore';
@@ -13,6 +14,7 @@ import { ChatSettingsSection } from '../chat/ChatSettingsSection';
 import { LinearSettingsSection } from '../LinearSettingsSection';
 import { ShortcutSettings } from './ShortcutSettings';
 import { TrashSettingsSection } from './TrashSettingsSection';
+import { MachinesSettingsSection } from './MachinesSettingsSection';
 import {
   ProjectGeneralSettings,
   ProjectLensesSettings,
@@ -29,6 +31,7 @@ const APP_SECTIONS = {
   Shortcuts: { icon: 'keyboard', render: () => <ShortcutSettings /> },
   Chat: { icon: 'chat-circle', render: () => <ChatSettingsSection /> },
   Integrations: { icon: 'plugs-connected', render: () => <LinearSettingsSection /> },
+  Machines: { icon: 'hard-drives', render: () => <MachinesSettingsSection /> },
   Trash: { icon: 'trash', render: () => <TrashSettingsSection /> },
 } satisfies Record<string, { icon: string; render: () => ReactNode }>;
 
@@ -49,6 +52,17 @@ const useSections = create<{ app: AppSection; project: ProjectSection }>()(() =>
   app: 'General',
   project: 'General',
 }));
+
+export function openAppSettings(section: AppSection): void {
+  useSections.setState({ app: section });
+  useAppStore.getState().select({ kind: 'app-settings' });
+}
+
+/** Settings › Machines, with its Host field focused for a new machine. */
+export function openAddMachine(): void {
+  openAppSettings('Machines');
+  useMachineStore.getState().requestAdd();
+}
 
 /** The project the Project sections are about while App is shown: the last one looked at. */
 function useNavProject(scopePath: string | null): string | null {
@@ -162,7 +176,7 @@ export function SettingsView({ projectPath }: { projectPath: string | null }) {
 
   return (
     <div
-      className="flex h-full min-h-0 transition-[margin-left] duration-200 ease-out"
+      className="flex h-full min-h-0 [transition:margin-left_var(--sidebar-slide)]"
       style={{ marginLeft: 'var(--sidebar-offset, 0px)' }}
     >
       <nav aria-label="Settings" className="w-[220px] shrink-0 px-3 pt-4 pb-6 overflow-y-auto">

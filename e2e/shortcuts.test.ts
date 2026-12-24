@@ -281,7 +281,8 @@ test("a chat's agent stops on Esc, or only on the key set instead", async ({ use
     await page.getByRole('button', { name: 'Close settings' }).click();
     await page
       .getByRole('complementary', { name: 'Sidebar' })
-      .getByRole('button', { name: 'Chat', exact: true })
+      .getByRole('group', { name: 'Pinned chats' })
+      .getByRole('button', { name: 'New chat' })
       .click();
     const id = await page.evaluate(async () => (await window.api.homeChat.list()).currentId);
     const info = () => page.evaluate(async (cid) => (await window.api.chat.snapshot(cid))?.info, id);

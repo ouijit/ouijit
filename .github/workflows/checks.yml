@@ -24,9 +24,15 @@ jobs:
       - run: npm ci
       - run: npm run check
       - run: npm run docs:check
+      - run: node scripts/check-beta-version.mjs
       # Integration tests commit into real repos, and the runner has no git
       # identity of its own.
       - run: |
           git config --global user.name "CI"
           git config --global user.email "ci@example.com"
-      - run: npx vitest run --project unit --project integration
+      # A Secret Service of its own, unlocked, for the Linear key's libsecret test.
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y gnome-keyring
+      - run: |
+          dbus-run-session -- sh -c 'echo -n ci | gnome-keyring-daemon --unlock --components=secrets >/dev/null && npx vitest run --project unit --project integration'

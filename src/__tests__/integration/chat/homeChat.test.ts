@@ -31,7 +31,7 @@ import { pendingRequests, type ChatAgentId, type ChatSnapshot, type UserMessageN
 import { CLI_REFERENCE } from '../../../hookServer';
 import { getCliReferencePath } from '../../../cliReferencePath';
 import { getDriver } from '../../../chat/drivers';
-import { _resetCacheForTesting, getChatRepo, setGlobalSetting } from '../../../db';
+import { _resetCacheForTesting, deleteGlobalSetting, getChatRepo, setGlobalSetting } from '../../../db';
 import { loadCassette, loadCassettes, recording, recordingSpawn, replayingSpawn, cassettePath } from './cassette';
 
 const AGENTS = ['claude', 'codex', 'pi', 'opencode'] as const;
@@ -118,6 +118,7 @@ describe.each(AGENTS)('the app-wide chat on %s', (agent) => {
       // One agent's leftovers must not become the next one's conversations.
       await chatHost.stopAll();
       for (const row of getChatRepo().listHome()) getChatRepo().delete(row.id);
+      deleteGlobalSetting(HOME_CHAT_SETTING_KEYS.pinned);
       _resetHomeChatForTesting();
       await setGlobalSetting(HOME_CHAT_SETTING_KEYS.agent, agent);
       await setGlobalSetting(HOME_CHAT_SETTING_KEYS.sandbox, 'none');
@@ -139,6 +140,10 @@ describe.each(AGENTS)('the app-wide chat on %s', (agent) => {
       expect(home.info.cwd).toBe(conversationDir(HOME_CHAT_ID));
       expect(fs.existsSync(home.info.cwd)).toBe(true);
       expect(fs.existsSync(path.join(home.info.cwd, '.git'))).toBe(false);
+      // The first conversation there has ever been is pinned, and listed untitled.
+      const first = await homeChatState();
+      expect(first.pinnedIds).toEqual([HOME_CHAT_ID]);
+      expect(first.chats.map((c) => [c.id, c.title])).toEqual([[HOME_CHAT_ID, UNTITLED_CHAT]]);
 
       // A worker Chat follows that stops on an approval: Chat hears who,
       // which chat, and which request. One that runs its tools without asking,
@@ -209,8 +214,12 @@ describe.each(AGENTS)('the app-wide chat on %s', (agent) => {
       expect(chatHost.isLive(HOME_CHAT_ID)).toBe(true);
       const listed = await homeChatState();
       expect(listed.currentId).toBe(fresh.info.id);
-      // Nothing asked yet, the new one is open but not listed.
-      expect(listed.chats.map((c) => [c.id, c.title])).toEqual([[HOME_CHAT_ID, title]]);
+      // Nothing asked yet, the new one is listed while it is open, and not pinned.
+      expect(listed.chats.map((c) => [c.id, c.title])).toEqual([
+        [fresh.info.id, UNTITLED_CHAT],
+        [HOME_CHAT_ID, title],
+      ]);
+      expect(listed.pinnedIds).toEqual([HOME_CHAT_ID]);
       // Switching to one that is not running, as after a relaunch, resumes it, transcript and all, and leaves the other running.
       await chatHost.stop(HOME_CHAT_ID);
       await awaitStopped(HOME_CHAT_ID);
@@ -218,7 +227,9 @@ describe.each(AGENTS)('the app-wide chat on %s', (agent) => {
       expect(back.nodes.map((n) => n.id)).toEqual(after.nodes.map((n) => n.id));
       await until(HOME_CHAT_ID, (s) => s.info.status === 'idle');
       expect(chatHost.isLive(fresh.info.id)).toBe(true);
-      expect((await homeChatState()).currentId).toBe(HOME_CHAT_ID);
+      const switched = await homeChatState();
+      expect(switched.currentId).toBe(HOME_CHAT_ID);
+      expect(switched.chats.map((c) => c.id)).toEqual([HOME_CHAT_ID]);
 
       // Deleting another conversation leaves this one be; deleting the last one open starts a new one.
       // Both go to the trash with their transcripts and folders, and come back from it whole.
@@ -230,7 +241,9 @@ describe.each(AGENTS)('the app-wide chat on %s', (agent) => {
       const transcript = getChatRepo().nodes(HOME_CHAT_ID);
       expect(transcript.length).toBeGreaterThan(0);
       expect(chatHost.isLive(HOME_CHAT_ID)).toBe(false);
-      expect(afterDelete.chats).toEqual([]);
+      expect(afterDelete.chats.map((c) => c.id)).toEqual([afterDelete.currentId]);
+      // Nothing is pinned in its place.
+      expect(afterDelete.pinnedIds).toEqual([]);
       expect(isHomeChat(afterDelete.currentId) && afterDelete.currentId !== HOME_CHAT_ID).toBe(true);
       await until(afterDelete.currentId, (s) => s.info.status === 'idle');
       expect(chatHost.snapshot(afterDelete.currentId)!.nodes).toEqual([]);
@@ -238,7 +251,8 @@ describe.each(AGENTS)('the app-wide chat on %s', (agent) => {
       await expect(switchHomeChat(HOME_CHAT_ID)).rejects.toThrow();
 
       const restored = await restoreHomeChat(HOME_CHAT_ID);
-      expect(restored.chats.map((c) => [c.id, c.title])).toEqual([[HOME_CHAT_ID, title]]);
+      expect(restored.chats.map((c) => c.id)).toEqual([afterDelete.currentId, HOME_CHAT_ID]);
+      expect(restored.pinnedIds).toEqual([]);
       expect(restored.currentId).toBe(afterDelete.currentId);
       expect(getChatRepo().nodes(HOME_CHAT_ID)).toEqual(transcript);
 

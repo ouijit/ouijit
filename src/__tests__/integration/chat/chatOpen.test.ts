@@ -10,12 +10,12 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { Readable } from 'node:stream';
 import { Command } from 'commander';
-import type { BrowserWindow } from 'electron';
 import { registerChatCommands } from '../../../cli/commands/chat';
 import { startHookServer, stopHookServer, CLI_REFERENCE } from '../../../hookServer';
 import { getApiPort } from '../../../apiPort';
 import { getCliReferencePath } from '../../../cliReferencePath';
 import { initCliPanels } from '../../../cliPanels';
+import { invoke, onPush } from '../../../ipc/helpers';
 import { issueToken } from '../../../apiAuth';
 import { _resetCacheForTesting, createTask, getChatRepo, setGlobalSetting } from '../../../db';
 import { chatHost } from '../../../chat/host';
@@ -28,18 +28,13 @@ import type { ActiveSession } from '../../../ptyManager';
 import type { CliTerminalOp, CliTerminalResponse } from '../../../types';
 import { loadCassette, loadCassettes, replayingSpawn } from './cassette';
 
-const { ipcHandlers, sessions, dataDir } = vi.hoisted(() => ({
-  ipcHandlers: new Map<string, (event: unknown, ...args: unknown[]) => unknown>(),
+const { sessions, dataDir } = vi.hoisted(() => ({
   sessions: [] as ActiveSession[],
   dataDir: { path: '' },
 }));
 
-// The integration setup's Electron has no ipcMain; the renderer answers ops through it here.
 vi.mock('electron', () => ({
   app: { getPath: () => dataDir.path, isReady: () => true, getLocale: () => 'en-US' },
-  ipcMain: {
-    handle: (channel: string, fn: (event: unknown, ...args: unknown[]) => unknown) => ipcHandlers.set(channel, fn),
-  },
   safeStorage: { isEncryptionAvailable: () => false },
 }));
 
@@ -66,30 +61,27 @@ let projectChat: string;
  * The renderer end: an open with chat options becomes a chat card on the task,
  * and one without a task a chat on the project, whose session runs as the card's would.
  */
-const window = {
-  isDestroyed: () => false,
-  webContents: {
-    send: (channel: string, op: CliTerminalOp) => {
-      if (channel !== 'cli:terminal-op') return;
-      opened.push(op);
-      const ptyId = op.chat!.id!;
-      sessions.push({ ptyId, projectPath: op.projectPath!, command: '', label: 'Chat', taskId: op.taskNumber });
-      const card =
-        op.taskNumber === undefined || getChatRepo().get(ptyId)
-          ? chatHost.start({
-              id: ptyId,
-              agent: 'claude',
-              projectPath: repo,
-              cwd: repo,
-              taskId: op.taskNumber ?? null,
-              eager: true,
-            })
-          : Promise.resolve();
-      const reply: CliTerminalResponse = { ok: true, ptyId };
-      void card.then(() => ipcHandlers.get('cli-terminals:respond')!({}, op.requestId, reply));
-    },
-  },
-} as unknown as BrowserWindow;
+onPush((channel, [arg]) => {
+  if (channel !== 'cli:terminal-op') return;
+  const op = arg as CliTerminalOp;
+  opened.push(op);
+  const ptyId = op.chat!.id!;
+  sessions.push({ ptyId, projectPath: op.projectPath!, command: '', label: 'Chat', taskId: op.taskNumber });
+  const card =
+    op.taskNumber === undefined || getChatRepo().get(ptyId)
+      ? chatHost.start({
+          id: ptyId,
+          agent: 'claude',
+          projectPath: repo,
+          cwd: repo,
+          taskId: op.taskNumber ?? null,
+          eager: true,
+          ...(op.chat?.model && { model: op.chat.model }),
+        })
+      : Promise.resolve();
+  const reply: CliTerminalResponse = { ok: true, ptyId };
+  void card.then(() => invoke('cli-terminals:respond', [op.requestId, reply]));
+});
 
 /** A task chat as Ouijit stored it once its agent had gone. */
 function storedChat(id: string, taskId: number, nodes: ChatNode[]): void {
@@ -172,8 +164,8 @@ beforeAll(async () => {
   await setGlobalSetting(HOME_CHAT_SETTING_KEYS.agent, 'claude');
   await setGlobalSetting(HOME_CHAT_SETTING_KEYS.sandbox, 'none');
   installHomeChat();
-  initCliPanels(window);
-  await startHookServer(window);
+  initCliPanels();
+  await startHookServer();
   chat = (await startHomeChat()).info.id;
   for (let i = 0; i < 300 && chatHost.snapshot(chat)?.info.status !== 'idle'; i++) {
     await new Promise((resolve) => setTimeout(resolve, 25));
@@ -349,5 +341,50 @@ describe('ouijit chat open', () => {
     await expect(ouijit('chat', 'interrupt', projectChat)).rejects.toThrow(
       'This chat has ended, and what it asked or was running with it. Message it again and it picks up where it left off.',
     );
+  });
+
+  test('refuses a model its agent lacks, naming those it has, before the chat is sent anything', async () => {
+    vi.stubEnv('OUIJIT_API_TOKEN', issueToken(chat, 'host'));
+    await expect(ouijit('chat', 'open', '--model', 'gpt-0', '--prompt', 'plan it')).rejects.toThrow(
+      /^No model called gpt-0 for Claude Code\. Choose one of: .*\bsonnet\b/,
+    );
+    const refused = opened.at(-1)!.chat!;
+    expect(refused).toMatchObject({ model: 'gpt-0', prompt: 'plan it' });
+    expect(chatHost.snapshot(refused.id!)!.nodes.filter((node) => node.kind === 'user_message')).toEqual([]);
+  });
+
+  test('on a task whose chat has nothing sent to it yet, sends it the prompt rather than opening a second, until that chat is under way or another agent is asked for', async () => {
+    vi.stubEnv('OUIJIT_API_TOKEN', issueToken(chat, 'host'));
+    await createTask(repo, 4, 'Watchers', {
+      status: 'in_progress',
+      branch: 'T-4',
+      worktreePath: path.join(repo, 'wt4'),
+    });
+    const empty = 'pty-started-empty';
+    await chatHost.start({ id: empty, agent: 'claude', projectPath: repo, cwd: repo, taskId: 4, eager: true });
+    const asked = (id: string) =>
+      chatHost.snapshot(id)!.nodes.flatMap((node) => (node.kind === 'user_message' ? [node.text] : []));
+
+    const before = opened.length;
+    expect(await ouijit('chat', 'open', '--task', '4')).toMatchObject({ sessionId: empty });
+    expect(await ouijit('chat', 'open', '--task', '4', '--prompt', 'mock the watchers')).toMatchObject({
+      sessionId: empty,
+    });
+    expect(opened).toHaveLength(before);
+    expect(asked(empty)).toEqual(['mock the watchers']);
+    expect(await ouijit('chat', 'following')).toContainEqual(expect.objectContaining({ task: 4 }));
+
+    // Under way, it is a chat of its own, and a new one is what was asked for.
+    await ouijit('chat', 'open', '--task', '4', '--prompt', 'a second look');
+    expect(opened).toHaveLength(before + 1);
+    expect(opened.at(-1)).toMatchObject({ taskNumber: 4, chat: { prompt: 'a second look' } });
+
+    const other = 'pty-other-empty';
+    await chatHost.start({ id: other, agent: 'claude', projectPath: repo, cwd: repo, taskId: 4, eager: true });
+    await ouijit('chat', 'open', '--task', '4', '--agent', 'codex', '--prompt', 'with codex');
+    expect(opened).toHaveLength(before + 2);
+    expect(asked(other)).toEqual([]);
+    await chatHost.stop(empty);
+    await chatHost.stop(other);
   });
 });

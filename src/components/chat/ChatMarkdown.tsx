@@ -1,4 +1,13 @@
-import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type MouseEvent,
+  type RefObject,
+} from 'react';
 import { renderChatMarkdown, renderChatMarkdownHighlighted } from '../../utils/renderChatMarkdown';
 import { openLink } from '../../links/openLink';
 import { ImageViewer } from './ImageViewer';
@@ -33,19 +42,76 @@ function atScreenSize(root: HTMLElement | null): (() => void) | void {
   if (!root || window.devicePixelRatio <= 1) return;
   // In a set, justifyImageSets sizes each image instead.
   const images = [...root.querySelectorAll('img')].filter(
-    (img) => img.src.startsWith('file:') && img.parentElement?.querySelectorAll(':scope > img').length === 1,
+    (img) => img.hasAttribute('data-local-src') && img.parentElement?.querySelectorAll(':scope > img').length === 1,
   );
   const fit = (img: HTMLImageElement) => {
     if (img.naturalWidth) img.style.maxWidth = `min(100%, ${img.naturalWidth / window.devicePixelRatio}px)`;
   };
   for (const img of images) {
-    if (img.complete) fit(img);
+    if (img.complete && img.naturalWidth) fit(img);
     else img.addEventListener('load', () => fit(img), { once: true });
   }
 }
 
+/** The chat a reply is in, whose machine its local images are read from. */
+export const ChatSessionContext = createContext<string | null>(null);
+
+/** A kept copy is named for its content, so the last few read are reused as they scroll back into view. */
+const keptReads = new Map<string, Promise<string | null>>();
+const KEPT_READS = 32;
+
+function readKept(sessionId: string, name: string): Promise<string | null> {
+  let read = keptReads.get(name);
+  if (read) keptReads.delete(name);
+  else read = window.api.chat.keptImage(sessionId, name).catch(() => null);
+  keptReads.set(name, read);
+  if (keptReads.size > KEPT_READS) keptReads.delete(keptReads.keys().next().value!);
+  return read;
+}
+
+/**
+ * Shows each local image a reply names: the copy it kept when it finished, or,
+ * while it streams or where it kept none, the file as it is now, read once for
+ * as long as the reply is on screen.
+ */
+function useLocalImages(
+  root: RefObject<HTMLDivElement | null>,
+  html: string,
+  images: Record<string, string> | undefined,
+): void {
+  const sessionId = useContext(ChatSessionContext);
+  const liveReads = useRef(new Map<string, Promise<string | null>>());
+  useEffect(() => {
+    if (!root.current || !sessionId) return;
+    let current = true;
+    for (const img of root.current.querySelectorAll<HTMLImageElement>('img[data-local-src]')) {
+      const href = img.dataset.localSrc!;
+      const name = images?.[href];
+      let read = name ? readKept(sessionId, name) : liveReads.current.get(href);
+      if (!read) {
+        read = window.api.chat.localImage(sessionId, href).catch(() => null);
+        liveReads.current.set(href, read);
+      }
+      void read.then((url) => {
+        if (current && url) img.src = url;
+      });
+    }
+    return () => {
+      current = false;
+    };
+  }, [root, html, images, sessionId]);
+}
+
 /** A reply rendered as it streams, then with its code highlighted once it is complete. */
-export function ChatMarkdown({ text, complete }: { text: string; complete: boolean }) {
+export function ChatMarkdown({
+  text,
+  complete,
+  images,
+}: {
+  text: string;
+  complete: boolean;
+  images?: Record<string, string>;
+}) {
   const plain = useMemo(() => renderChatMarkdown(text), [text]);
   const [highlighted, setHighlighted] = useState<{ text: string; html: string } | null>(null);
 
@@ -63,6 +129,7 @@ export function ChatMarkdown({ text, complete }: { text: string; complete: boole
   const [viewing, setViewing] = useState<{ srcs: string[]; start: number } | null>(null);
   useEffect(() => atScreenSize(ref.current), [html]);
   useEffect(() => justifyImageSets(ref.current), [html]);
+  useLocalImages(ref, html, images);
 
   const onClick = (event: MouseEvent<HTMLDivElement>) => {
     const image = (event.target as HTMLElement).closest('img');

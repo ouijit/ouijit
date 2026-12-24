@@ -232,5 +232,5 @@ function Checkbox({ checked, onChange, onPointerEnter, onPointerLeave }: Checkbo
 }
 
 function ProjectThumb({ project }: { project: Project }) {
-  return <ProjectAvatar project={project} className="w-7 h-7 rounded-md text-xs" />;
+  return <ProjectAvatar project={project} size={28} />;
 }

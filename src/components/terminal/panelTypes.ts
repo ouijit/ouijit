@@ -97,6 +97,11 @@ function hostLabel(url: string): string {
   }
 }
 
+/** A new tab is only the field it is typed into: once it is not the open tab there is nothing left to show for it. */
+export function keptPanels(panels: TerminalPanel[], activePanelId: string | null): TerminalPanel[] {
+  return panels.filter((panel) => panel.kind !== 'newTab' || panel.id === activePanelId);
+}
+
 export function panelLabel(panel: TerminalPanel): string {
   switch (panel.kind) {
     case 'runner':

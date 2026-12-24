@@ -29,16 +29,18 @@ export function registerProjectCommands(parent: Command, requireProject: () => P
     .command('create')
     .description('Create a new project in your projects folder: a folder with a git repo, added to Ouijit')
     .argument('<name>', 'the project folder name')
-    .action(async (name: string) => {
-      printJson(await post('/api/projects', { name }));
+    .option('--machine <name>', "in that machine's projects folder, by the name it shows under or its host")
+    .action(async (name: string, options: { machine?: string }) => {
+      printJson(await post('/api/projects', { name, machine: options.machine }));
     });
 
   project
     .command('add')
     .description('Add an existing git repo to Ouijit as a project')
-    .argument('<path>', 'the project folder')
+    .argument('<path>', 'the project folder, or ssh://<host>/<path> on a machine')
     .action(async (folder: string) => {
-      printJson(await post('/api/projects/add', { path: path.resolve(folder) }));
+      const target = folder.startsWith('ssh://') ? folder : path.resolve(folder);
+      printJson(await post('/api/projects/add', { path: target }));
     });
 
   const icon = project.command('icon').description("Set or clear the project's image");

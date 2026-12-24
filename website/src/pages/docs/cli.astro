@@ -1,5 +1,6 @@
 ---
 import Docs from '../../layouts/Docs.astro';
+import { SANDBOX_CONTRACT } from '../../../../src/sandbox/contract';
 ---
 <Docs slug="cli">
   <h1>CLI</h1>
@@ -12,7 +13,8 @@ import Docs from '../../layouts/Docs.astro';
   <p>
     The <code>ouijit</code> command is auto-installed into every terminal Ouijit opens, host and sandboxed
     alike. It talks to the running app over a localhost API authenticated by a per-session token, so it only
-    works from inside an Ouijit terminal.
+    works from inside an Ouijit terminal. In a sandbox it works within that sandbox's
+    <a href="/docs/sandbox/#cli">CLI access</a>. {SANDBOX_CONTRACT}
   </p>
 
   <h2>Output format</h2>
@@ -27,7 +29,10 @@ import Docs from '../../layouts/Docs.astro';
   <p>
     Inside an Ouijit terminal, commands act on that terminal's project, even after the shell has moved into
     another repository. Elsewhere the CLI walks up from your current directory to the nearest git root, following
-    a worktree back to its main repository. Override either with <code>--project &lt;path&gt;</code>.
+    a worktree back to its main repository. Override either with <code>--project &lt;path&gt;</code>. A project
+    on another machine has the path <code>ssh://&lt;host&gt;/&lt;path&gt;</code>, as <code>session list</code>
+    shows it. A sandboxed terminal works on it at its CLI access, as on a local project; a hook it fires there
+    waits for you, and the terminals and chats there are outside its sandbox, so it neither opens nor steers them.
   </p>
 
   <h2>Tasks</h2>
@@ -37,6 +42,7 @@ ouijit task get 5                             # single task
 ouijit task current                           # task owning this terminal
 ouijit task create "Fix login bug"
 ouijit task create "Refactor auth" --prompt "Extract middleware"
+ouijit task create "Billing" --prompt - < brief.md   # - reads stdin, for any prompt, description or body
 ouijit task start 5                           # creates worktree, sets in_progress
 ouijit task start 5 --branch custom-name
 ouijit task start 5 --run-hook                # run the configured start hook, no dialog
@@ -44,6 +50,7 @@ ouijit task start 5 --skip-hook               # spawn the terminal, run no hook
 ouijit task start 5 --hook-command "claude"   # one-off command instead of the configured hook
 ouijit task start 5 --run-hook --sandbox custom # run it in a sandbox other than the hook's own
 ouijit task start 5 --surface chat            # open it as a chat, whatever the chat setting says
+ouijit task start 5 --run-hook --model sonnet # its chat on this model; an id the agent lacks fails, listing those it has
 ouijit task create-and-start "Add 2FA"        # create + start in one step
 ouijit task create-and-start "Add 2FA" --prompt "..." --branch custom --skip-hook
 ouijit task set-status 5 in_review            # the review hook waits for you by default
@@ -139,13 +146,39 @@ ouijit settings sandbox set --launcher "$HOME/.local/bin/ouijit-sandbox --strict
 ouijit settings chat get
 ouijit settings chat set --enable --agent claude --task-agent pi --wake taskMoved=off
 echo "Keep replies short." | ouijit settings chat set --instructions -
-ouijit settings chat set --sandbox custom --launcher /usr/local/bin/my-sandbox</code></pre>
+ouijit settings chat set --sandbox custom --launcher /usr/local/bin/my-sandbox
+ouijit settings chat set --pin home-5b1d2c7e --unpin home-91c04a2f</code></pre>
   <p>
     A project's lenses are the groupings any of its diffs can be read by; <code>pr lens</code> writes the one lens
     shown for a pull request. <code>--task-agent</code> is the agent task chats run where a project does not pick
-    its own. Changing the main chat's agent, where it runs or its instructions restarts it on the
+    its own. <code>--pin</code> puts a main chat conversation, or a chat on a project with no task, at the end of the sidebar's pinned chats, and
+    <code>--unpin</code> takes one off; <code>settings chat get</code> lists them in order as <code>pinned</code>. Changing the main chat's agent, where it runs or its instructions restarts it on the
     same conversation. <code>settings sandbox</code> and <code>settings chat set --sandbox</code> and <code>--launcher</code> are host terminals
     only: a sandboxed session gets 403 whatever its Ouijit CLI access.
+  </p>
+
+  <h2 id="machines">Machines</h2>
+  <p>
+    What Settings → Machines does, for other computers Ouijit runs on over SSH. A machine goes by the name it shows
+    under, or its host.
+  </p>
+  <pre class="glass-bevel"><code>ouijit machine list                     # state, agents found and signed in, the command that keeps it running
+ouijit machine hosts                    # the Hosts in ~/.ssh/config
+ouijit machine add gpu-server --name GPU
+ouijit machine install GPU              # agree to install, or update an older release
+ouijit machine cancel GPU
+ouijit machine reconnect GPU
+ouijit machine trust GPU
+ouijit machine retry-sandbox GPU
+ouijit machine login GPU
+ouijit machine set GPU --enabled on --start-at-boot on --forward-agent off
+ouijit machine remove GPU</code></pre>
+  <p>
+    <code>machine add</code> connects and stops at what installing would copy there; nothing is installed until
+    <code>machine install</code>, the same consent the Settings page asks for. <code>machine remove</code> connects,
+    ends the machine's sessions and deletes what Ouijit installed there. A machine that can't be reached is kept;
+    <code>--forget</code> forgets it here anyway, leaving what was installed there. Every change is host terminals only: a sandboxed
+    session gets 403 whatever its Ouijit CLI access.
   </p>
 
   <h2>Sessions</h2>
@@ -154,7 +187,7 @@ ouijit settings chat set --sandbox custom --launcher /usr/local/bin/my-sandbox</
     transcript, paste a message into one for you to send, and close it. A paste never presses Enter. From a sandbox
     only <code>session read</code> works, on its own session.
   </p>
-  <pre class="glass-bevel"><code>ouijit session list                           # every project's sessions, with kind, task, sandbox and agent status
+  <pre class="glass-bevel"><code>ouijit session list                           # every project's sessions on every machine, with kind, task, sandbox and agent status
 ouijit session list --task 5                  # one task's
 ouijit session read pty_abc123 --lines 40     # its screen and recent scrollback, as text
 ouijit session paste pty_abc123 "run the tests again"
@@ -234,10 +267,11 @@ ouijit tag clear                              # removes all of them</code></pre>
     interrupting are host only, and a chat cannot answer its own approvals.
   </p>
   <pre class="glass-bevel"><code>ouijit chat list                              # running chats
-ouijit chat open --task 12 --prompt "add tests for the timeout"   # a new chat on a started task
+ouijit chat open --task 12 --prompt "add tests for the timeout"   # a chat on a started task, or its empty one
 ouijit chat open --task 12 --from pty_abc123   # a new chat that carries on another chat's conversation
 ouijit chat open --prompt "plan the billing migration and run it as tasks"   # a chat on the project, no task
 ouijit chat open --task 12 --agent codex --sandbox nono   # its agent and where it runs, instead of the defaults
+ouijit chat open --task 12 --model opus --prompt -   # its model, chosen before the first message, read from stdin
 ouijit chat read                              # this card's chat: status, transcript, pending approvals
 ouijit chat read pty_abc123 --after 42        # only what happened since sequence 42
 ouijit chat read pty_abc123 --after 42 --wait 25   # wait for the next event
@@ -248,7 +282,8 @@ ouijit chat send pty_abc123 --interrupt "stop, the tests are already fixed"
 ouijit chat interrupt pty_abc123</code></pre>
   <p>
     A chat hears about the tasks and chats it follows, and nothing else. Starting one, opening a chat on it or messaging
-    it follows it, until it is done or someone else does one of those, you included.
+    it follows it, until it is done or someone else does one of those, you included. A message to the chat that follows
+    the sender, or opened it, or to one of Chat's conversations, is a report back and follows nothing.
   </p>
   <pre class="glass-bevel"><code>ouijit chat follow 12 --project ~/code/app     # chats only
 ouijit chat follow pty_abc123                 # a chat with no task, by its id
@@ -323,7 +358,7 @@ ouijit issue link ENG-214 --task 5            # a Linear issue</code></pre>
   <p>
     Read the <a href="/docs/pull-requests/">Linear issues</a> this project is scoped to and stage a comment.
     Comments stay local until the user sends them from the app. Nothing here moves an issue. That is a control
-    on the issue itself.
+    on the issue itself. On another machine, Linear goes through this computer's key, so that machine never holds one.
   </p>
   <pre class="glass-bevel"><code>ouijit linear list                            # this project's issues, in the panel's groups
 ouijit linear view ENG-214                    # one issue with its comments and states
@@ -373,7 +408,9 @@ ouijit theme delete my-theme`}</code></pre>
   <h2>Projects</h2>
   <pre class="glass-bevel"><code>ouijit project list                           # every project registered with the app
 ouijit project create my-tool                 # a new folder in your projects folder, with a git repo
+ouijit project create my-tool --machine devbox # the same on a machine you've added and installed
 ouijit project add ~/code/existing-repo       # a repo you already have
+ouijit project add ssh://devbox/home/me/api   # one on a machine, by its host
 ouijit project icon set logo.png              # the project's image: a PNG or JPEG, up to 10 MB and 50 megapixels, cropped to a square
 ouijit project icon clear                     # back to its initials on its color</code></pre>
 
@@ -387,6 +424,7 @@ ouijit project icon clear                     # back to its initials on its colo
       <tr><td><code>OUIJIT_API_URL</code></td><td>Base URL for the local REST API the CLI talks to.</td></tr>
       <tr><td><code>OUIJIT_API_TOKEN</code></td><td>Bearer token scoped to this terminal session.</td></tr>
       <tr><td><code>OUIJIT_SESSION_ID</code></td><td>Unique id for this terminal session. Every command that takes a <code>[session-id]</code> defaults to it.</td></tr>
+      <tr><td><code>OSC7577_TOKEN</code></td><td>The secret a program signs an <a href="https://www.superlogical.com/rex/docs/build/program-resume">OSC 7577</a> report with, to tell Ouijit how to resume it after a reboot or crash. The command then runs in the terminal's own sandbox.</td></tr>
     </tbody>
   </table>
   <p>

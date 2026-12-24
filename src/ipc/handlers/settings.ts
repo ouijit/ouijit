@@ -1,7 +1,6 @@
-import { BrowserWindow } from 'electron';
+import { KEEP_AWAKE_KEY, updateKeepAwake } from '../../ouid/power';
 import { typedHandle } from '../helpers';
 import { getGlobalSetting, setGlobalSetting } from '../../db';
-import { WINDOW_BACKGROUND_KEY, isWindowBackgroundColor } from '../../theme/themes';
 
 export function isAllowedKey(key: string): boolean {
   return (
@@ -9,6 +8,7 @@ export function isAllowedKey(key: string): boolean {
     key === 'disableUpdates' ||
     key === 'disableReadyAudio' ||
     key === 'hasSeenWelcome' ||
+    key === 'lastSeenVersion' ||
     key.startsWith('canvas:') ||
     key.startsWith('experimental:') ||
     key.startsWith('terminal:') ||
@@ -20,6 +20,7 @@ export function isAllowedKey(key: string): boolean {
     key.startsWith('runnerSandbox:') ||
     key.startsWith('sandboxCliAccess:') ||
     key.startsWith('chat:') ||
+    key.startsWith('power:') ||
     key.startsWith('homeChat:')
   );
 }
@@ -35,14 +36,8 @@ export function registerSettingsHandlers(): void {
   typedHandle('settings:set-global', (key, value) => {
     if (!isAllowedKey(key)) return { success: false };
     if (value.length > MAX_VALUE_LENGTH) return { success: false };
-    // The renderer mirrors the resolved theme background here (see
-    // src/theme/themeManager.ts); repaint the native window chrome to match
-    // so live resize doesn't flash the previous theme's color.
-    if (key === WINDOW_BACKGROUND_KEY && isWindowBackgroundColor(value)) {
-      for (const window of BrowserWindow.getAllWindows()) {
-        window.setBackgroundColor(value);
-      }
-    }
-    return setGlobalSetting(key, value);
+    const result = setGlobalSetting(key, value);
+    if (key === KEEP_AWAKE_KEY) void Promise.resolve(result).then(() => updateKeepAwake());
+    return result;
   });
 }

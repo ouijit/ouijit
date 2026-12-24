@@ -1,12 +1,15 @@
 import * as path from 'node:path';
 import { getLogger } from '../logger';
 import { getChatRepo, getGlobalSetting, getTaskByNumber, setGlobalSetting } from '../db';
+import { typedPush } from '../ipc/helpers';
+import { machineNews } from '../ouid/machines';
+import { findChat, findTask } from './lookup';
 import { taskEvents, type TaskStatusChange } from '../taskEvents';
 import { getSessionTaskContext } from '../sessions';
 import { chatHost } from './host';
 import { Mailbox, type Check, type Saved } from './mailbox';
 import { announce, loadHomeChatSettings, restartingHomeChat, resumeHomeChat } from './homeChat';
-import { taskKey, taskOfKey, type TaskRef, type WakeEvent } from './preferences';
+import { taskKey, taskOfKey, type FollowerNews, type TaskRef, type WakeEvent } from './preferences';
 import {
   pendingRequests,
   type ChatAnswer,
@@ -26,8 +29,16 @@ const COLUMNS: Record<string, string> = {
   done: 'Done',
 };
 
+/** What following a chat follows, wherever it runs: its task's key if it has a task. Null for no such chat. */
+export async function chatSubject(id: string): Promise<string | null> {
+  const info = await findChat(id);
+  if (!info) return sessionTask(id) ? sessionSubject(id) : null;
+  return info.taskId != null ? taskKey(info.projectPath, info.taskId) : id;
+}
+
 export async function taskName(projectPath: string, taskNumber: number): Promise<string> {
-  return (await getTaskByNumber(projectPath, taskNumber))?.name ?? `T-${taskNumber}`;
+  const task = await findTask(projectPath, taskNumber).catch(() => null);
+  return task?.name ?? `T-${taskNumber}`;
 }
 
 /** A task as Chat is told about it: its name, number and project, named as the sidebar and `project list` name it. */
@@ -45,7 +56,12 @@ export async function sessionName(info: ChatSessionInfo): Promise<string> {
   return info.taskId != null ? taskName(info.projectPath, info.taskId) : (info.label ?? 'A chat');
 }
 
-const eventNote = (text: string): WakeNote => ({ kind: 'event', text });
+export const eventNote = (who: string, what: string, subject?: string): WakeNote => ({
+  kind: 'event',
+  text: `${who} ${what}`,
+  who,
+  ...(subject && { subject }),
+});
 
 /** How whoever was working with a chat whose agent has gone carries its conversation on. */
 export async function carryOnHint(info: ChatSessionInfo): Promise<string> {
@@ -73,7 +89,7 @@ async function tellUnreadSenders(info: ChatSessionInfo, unread: { from: string; 
     await mailbox.post(
       sender,
       `${who} ended before reading your message ${quoted}. Nothing is working on it. ${await carryOnHint(info)}`,
-      eventNote(`${name} ended before reading your message`),
+      eventNote(name, 'ended before reading your message', sessionSubject(info.id)),
     );
   }
 }
@@ -158,6 +174,8 @@ export function follow(by: string | null, subject: string, told?: { text: string
     const to = by && chatHost.roleOf(by) !== null ? by : null;
     // Working on its own task, or messaging itself, is not setting anyone work.
     if (by && (subject === by || subject === sessionSubject(by))) return;
+    // One of Chat's conversations works for the user alone.
+    if (chatHost.roleOf(subject) === 'home') return;
     const before = getChatRepo().follower(subject);
     if (before === to) return;
     if (to) getChatRepo().follow(subject, to);
@@ -178,7 +196,7 @@ async function takenOver(subject: string, by: string | null): Promise<{ text: st
   const who = info ? `${await sessionName(info)} (chat ${info.id})` : 'a terminal';
   return {
     text: `${who} set ${what} work and follows it now. You won't hear from it again unless you message it.`,
-    note: eventNote(`${name} was taken over`),
+    note: eventNote(name, 'was taken over', subject),
   };
 }
 
@@ -187,7 +205,7 @@ async function describeSubject(subject: string): Promise<[string, string]> {
   if (task) {
     return Promise.all([describeTask(task.projectPath, task.taskNumber), taskName(task.projectPath, task.taskNumber)]);
   }
-  const info = chatHost.snapshot(subject)?.info;
+  const info = await findChat(subject).catch(() => null);
   const name = info ? await sessionName(info) : 'A chat';
   return [`${name} (chat ${subject})`, name];
 }
@@ -211,7 +229,7 @@ export async function answered(by: string | null, id: string, requestId: string,
   await mailbox.post(
     to,
     `${whoAnswered} answered ${who} request ${requestId}: ${said}.`,
-    eventNote(`${name} was answered: ${said}`),
+    eventNote(name, `was answered: ${said}`, sessionSubject(id)),
   );
 }
 
@@ -232,6 +250,13 @@ function describeAnswer(id: string, requestId: string, answer: ChatAnswer): stri
   }
 }
 
+/** A message to the chat that follows the sender, or opened it, reports back rather than setting that chat work. */
+export function reportsTo(by: string, to: string): boolean {
+  if (getChatRepo().follower(sessionSubject(by)) === to) return true;
+  const context = chatHost.context(by);
+  return Boolean(context && chatHost.openerOf(by, context.projectPath, context.taskId) === to);
+}
+
 export function unfollow(subject: string): void {
   getChatRepo().unfollow(subject);
   void announce();
@@ -240,29 +265,62 @@ export function unfollow(subject: string): void {
 export type Followed =
   { task: number; project: string; name: string; status: string } | { chat: string; label: string; status: string };
 
+/** Listed for what is on a machine that cannot be reached, which is still followed once it can. */
+const UNREACHABLE = 'unreachable';
+
 /** What a conversation follows. A task since deleted is dropped from it. */
 export async function following(conversation: string): Promise<Followed[]> {
   const out: Followed[] = [];
   for (const subject of getChatRepo().following(conversation)) {
     const ref = taskOfKey(subject);
     if (ref) {
-      const task = await getTaskByNumber(ref.projectPath, ref.taskNumber);
-      if (task) out.push({ task: ref.taskNumber, project: ref.projectPath, name: task.name, status: task.status });
-      else unfollow(subject);
+      const task = await findTask(ref.projectPath, ref.taskNumber).catch(() => undefined);
+      if (task === undefined) {
+        out.push({ task: ref.taskNumber, project: ref.projectPath, name: `T-${ref.taskNumber}`, status: UNREACHABLE });
+      } else if (task) {
+        out.push({ task: ref.taskNumber, project: ref.projectPath, name: task.name, status: task.status });
+      } else unfollow(subject);
       continue;
     }
-    const info = chatHost.snapshot(subject)?.info;
-    if (info) out.push({ chat: subject, label: info.label ?? subject, status: info.status });
+    const info = await findChat(subject).catch(() => undefined);
+    if (info === undefined) out.push({ chat: subject, label: subject, status: UNREACHABLE });
+    else if (info) out.push({ chat: subject, label: info.label ?? subject, status: info.status });
     else unfollow(subject);
   }
   return out;
 }
 
+/** Kept for a machine that connects after it happened, as one does to an ouid that has just started and recovered. */
+const keptNews: FollowerNews[] = [];
+const MAX_KEPT_NEWS = 100;
+let newsSeq = 0;
+
+export function newsSince(seq: number): FollowerNews[] {
+  return keptNews.filter((news) => news.seq > seq);
+}
+
 /**
- * Tell the chat following `subject` what happened, when the wake settings ask
- * for that kind. `release` ends the following once told.
+ * Tell the chat following `subject` what happened, here or on any machine
+ * this one is connected to, when the wake settings ask for that kind.
  */
 export async function wakeFollower(
+  kind: WakeEvent | null,
+  text: string,
+  note: WakeNote,
+  subject: string | null,
+  { check }: { check?: Check } = {},
+): Promise<void> {
+  if (subject) {
+    const news: FollowerNews = { kind, text, note, subject, seq: ++newsSeq };
+    keptNews.push(news);
+    if (keptNews.length > MAX_KEPT_NEWS) keptNews.shift();
+    typedPush('chat:news', news);
+  }
+  await tellFollower(kind, text, note, subject, { check });
+}
+
+/** Tell the chat here that follows `subject`. `release` ends the following once told. */
+async function tellFollower(
   kind: WakeEvent | null,
   text: string,
   note: WakeNote,
@@ -273,7 +331,7 @@ export async function wakeFollower(
   if (!to) return;
   if (release) unfollow(subject!);
   if (kind && !(await loadHomeChatSettings()).wake[kind]) return;
-  await mailbox.post(to, text, note, check);
+  await mailbox.post(to, text, { ...note, subject: subject! }, check);
 }
 
 /** Straight to one conversation, whatever the settings: the answer to something it asked. */
@@ -346,6 +404,7 @@ async function restoreMailbox(): Promise<void> {
 
 /** Follow every other chat and every task for what Chat should hear about. Once per process. */
 export function installHomeChatWakes(): void {
+  getChatRepo().dropReports();
   void restoreMailbox();
   const lastStatus = new Map<string, ChatSessionStatus>();
   chatHost.subscribe((sessionId, { event }) => {
@@ -374,7 +433,7 @@ export function installHomeChatWakes(): void {
           wakeFollower(
             'turnEnded',
             `${who} finished its turn.`,
-            eventNote(`${name} finished its turn`),
+            eventNote(name, 'finished its turn'),
             sessionSubject(sessionId),
             { check: { idle: sessionId } },
           ),
@@ -399,7 +458,9 @@ export function installHomeChatWakes(): void {
       );
     }
   });
-  taskEvents.on('status', (change: TaskStatusChange) => {
+  machineNews.on('news', ({ kind, text, note, subject }) => void tellFollower(kind, text, note, subject));
+  taskEvents.on('status', (change) => typedPush('task:status', change));
+  const moved = (change: TaskStatusChange) => {
     if (quiet.has(`${change.projectPath}#${change.taskNumber}`)) {
       if (change.to === 'done') unfollow(taskSubject(change));
       return;
@@ -411,13 +472,15 @@ export function installHomeChatWakes(): void {
       describeTask(change.projectPath, change.taskNumber),
       taskName(change.projectPath, change.taskNumber),
     ]).then(([who, name]) =>
-      wakeFollower(
+      tellFollower(
         'taskMoved',
         `${who} moved from ${COLUMNS[change.from] ?? change.from} to ${to}.`,
-        eventNote(`${name} moved to ${to}`),
+        eventNote(name, `moved to ${to}`),
         taskSubject(change),
         { release: change.to === 'done' },
       ),
     );
-  });
+  };
+  taskEvents.on('status', moved);
+  machineNews.on('status', moved);
 }

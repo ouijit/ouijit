@@ -8,7 +8,6 @@ import { execSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import type { BrowserWindow } from 'electron';
 import { startHookServer, stopHookServer, CLI_REFERENCE } from '../../../hookServer';
 import { getApiPort } from '../../../apiPort';
 import { getCliReferencePath } from '../../../cliReferencePath';
@@ -29,8 +28,6 @@ vi.mock('../../../ptyManager', () => ({
   getPtySpawnContext: () => null,
   getPtyTaskContext: () => null,
 }));
-
-const window = { isDestroyed: () => false, webContents: { send: () => {} } } as unknown as BrowserWindow;
 
 const CASSETTE = 'chat-following-claude';
 const PROJECT_CHAT = 'pty-project-chat';
@@ -90,7 +87,7 @@ beforeAll(async () => {
   );
   installHomeChatWakes();
   installHomeChat();
-  await startHookServer(window);
+  await startHookServer();
 });
 
 afterAll(async () => {
@@ -133,6 +130,9 @@ describe('following', () => {
       await until(WORKER, settled(2));
       const told = await until(PROJECT_CHAT, settled(1));
       expect(wakes(told)).toEqual([`Ouijit: ${title}, chat ${WORKER}, finished its turn.`]);
+      // The transcript shows that news as a line under the worker's icon, its name left to the icon.
+      const news = told.nodes.find((n): n is UserMessageNode => n.kind === 'user_message' && n.wake === true)!;
+      expect(news.notes).toEqual([{ kind: 'event', text: `${title} finished its turn`, who: title, subject: WORKER }]);
       // The project chat reports the worker's turn, so that turn ends without a sound; the news it is told does not.
       expect(chatHost.snapshot(WORKER)!.info.quiet).toBe(true);
       expect(told.info.quiet).toBe(false);

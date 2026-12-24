@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { Position, type Edge } from '@xyflow/react';
 import { useProjectTasks } from '../../stores/projectDataStore';
 import { useTerminalStore } from '../../stores/terminalStore';
+import { useDisplayFields } from '../../stores/terminalSelectors';
 import { useCanvasStore, persistCanvas, type TerminalNode } from '../../stores/canvasStore';
 import { buildChainMap, getChainColor } from '../../utils/taskChain';
 
@@ -69,9 +70,13 @@ function getClosestSides(
  * Computes react-flow edges from task chain relationships
  * and syncs them into canvasStore whenever tasks or terminals change.
  */
+const NO_TERMINALS: string[] = [];
+const TASK_ID = ['taskId'] as const;
+
 export function useChainEdges(projectPath: string): void {
   const tasks = useProjectTasks(projectPath);
-  const displayStates = useTerminalStore((s) => s.displayStates);
+  const projectTerminals = useTerminalStore((s) => s.terminalsByProject[projectPath]);
+  const displayStates = useDisplayFields(projectTerminals ?? NO_TERMINALS, TASK_ID);
   const canvasNodes = useCanvasStore((s) => s.canvasByProject[projectPath]?.nodes);
 
   useEffect(() => {

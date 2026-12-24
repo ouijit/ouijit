@@ -14,7 +14,7 @@ export function HomeChatView() {
   }, [currentId]);
   return (
     <div
-      className="flex flex-col h-full transition-[margin-left] duration-200 ease-out"
+      className="flex flex-col h-full [transition:margin-left_var(--sidebar-slide)]"
       style={{ marginLeft: 'var(--sidebar-offset, 0px)' }}
     >
       {currentId && (
