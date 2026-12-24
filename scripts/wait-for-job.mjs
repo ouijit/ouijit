@@ -5,8 +5,8 @@
 // succeeded. For a job that has work to do before it needs the other's result,
 // which `needs` would hold back from the start.
 
-const POLL_MS = 10_000;
-const TIMEOUT_MS = 30 * 60_000;
+const POLL_MS = Number(process.env.WAIT_FOR_JOB_POLL_MS ?? 10_000);
+const TIMEOUT_MS = Number(process.env.WAIT_FOR_JOB_TIMEOUT_MS ?? 30 * 60_000);
 
 const name = process.argv[2];
 const { GITHUB_API_URL, GITHUB_REPOSITORY, GITHUB_RUN_ID, GITHUB_RUN_ATTEMPT, GITHUB_TOKEN } = process.env;
