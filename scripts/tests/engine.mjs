@@ -214,7 +214,7 @@ export class Engine {
       const earlier = before.get(kind === 'list' ? `${name}/` : name);
       return earlier === undefined || earlier === this.tree.signature(name, kind);
     };
-    const modules = [];
+    const modules = new Map();
     const loaded = new Set([file]);
     for (const id of trace.modules) loaded.add(moduleFile(id));
     loaded.delete(null);
@@ -225,19 +225,18 @@ export class Engine {
       // The numbers mean the same functions only while the code that ran split as this did.
       const entered = units?.bodies.length === noted.of ? noted.bodies : null;
       const index = records.moduleIndex(name, this.tree.signature(name), this.tree.shadows(name), units);
-      modules.push([index, entered]);
+      modules.set(name, [index, entered]);
     }
     if (trace.started.ran.some((script) => script.endsWith('ouid.cjs'))) {
       for (const name of this.builds.ouid) {
         if (!settled(name)) return { why: `${name} changed meanwhile` };
         const units = await this.unitsNow(name);
         const index = records.moduleIndex(name, this.tree.signature(name), this.tree.shadows(name), units);
-        const here = modules.find(([i]) => i === index);
+        const here = modules.get(name);
         const entered =
           units && [...new Set([...(here?.[1] ?? []), ...(trace.started.entered[name] ?? [])])].sort((a, b) => a - b);
-        if (!here) modules.push([index, entered]);
+        if (!here) modules.set(name, [index, entered]);
         else if (here[1]) here[1] = entered;
-        loaded.add(name);
       }
     }
     const reads = new Map();
@@ -266,11 +265,15 @@ export class Engine {
     }
     const list = [];
     for (const [name, kind] of reads.values()) {
-      if (loaded.has(name)) continue;
+      if (modules.has(name)) {
+        // Used whole as well as loaded, as what the `ouijit` command is made from is.
+        if (kind === 'file') modules.get(name)[1] = null;
+        continue;
+      }
       if (!settled(name, kind)) return { why: `${name} changed meanwhile` };
       list.push([name, kind, this.tree.signature(name, kind)]);
     }
-    return { record: { modules, reads: list } };
+    return { record: { modules: [...modules.values()], reads: list } };
   }
 
   /** The paths of the repo in a command, or `['']` where it stands in it. */
