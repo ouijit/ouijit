@@ -1,5 +1,6 @@
 import { getActiveSessions, getPtySpawnContext, getPtyTaskContext, isPtyActive } from './ptyManager';
 import type { ActiveSession } from './types';
+import { getTaskByNumber } from './db';
 import { getHookStatus } from './hookStatus';
 import { chatHost } from './chat/host';
 import { stillWorking } from './chat/model';
@@ -74,4 +75,10 @@ export function listSessions(): SessionListing[] {
       ...(info.background?.length && { background: info.background.length }),
     }));
   return [...ptys, ...chats];
+}
+
+/** Removing a project deletes its tasks while a session on one may still be starting. */
+export async function requireTask(projectPath: string | undefined, taskId: number | null | undefined): Promise<void> {
+  if (taskId == null || !projectPath) return;
+  if (!(await getTaskByNumber(projectPath, taskId))) throw new Error(`Task ${taskId} no longer exists`);
 }

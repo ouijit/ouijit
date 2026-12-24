@@ -794,8 +794,12 @@ export async function setProjectIconColor(projectPath: string, color: string | n
 }
 
 export async function removeProject(folderPath: string): Promise<{ success: boolean }> {
-  const { projectRepo: pr } = repos();
-  pr.remove(folderPath);
+  const { projectRepo: pr, chatRepo: cr } = repos();
+  getDatabase().transaction(() => {
+    pr.remove(folderPath);
+    // Added back, its task numbers start over at 1.
+    cr.unfollowTasksIn(folderPath);
+  })();
   return { success: true };
 }
 

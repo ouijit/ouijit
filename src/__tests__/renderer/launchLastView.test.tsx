@@ -23,7 +23,6 @@ vi.mock('../../components/terminal/terminalReact', async (importActual) => {
     panels = [];
     activePanelId = null;
     panelFullWidth = true;
-    panelSplitRatio = 0.5;
     diffPanelOpen = false;
     gitFileStatus = null;
     runnerChildren = new Map();

@@ -63,6 +63,8 @@ interface UIStoreState {
   confirmQueue: ConfirmRequest[];
   diffFileListCollapsed: boolean;
   diffFileListWidth: number;
+  /** How much of a card the panel beside its terminal or chat takes, 0 to 1. Persisted in global settings. */
+  panelSplit: number;
 }
 
 interface UIStoreActions {
@@ -83,6 +85,7 @@ interface UIStoreActions {
   resolveConfirm: (id: number, confirmed: boolean) => void;
   setDiffFileListCollapsed: (collapsed: boolean) => void;
   setDiffFileListWidth: (width: number) => void;
+  setPanelSplit: (split: number) => void;
 }
 
 type UIStore = UIStoreState & UIStoreActions;
@@ -90,6 +93,10 @@ type UIStore = UIStoreState & UIStoreActions;
 export const DIFF_FILE_LIST_DEFAULT_WIDTH = 220;
 export const DIFF_FILE_LIST_MIN_WIDTH = 120;
 export const DIFF_FILE_LIST_MAX_WIDTH = 500;
+
+export const PANEL_SPLIT_DEFAULT = 0.5;
+const PANEL_SPLIT_MIN = 0.15;
+const PANEL_SPLIT_MAX = 0.85;
 
 export const SIDEBAR_DEFAULT_WIDTH = 264;
 export const SIDEBAR_MIN_WIDTH = 200;
@@ -101,6 +108,10 @@ function clampSidebarWidth(width: number): number {
 
 function clampFileListWidth(width: number): number {
   return Math.max(DIFF_FILE_LIST_MIN_WIDTH, Math.min(DIFF_FILE_LIST_MAX_WIDTH, Math.round(width)));
+}
+
+export function clampPanelSplit(split: number): number {
+  return Math.max(PANEL_SPLIT_MIN, Math.min(PANEL_SPLIT_MAX, split));
 }
 
 export const useUIStore = create<UIStore>()((set, get) => ({
@@ -115,6 +126,7 @@ export const useUIStore = create<UIStore>()((set, get) => ({
   confirmQueue: [],
   diffFileListCollapsed: false,
   diffFileListWidth: DIFF_FILE_LIST_DEFAULT_WIDTH,
+  panelSplit: PANEL_SPLIT_DEFAULT,
 
   setSidebarShown: (shown) => {
     set({ sidebarShown: shown });
@@ -189,6 +201,12 @@ export const useUIStore = create<UIStore>()((set, get) => ({
     set({ diffFileListWidth: clamped });
     void window.api.globalSettings.set('ui:diff-file-list-width', String(clamped));
   },
+
+  setPanelSplit: (split) => {
+    const clamped = clampPanelSplit(split);
+    set({ panelSplit: clamped });
+    void window.api.globalSettings.set('ui:panel-split', String(clamped));
+  },
 }));
 
 const COLLAPSED_GROUPS_KEY = 'ui:sidebar-collapsed';
@@ -209,13 +227,14 @@ function parseCollapsedGroups(raw: string | undefined): Record<string, true> | n
 }
 
 export async function hydrateUIPreferences(): Promise<void> {
-  const [shown, groupMode, sidebarWidth, collapsed, width, collapsedGroups] = await Promise.all([
+  const [shown, groupMode, sidebarWidth, collapsed, width, collapsedGroups, panelSplit] = await Promise.all([
     window.api.globalSettings.get('ui:sidebar-shown'),
     window.api.globalSettings.get('ui:sidebar-group'),
     window.api.globalSettings.get('ui:sidebar-width'),
     window.api.globalSettings.get('ui:diff-file-list-collapsed'),
     window.api.globalSettings.get('ui:diff-file-list-width'),
     window.api.globalSettings.get(COLLAPSED_GROUPS_KEY),
+    window.api.globalSettings.get('ui:panel-split'),
   ]);
 
   const next: Partial<UIStoreState> = {};
@@ -227,6 +246,8 @@ export async function hydrateUIPreferences(): Promise<void> {
   if (collapsed === '0' || collapsed === '1') next.diffFileListCollapsed = collapsed === '1';
   const parsedWidth = Number(width);
   if (width && Number.isFinite(parsedWidth)) next.diffFileListWidth = clampFileListWidth(parsedWidth);
+  const parsedSplit = Number(panelSplit);
+  if (panelSplit && Number.isFinite(parsedSplit)) next.panelSplit = clampPanelSplit(parsedSplit);
   const groups = parseCollapsedGroups(collapsedGroups);
   if (groups) next.collapsedGroups = groups;
 

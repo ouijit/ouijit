@@ -4,6 +4,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 
 const modifier = process.platform === 'darwin' ? 'Meta' : 'Control';
+const diffKey = process.platform === 'darwin' ? 'd' : 'Shift+d';
 
 const front = (appPage: Page) => appPage.locator('.project-card--active').getAttribute('data-pty-id');
 const order = (appPage: Page): Promise<string[]> =>
@@ -81,14 +82,15 @@ test('the sidebar navigates: a board from its project row, a terminal from the b
     await pressInTerminal(appPage, '1');
     await expect.poll(() => front(appPage)).toBe(t1);
 
-    // A new shell joins the stack on screen, in front.
+    // A new terminal opens in the task in front, and joins its stack.
     const shell = await newShell(appPage);
     await expect(appPage.locator('.project-card')).toHaveCount(3);
+    expect((await display(appPage, shell)).taskId).toBe((await display(appPage, t1)).taskId);
 
-    // ⌘D and ⌘P act on the terminal in front.
-    await pressInTerminal(appPage, 'd');
+    // The diff's key and ⌘P act on the terminal in front.
+    await pressInTerminal(appPage, diffKey);
     await expect.poll(async () => (await display(appPage, shell)).diffPanelOpen).toBe(true);
-    await appPage.keyboard.press(`${modifier}+d`);
+    await appPage.keyboard.press(`${modifier}+${diffKey}`);
     await expect.poll(async () => (await display(appPage, shell)).diffPanelOpen).toBe(false);
     await pressInTerminal(appPage, 'p');
     await expect
@@ -99,12 +101,12 @@ test('the sidebar navigates: a board from its project row, a terminal from the b
     await appPage.keyboard.press(`${modifier}+t`);
     await expect(appPage.locator('.kanban-board')).toBeVisible({ timeout: 5_000 });
     const rows = appPage.locator('.kanban-card', { hasText: 'Ship it' }).locator('div.flex-row', { hasText: '─' });
-    await expect(rows).toHaveCount(2);
+    await expect(rows).toHaveCount(3);
     await rows.nth(1).click();
     await expect(appPage.locator('.kanban-board')).toHaveCount(0);
-    await expect(appPage.locator('.project-card')).toHaveCount(2);
+    await expect(appPage.locator('.project-card')).toHaveCount(3);
     const shown = await front(appPage);
-    expect([t1, t2]).toContain(shown);
+    expect([t1, t2, shell]).toContain(shown);
 
     // A renderer reload keeps the order and lands on the same terminal.
     const beforeReload = await order(appPage);
@@ -113,9 +115,9 @@ test('the sidebar navigates: a board from its project row, a terminal from the b
     await expect.poll(() => order(appPage), { timeout: 30_000 }).toEqual(beforeReload);
     await expect.poll(() => front(appPage), { timeout: 10_000 }).toBe(shown);
 
-    // ⌘W closes the front terminal and the task's other one takes its place.
+    // ⌘W closes the front terminal and the task's next one takes its place.
     await pressInTerminal(appPage, 'w');
-    await expect.poll(() => front(appPage), { timeout: 10_000 }).toBe(shown === t1 ? t2 : t1);
+    await expect.poll(() => front(appPage), { timeout: 10_000 }).toBe(beforeReload[1]);
 
     // Quitting leaves the shells running; the next launch shows them in the same order.
     await openBoard(appPage, other.repoPath);

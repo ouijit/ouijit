@@ -1,6 +1,7 @@
 import type Database from 'better-sqlite3';
 import { discardKeptImages } from '../../chat/keptImages';
 import type { ChatRole } from '../../chat/model';
+import { taskOfKey } from '../../chat/preferences';
 
 export interface ChatSessionRow {
   id: string;
@@ -236,5 +237,21 @@ export class ChatRepo {
       return kept.filter((name) => !shown.get(name));
     })();
     discardKeptImages(gone);
+  }
+
+  /** Its tasks' chats and its own, those in the trash included. */
+  deleteForProject(projectPath: string): void {
+    this.db
+      .prepare(
+        "DELETE FROM chat_subscriptions WHERE chat_id IN (SELECT id FROM chat_sessions WHERE project_path = ? AND role = 'card')",
+      )
+      .run(projectPath);
+    this.db.prepare("DELETE FROM chat_sessions WHERE project_path = ? AND role = 'card'").run(projectPath);
+  }
+
+  unfollowTasksIn(projectPath: string): void {
+    for (const { subject } of this.allFollowing()) {
+      if (taskOfKey(subject)?.projectPath === projectPath) this.unfollow(subject);
+    }
   }
 }

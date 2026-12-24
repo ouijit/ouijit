@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import { FoldBody } from '../ui/FoldBody';
 import { FadeLine } from '../ui/FadeLine';
 import { closeOpenMarkup, revealed, useReveal } from './useReveal';
@@ -306,10 +307,116 @@ function WorkFold({
       </div>
       {under}
       {expanded && (
-        <FoldBody className="pl-5 pb-2">
+        <WorkSteps live={Boolean(live)} context={context}>
           <ChatNodeList nodes={work} context={context} thoughtsAsText />
-        </FoldBody>
+        </WorkSteps>
       )}
+    </div>
+  );
+}
+
+/** How much more of an opened fold each Show earlier shows. */
+const FOLD_STEP_PX = 480;
+const FOLD_FADE_ABOVE = 'linear-gradient(to top, black calc(100% - 64px), transparent)';
+
+function FoldStep({ onClick, children }: { onClick: () => void; children: ReactNode }) {
+  return (
+    <button
+      type="button"
+      className="self-start text-[13px] text-text-tertiary hover:text-text-primary transition-colors duration-100"
+      onClick={onClick}
+    >
+      {children}
+    </button>
+  );
+}
+
+/**
+ * An opened fold, shown a screenful at a time: from the newest step when
+ * opened while the turn runs, from the first otherwise. Which one is kept for
+ * as long as it is open, so the turn ending moves nothing.
+ */
+function WorkSteps({ live, context, children }: { live: boolean; context: NodeContext; children: ReactNode }) {
+  const [fromNewest] = useState(live);
+  return fromNewest ? (
+    <NewestSteps context={context}>{children}</NewestSteps>
+  ) : (
+    <FoldBody className="pl-5 pb-2">{children}</FoldBody>
+  );
+}
+
+function aboveNewest(height: number): number {
+  return Math.max(0, height - FOLD_STEP_PX);
+}
+
+/**
+ * The last screenful, moving on as steps arrive. Once the reader scrolls the
+ * chat up, opens a step or asks for earlier ones, where it starts is held, and
+ * what arrives adds to its end instead of moving what they are reading.
+ */
+function NewestSteps({ context, children }: { context: NodeContext; children: ReactNode }) {
+  const { atBottom, leaveBottom } = context;
+  const [height, setHeight] = useState(0);
+  /** How much is hidden above, once held; null while it follows. */
+  const [heldAt, setHeldAt] = useState<number | null>(null);
+  const content = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const element = content.current;
+    if (!element) return;
+    let before = element.scrollHeight;
+    setHeight(before);
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => {
+      const newestBefore = aboveNewest(before);
+      before = element.scrollHeight;
+      // Before the browser paints, or what they are reading shows moved for a frame.
+      flushSync(() => {
+        setHeldAt((at) => {
+          if (at === null && atBottom()) return null;
+          const held = at ?? newestBefore;
+          // Steps get shorter as the chat widens, and held where they were they could all be above the box.
+          return before - held < FOLD_STEP_PX / 2 ? aboveNewest(before) : held;
+        });
+        setHeight(before);
+      });
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [atBottom]);
+  const above = heldAt ?? aboveNewest(height);
+  return (
+    <div className="pl-5 pb-2 flex flex-col gap-1">
+      {above > 0 && (
+        <FoldStep
+          onClick={() => {
+            leaveBottom();
+            setHeldAt(Math.max(0, above - FOLD_STEP_PX));
+          }}
+        >
+          Show earlier
+        </FoldStep>
+      )}
+      <div
+        className="overflow-hidden flex flex-col justify-end"
+        style={{
+          ...(heldAt === null && { maxHeight: FOLD_STEP_PX }),
+          ...(above > 0 && { maskImage: FOLD_FADE_ABOVE, WebkitMaskImage: FOLD_FADE_ABOVE }),
+        }}
+        onClickCapture={(event) => {
+          const button = (event.target as Element).closest('button');
+          if (!button) return;
+          leaveBottom(button);
+          setHeldAt(above);
+        }}
+      >
+        <div
+          ref={content}
+          className="shrink-0 flex flex-col gap-2"
+          style={heldAt === null ? undefined : { marginTop: -heldAt }}
+        >
+          {children}
+        </div>
+      </div>
     </div>
   );
 }

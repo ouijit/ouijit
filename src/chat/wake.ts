@@ -65,8 +65,10 @@ export const eventNote = (who: string, what: string, subject?: string): WakeNote
 
 /** How whoever was working with a chat whose agent has gone carries its conversation on. */
 export async function carryOnHint(info: ChatSessionInfo): Promise<string> {
-  if (info.taskId != null && (await getTaskByNumber(info.projectPath, info.taskId))?.status === 'done') {
-    return 'Its task is done.';
+  if (info.taskId != null) {
+    const task = await getTaskByNumber(info.projectPath, info.taskId);
+    if (!task) return 'Its task is gone.';
+    if (task.status === 'done') return 'Its task is done.';
   }
   return 'Message it again and it picks up where it left off.';
 }

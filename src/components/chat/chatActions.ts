@@ -113,8 +113,9 @@ export function initChat(): void {
 }
 
 export async function applyChatSettings(): Promise<void> {
-  const { enabled, taskAgent } = await loadChatSettings();
+  const { enabled, taskAgent, sendKey } = await loadChatSettings();
   useHomeChatStore.getState().setTaskAgent(taskAgent);
+  useHomeChatStore.getState().setSendKey(sendKey);
   await setChatEnabled(enabled);
 }
 
@@ -259,7 +260,10 @@ export async function addChatCard(projectPath: string, options: AddChatCardOptio
   const stored = options.id ? await window.api.chat.snapshot(options.id) : null;
   const opening = await projectTaskOpening(projectPath);
   let task: TaskWithWorkspace | null = null;
-  if (options.taskId != null) task = await window.api.task.getByNumber(projectPath, options.taskId);
+  if (options.taskId != null) {
+    task = await window.api.task.getByNumber(projectPath, options.taskId);
+    if (!task) return false;
+  }
 
   let id = options.id;
   let agent = options.agent ?? taskChatAgent(opening, await loadChatSettings());

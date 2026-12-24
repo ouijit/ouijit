@@ -131,9 +131,7 @@ export function ProjectsView({ onCloneSelect }: { onCloneSelect: (projectPath: s
     }),
   );
 
-  const [orderedPaths, setOrderedPaths] = useState<string[]>([]);
-  useEffect(() => setOrderedPaths(projects.map((p) => p.path)), [projects]);
-  const projectMap = useMemo(() => new Map(projects.map((p) => [p.path, p])), [projects]);
+  const orderedPaths = useMemo(() => projects.map((p) => p.path), [projects]);
 
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }));
   const handleDragEnd = useCallback(
@@ -143,14 +141,14 @@ export function ProjectsView({ onCloneSelect }: { onCloneSelect: (projectPath: s
       // Each machine keeps the order of its own projects only.
       if (machineHostOf(active.id as string) !== machineHostOf(over.id as string)) return;
       const next = arrayMove(
-        orderedPaths,
+        projects,
         orderedPaths.indexOf(active.id as string),
         orderedPaths.indexOf(over.id as string),
       );
-      setOrderedPaths(next);
-      void window.api.reorderProjects(next);
+      useAppStore.getState().setProjects(next);
+      void window.api.reorderProjects(next.map((p) => p.path));
     },
-    [orderedPaths],
+    [orderedPaths, projects],
   );
 
   if (orderedPaths.length === 0 && cloningPaths.length === 0 && unregistered.length === 0) {
@@ -160,10 +158,9 @@ export function ProjectsView({ onCloneSelect }: { onCloneSelect: (projectPath: s
     <div className="flex flex-col">
       <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
         <SortableContext items={orderedPaths} strategy={verticalListSortingStrategy}>
-          {orderedPaths.map((path) => {
-            const project = projectMap.get(path);
-            return project ? <ProjectGroup key={path} project={project} /> : null;
-          })}
+          {projects.map((project) => (
+            <ProjectGroup key={project.path} project={project} />
+          ))}
         </SortableContext>
       </DndContext>
       {cloningPaths.map((path) => (
