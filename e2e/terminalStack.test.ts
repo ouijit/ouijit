@@ -1,4 +1,4 @@
-import { test, expect, createTestRepo, enterProject, launchApp, openBoard, shellReady } from './fixtures';
+import { QUITTING_MS, test, expect, createTestRepo, enterProject, launchApp, openBoard, shellReady } from './fixtures';
 import type { ElectronApplication, Page } from '@playwright/test';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -56,7 +56,7 @@ test('the sidebar navigates: a board from its project row, a terminal from the b
   userDataDir,
   scratch,
 }) => {
-  test.setTimeout(120_000);
+  test.setTimeout(QUITTING_MS);
   const other = createTestRepo('other-project', scratch);
   let relaunched: ElectronApplication | undefined;
   try {
@@ -140,7 +140,6 @@ test('an agent hook moves statusSince when the status changes, and repeated thin
   appPage,
   testRepo,
 }) => {
-  test.setTimeout(60_000);
   await enterProject(appPage, testRepo.repoPath);
   const ptyId = await newShell(appPage);
   const status = async () => {

@@ -13,7 +13,6 @@ test('a task runs an agent from its start hook, its edit shows in the diff, and 
   cli,
   testRepo,
 }) => {
-  test.setTimeout(90_000);
   const project = { project: testRepo.repoPath };
   await enterProject(appPage, testRepo.repoPath);
   await appPage.evaluate(

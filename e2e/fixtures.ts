@@ -430,6 +430,28 @@ export function cliFor(userDataDir: string): Cli {
 /** Apart from the test's own limit: a cold disk is slow to read Electron and what it draws with the first time. */
 export const LAUNCH = { scope: 'test', timeout: 30_000 } as const;
 
+/**
+ * The limit for a test that quits the app and launches it again: quitting waits
+ * for Chromium to flush its profile, tens of seconds while other programs keep
+ * the disk busy.
+ */
+export const QUITTING_MS = 90_000;
+
+/** Ends an app nothing more is asked of, without the wait to quit. */
+export async function discard(app: ElectronApplication): Promise<void> {
+  await takeRecording(app);
+  let running: ReturnType<typeof app.process>;
+  try {
+    running = app.process();
+  } catch {
+    return; // Playwright's answer for an app that has closed.
+  }
+  if (running.exitCode !== null || running.signalCode !== null) return;
+  const gone = new Promise((resolve) => running.once('exit', resolve));
+  running.kill('SIGKILL');
+  await gone;
+}
+
 /** The app's window, once it has drawn a frame: dialogs wait for one to show. */
 export async function firstPage(app: ElectronApplication): Promise<Page> {
   const page = await app.firstWindow();
@@ -462,12 +484,7 @@ export const test = base.extend<OuijitFixtures>({
       const electronApp = await launchApp(userDataDir);
 
       await use(electronApp);
-
-      try {
-        await electronApp.close();
-      } catch {
-        // App may already be closed
-      }
+      await discard(electronApp);
     },
     LAUNCH,
   ],

@@ -3,7 +3,16 @@ import Database from 'better-sqlite3';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { createTestRepo, endOuid, expect, launchApp, skipOuidWait, standinMachine } from './fixtures';
+import {
+  QUITTING_MS,
+  createTestRepo,
+  endOuid,
+  discard,
+  expect,
+  launchApp,
+  skipOuidWait,
+  standinMachine,
+} from './fixtures';
 
 const shownOrder = (page: Page, paths: string[]) =>
   page.evaluate(
@@ -26,7 +35,7 @@ async function drag(page: Page, from: string, to: string): Promise<void> {
 }
 
 test('project order: a drag in the sidebar holds across a server restart and a relaunch, with a machine project listed', async () => {
-  test.setTimeout(240_000);
+  test.setTimeout(QUITTING_MS);
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-e2e-order-')));
   const userData = path.join(root, 'user-data');
   const machine = standinMachine(root);
@@ -72,7 +81,7 @@ test('project order: a drag in the sidebar holds across a server restart and a r
     db.close();
     expect(new Set(orders).size).toBe(orders.length);
   } finally {
-    await app.close().catch(() => undefined);
+    await discard(app);
     await endOuid(userData);
     // The machine's ouid and its terminals' holders outlive the app's, as they would on a real machine.
     await machine.end();

@@ -12,7 +12,7 @@ const selection = (appPage: Page) => appPage.evaluate(() => (window as any).__ap
  * screen's size divided into its rows, and the width xterm measured for one
  * character.
  */
-async function cellOf(appPage: Page, text: string): Promise<{ x: number; y: number } | null> {
+async function cellOf(appPage: Page, text: string): Promise<{ x: number; y: number; width: number } | null> {
   return appPage.evaluate((text) => {
     const xterm = document.querySelector('.project-card--active .xterm');
     if (!xterm) return null;
@@ -29,12 +29,12 @@ async function cellOf(appPage: Page, text: string): Promise<{ x: number; y: numb
     return {
       x: screen.left + (col + 0.5) * (screen.width / cols),
       y: screen.top + (row + 0.5) * cellHeight,
+      width: cellWidth,
     };
   }, text);
 }
 
 test('clicking an ouijit:// link printed in a terminal opens what it names', async ({ appPage, testRepo }) => {
-  test.setTimeout(30_000);
   await enterProject(appPage, testRepo.repoPath);
   await appPage.keyboard.press(`${modifier}+i`);
   await expect(appPage.locator('.project-card--active .xterm')).toBeVisible({ timeout: 10_000 });
@@ -46,11 +46,18 @@ test('clicking an ouijit:// link printed in a terminal opens what it names', asy
   await appPage.keyboard.type(`echo ouijit:/""/${path.basename(testRepo.repoPath)}/board`);
   await appPage.keyboard.press('Enter');
 
-  let cell: { x: number; y: number } | null = null;
+  let cell: Awaited<ReturnType<typeof cellOf>> = null;
   await expect.poll(async () => (cell = await cellOf(appPage, link)), { timeout: 10_000 }).not.toBeNull();
-  await appPage.mouse.move(cell!.x, cell!.y);
-  await expect(appPage.locator('.project-card--active .xterm-cursor-pointer')).toHaveCount(1, { timeout: 5_000 });
-  await appPage.mouse.click(cell!.x, cell!.y);
+  // xterm looks for a link only as the pointer enters another cell, and drops it when its row is drawn again.
+  let x = cell!.x;
+  await expect
+    .poll(async () => {
+      x = x === cell!.x ? x + 2 * cell!.width : cell!.x;
+      await appPage.mouse.move(x, cell!.y);
+      return appPage.locator('.project-card--active .xterm-cursor-pointer').count();
+    })
+    .toBe(1);
+  await appPage.mouse.click(x, cell!.y);
 
   await expect
     .poll(() => selection(appPage), { timeout: 5_000 })
@@ -75,7 +82,6 @@ test('a background done hook closes its terminal once its command succeeds, and 
   testRepo,
   cli,
 }) => {
-  test.setTimeout(60_000);
   const repoPath = testRepo.repoPath;
   await appPage.clock.install();
   await enterProject(appPage, repoPath);
@@ -115,7 +121,6 @@ test('a background done hook closes its terminal once its command succeeds, and 
 });
 
 test('an exit code and a title still count when the output splits them across reads', async ({ appPage, testRepo }) => {
-  test.setTimeout(30_000);
   await enterProject(appPage, testRepo.repoPath);
   await appPage.keyboard.press(`${modifier}+i`);
   await expect(appPage.locator('.project-card--active .xterm')).toBeVisible({ timeout: 10_000 });

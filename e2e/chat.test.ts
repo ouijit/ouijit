@@ -13,11 +13,11 @@ import { execFile } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { promisify } from 'node:util';
-import { LAUNCH, expect, firstPage, launchApp, ouidPid, test as base } from './fixtures';
+import { QUITTING_MS, LAUNCH, discard, expect, firstPage, launchApp, ouidPid, test as base } from './fixtures';
 
 const execFileAsync = promisify(execFile);
 const recording = process.env.RECORD_E2E_CHAT === '1';
-const TIMEOUT = recording ? 300_000 : 60_000;
+const TIMEOUT = recording ? 300_000 : 20_000;
 /** How many times faster than life the recording and the window's clock run. */
 const SPEED = 20;
 
@@ -31,7 +31,7 @@ const test = base.extend({
         recording ? [] : ['--disable-frame-rate-limit'],
       );
       await use(app);
-      await app.close().catch(() => {});
+      await discard(app);
     },
     LAUNCH,
   ],
@@ -47,6 +47,8 @@ const test = base.extend({
     LAUNCH,
   ],
 });
+
+if (recording) test.setTimeout(TIMEOUT * 2);
 
 /** The recorded conversation a test replays, named by the part of its title before the colon. */
 function cassetteEnv(title: string): Record<string, string> {
@@ -198,7 +200,6 @@ test('turn: one line while Chat works, then what it says in order, its work fold
   appPage,
   testRepo,
 }) => {
-  test.setTimeout(TIMEOUT);
   const id = await turnChatOn(appPage, testRepo.repoPath);
   // The command menu floats above the composer; it never stretches it.
   const composerHeight = () =>
@@ -259,7 +260,7 @@ test('turn: quitting the app mid-turn leaves ouid and the turn running, and the 
   testRepo,
   userDataDir,
 }, info) => {
-  test.setTimeout(TIMEOUT * 2);
+  if (!recording) test.setTimeout(QUITTING_MS);
   const id = await turnChatOn(appPage, testRepo.repoPath);
   const ouid = await ouidPid(userDataDir);
   await send(
@@ -286,7 +287,7 @@ test('turn: quitting the app mid-turn leaves ouid and the turn running, and the 
     expect(JSON.stringify(nodes)).not.toMatch(/interrupted/i);
     expect(await ouidPid(userDataDir)).toBe(ouid);
   } finally {
-    await relaunched.close().catch(() => {});
+    await discard(relaunched);
   }
 });
 
@@ -295,7 +296,6 @@ test('decision: an ask made while Chat is still writing shows as a card, and Cha
   electronApp,
   testRepo,
 }) => {
-  test.setTimeout(TIMEOUT);
   const id = await turnChatOn(appPage, testRepo.repoPath);
   await send(
     appPage,
@@ -325,7 +325,6 @@ test('switching: going to another conversation and back shows the first one whol
   electronApp,
   testRepo,
 }) => {
-  test.setTimeout(TIMEOUT);
   const first = await turnChatOn(appPage, testRepo.repoPath);
   const sampled = sampleFrames(appPage, first);
   await send(appPage, 'Reply with three sentences about git worktrees.');

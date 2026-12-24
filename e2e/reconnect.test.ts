@@ -10,7 +10,18 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { promisify } from 'node:util';
-import { cliFor, createTestRepo, endOuid, expect, isRunning, launchApp, ouidPid, skipOuidWait } from './fixtures';
+import {
+  QUITTING_MS,
+  cliFor,
+  createTestRepo,
+  endOuid,
+  discard,
+  expect,
+  isRunning,
+  launchApp,
+  ouidPid,
+  skipOuidWait,
+} from './fixtures';
 import { setUserDataPath, getOuidSocketPath } from '../src/paths';
 import { connectSocket } from '../src/ouid/wire';
 
@@ -140,7 +151,7 @@ const chatStatus = (page: Page, id: string) =>
   page.evaluate(async (cid) => (await window.api.chat.snapshot(cid))?.info.status, id);
 
 test('reconnect: after ouid is killed, replaced for an update, or dropped mid-launch, the window shows what ouid has', async () => {
-  test.setTimeout(300_000);
+  test.setTimeout(QUITTING_MS);
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-e2e-reconnect-')));
   const userData = path.join(root, 'user-data');
   const cassettes = path.join(root, 'cassettes');
@@ -216,7 +227,7 @@ test('reconnect: after ouid is killed, replaced for an update, or dropped mid-la
     await nextOuid(app, userData, pid);
     await expectInSync(page, 'Fix the build');
   } finally {
-    await app.close().catch(() => undefined);
+    await discard(app);
     await endOuid(userData);
     const log = path.join(userData, 'ouid', 'ouid.log');
     if (fs.existsSync(log)) await test.info().attach('ouid.log', { path: log });
