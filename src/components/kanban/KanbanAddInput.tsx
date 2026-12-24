@@ -11,6 +11,7 @@ import { Icon } from '../terminal/Icon';
 import { Tooltip } from '../ui/Tooltip';
 import { useAppStore } from '../../stores/appStore';
 import { useComposerStore } from '../../stores/composerStore';
+import { useShortcutText } from '../../stores/shortcutStore';
 import { resolveAttachmentPath } from '../../utils/taskAttachments';
 import { isModKey, MOD_LABEL } from '../../utils/modKey';
 
@@ -58,6 +59,7 @@ export function KanbanAddInput({ onAdd }: KanbanAddInputProps) {
   // A sheet for another project is the main view's to render.
   const sheetOpen = useComposerStore((s) => s.sheetOpen && s.sheetProjectPath === null);
   const sheetCaret = useComposerStore((s) => s.sheetCaret);
+  const newTaskKey = useShortcutText('new-task');
   const setName = useComposerStore((s) => s.setName);
   const setDescription = useComposerStore((s) => s.setDescription);
 
@@ -94,7 +96,7 @@ export function KanbanAddInput({ onAdd }: KanbanAddInputProps) {
     editorRef.current?.refreshMetrics();
   }, [pinnedHeight, active]);
 
-  // Let the board know the sheet owns Escape and ⌘N while it's up. Registered
+  // Let the board know the sheet owns Escape while it's up. Registered
   // only while open, so a component that never opens one can't clear the count.
   useEffect(() => {
     if (!sheetOpen) return;
@@ -295,7 +297,7 @@ export function KanbanAddInput({ onAdd }: KanbanAddInputProps) {
             <>
               <span className="kanban-add-rest-plus">+</span>
               <span>New task</span>
-              <span className="kanban-add-button-hint kanban-add-button-hint-text">{MOD_LABEL}N</span>
+              {newTaskKey && <span className="kanban-add-button-hint kanban-add-button-hint-text">{newTaskKey}</span>}
             </>
           )}
         </button>

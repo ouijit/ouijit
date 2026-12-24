@@ -1,9 +1,54 @@
-import { ToggleRow } from '../ui/SettingsRows';
-import { CHAT_SETTING_KEYS } from '../../chat/preferences';
+import { useState } from 'react';
+import { MenuItem, MenuPopover } from '../ui/Menu';
+import { SettingsRow, ToggleRow } from '../ui/SettingsRows';
+import { SettingsTrigger } from '../ui/SettingsTrigger';
+import { MOD_LABEL } from '../../utils/modKey';
+import { CHAT_SETTING_KEYS, type ChatSendKey } from '../../chat/preferences';
 import { setChatEnabled } from './chatActions';
 import { useHomeChatStore } from '../../stores/homeChatStore';
 import { AgentPicker } from './AgentPicker';
 import { MainChatSettings, PANEL } from './MainChatSettings';
+
+const SEND_KEYS: Record<ChatSendKey, { label: string; description: string }> = {
+  enter: { label: 'Enter', description: 'Shift+Enter adds a line.' },
+  'mod-enter': { label: `${MOD_LABEL.trim()} Enter`, description: 'Enter adds a line.' },
+};
+
+function SendKeyRow() {
+  const sendKey = useHomeChatStore((s) => s.sendKey);
+  const [open, setOpen] = useState(false);
+  return (
+    <SettingsRow label="Send messages with" description={SEND_KEYS[sendKey].description}>
+      <MenuPopover
+        open={open}
+        onOpenChange={setOpen}
+        className="w-44"
+        trigger={(ref) => (
+          <SettingsTrigger
+            triggerRef={ref}
+            label="Choose what sends a message"
+            value={SEND_KEYS[sendKey].label}
+            open={open}
+            onToggle={() => setOpen(!open)}
+          />
+        )}
+      >
+        {(Object.keys(SEND_KEYS) as ChatSendKey[]).map((key) => (
+          <MenuItem
+            key={key}
+            label={SEND_KEYS[key].label}
+            selected={sendKey === key}
+            onClick={() => {
+              setOpen(false);
+              useHomeChatStore.getState().setSendKey(key);
+              void window.api.globalSettings.set(CHAT_SETTING_KEYS.sendKey, key);
+            }}
+          />
+        ))}
+      </MenuPopover>
+    </SettingsRow>
+  );
+}
 
 export function ChatSettingsSection() {
   const enabled = useHomeChatStore((s) => s.enabled);
@@ -20,6 +65,7 @@ export function ChatSettingsSection() {
             void setChatEnabled(!enabled);
           }}
         />
+        {enabled && <SendKeyRow />}
       </div>
       {enabled && <MainChatSettings />}
       {enabled && (

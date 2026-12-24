@@ -66,8 +66,6 @@ export interface CaptureTerminalSeed {
   /** Open the plan panel alongside the terminal when true */
   planPath?: string;
   planPanelOpen?: boolean;
-  /** How much of the split the panel takes, not the terminal. Default 0.5. */
-  panelSplitRatio?: number;
 }
 
 export interface CaptureNavigatePayload {
@@ -117,6 +115,8 @@ export interface CaptureNavigatePayload {
   /** URL and terminal for the browser panel — only consumed by the preview scene */
   previewUrl?: string;
   previewPtyId?: string;
+  /** How much of the split the panel takes, not the terminal. Default 0.5. */
+  panelSplit?: number;
   /** Theme rendered for this shot (via previewTheme, never persisted) */
   theme?: string;
 }

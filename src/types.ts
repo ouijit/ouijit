@@ -198,8 +198,6 @@ export interface CardLayout {
   activePanelIndex?: number | null;
   /** Whether the active panel was full-width. */
   panelFullWidth?: boolean;
-  /** Split position (0–1) of the panel/terminal divider when not full-width. */
-  panelSplitRatio?: number;
   /** Automatic diff takeover state (separate from the panel tabs). */
   diffPanelOpen?: boolean;
   tags?: string[];
@@ -511,6 +509,8 @@ export interface PtyReconnectResult {
   /** Terminal cols at time of last resize (for accurate buffer replay) */
   lastCols?: number;
   lastRows?: number;
+  /** Set when the terminal had already ended: its exit was pushed before this answer, and may have reached the window first. */
+  exitCode?: number;
   error?: string;
 }
 

@@ -33,7 +33,7 @@ import { parseOsc133ExitCodes } from './osc133';
 import { keptPanels, type TerminalPanel, type RunnerPanel, type BrowserPanel } from './panelTypes';
 import { terminalInstances } from './terminalRegistry';
 import { onResync } from '../../services/serverResync';
-import type { AskRunChild, RegisteredTerminal, RunnerPanelScript } from './terminalTypes';
+import type { AskRunChild, PtyExit, RegisteredTerminal, RunnerPanelScript } from './terminalTypes';
 import { machineHostOf, reachable, useMachineStore } from '../../stores/machineStore';
 import { machineNameOf } from '../machines/machineState';
 
@@ -138,12 +138,6 @@ function setupTerminalAppHotkeys(terminal: XTerminal, writeToPty: (data: string)
       }
 
       if (event.shiftKey && (key === 'arrowleft' || key === 'arrowright')) {
-        return false;
-      }
-
-      // App hotkeys that should pass through to hotkeys-js
-      const appHotkeys = ['n', 't', 'b', 'i', 'p', 'd', 's', 'w', 'k', '1', '2', '3', '4', '5', '6', '7', '8', '9'];
-      if (appHotkeys.includes(key)) {
         return false;
       }
     }
@@ -474,7 +468,6 @@ export class OuijitTerminal implements RegisteredTerminal {
   /** Shared across the active panel area: the active panel renders full-width
    *  or split alongside the xterm. */
   panelFullWidth = false;
-  panelSplitRatio = 0.5;
   runnerChildren = new Map<string, OuijitTerminal>();
   /** Guards against double-spawn per runner panel. */
   runnerSpawning = new Set<string>();
@@ -679,6 +672,7 @@ export class OuijitTerminal implements RegisteredTerminal {
       onData?: (data: string) => void;
       onExit?: (exitCode: number, killed: boolean) => void;
       skipSideEffects?: boolean;
+      endedWith?: PtyExit;
     },
   ): void {
     if (this.disposed) return;
@@ -701,7 +695,7 @@ export class OuijitTerminal implements RegisteredTerminal {
     this.bound = true;
 
     this.wireDataHandler(opts?.skipSideEffects, opts?.onData);
-    this.wireExitHandler(opts?.onExit);
+    this.wireExitHandler(opts?.onExit, opts?.endedWith);
     this.wireInputForwarding();
     this.wireResizeObserver();
   }
@@ -724,6 +718,11 @@ export class OuijitTerminal implements RegisteredTerminal {
     if (!result.success || !result.ptyId) {
       this.xterm.writeln(`\x1b[31mFailed to start terminal: ${result.error || 'Unknown error'}\x1b[0m`);
       this.xterm.writeln(`\x1b[90mThis card will close in 10 seconds.\x1b[0m`);
+      return null;
+    }
+
+    if (this.disposed) {
+      window.api.pty.kill(result.ptyId);
       return null;
     }
 
@@ -1131,8 +1130,8 @@ export class OuijitTerminal implements RegisteredTerminal {
     });
   }
 
-  private wireExitHandler(onExit?: (exitCode: number, killed: boolean) => void): void {
-    this.cleanupExit = window.api.pty.onExit(this.ptyId, (exitCode, killed) => {
+  private wireExitHandler(onExit?: (exitCode: number, killed: boolean) => void, endedWith?: PtyExit): void {
+    const exited = (exitCode: number, killed: boolean) => {
       if (killed) {
         this.pushDisplayState({ exited: true });
         onExit?.(exitCode, true);
@@ -1143,7 +1142,9 @@ export class OuijitTerminal implements RegisteredTerminal {
       this.xterm.writeln(`\x1b[${exitColor}m● Process exited with code ${exitCode}\x1b[0m`);
       this.applyExitState(exitCode, { isPtyExit: true });
       onExit?.(exitCode, false);
-    });
+    };
+    this.cleanupExit = window.api.pty.onExit(this.ptyId, exited);
+    if (endedWith) exited(endedWith.exitCode, endedWith.killed);
   }
 
   private applyExitState(exitCode: number, opts: { isPtyExit: boolean }): void {

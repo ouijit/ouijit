@@ -61,7 +61,6 @@ export interface RegisteredTerminal {
   resync(): Promise<void>;
   panels: TerminalPanel[];
   activePanelId: string | null;
-  panelSplitRatio: number;
   panelFullWidth: boolean;
   diffPanelOpen: boolean;
   runnerChildren: Map<string, RegisteredTerminal>;
@@ -100,4 +99,9 @@ export interface RegisteredTerminal {
   killRunnerChild(panelId: string): void;
   handleHookStatus(status: 'thinking' | 'ready'): void;
   setTags(tags: string[]): void;
+}
+
+export interface PtyExit {
+  exitCode: number;
+  killed: boolean;
 }

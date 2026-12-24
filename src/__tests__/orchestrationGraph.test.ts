@@ -15,7 +15,7 @@ import {
 import { columnWidths, FAN, layout, SQUEEZED, type Measure } from '../components/orchestration/layout';
 import { along, curve } from '../components/orchestration/curve';
 import { blindContext, drawFrame, groupRoute, type Colors } from '../components/orchestration/draw';
-import { reach } from '../components/orchestration/reach';
+import { bracket, reach } from '../components/orchestration/reach';
 import { newMotion, step } from '../components/orchestration/motion';
 import { emptyPart } from '../orchestration/patch';
 import type { OrchAutomation, OrchChat, OrchPr, OrchTask, OrchestrationSnapshot } from '../orchestration/types';
@@ -47,7 +47,7 @@ describe('the Overview graph', () => {
       label: 'Heckasick tasks',
       status: 'not followed by a chat',
     });
-    expect(loose.inside).toHaveLength(77);
+    expect(loose.inside).toHaveLength(90);
     expect(loose.parent).toBe('you');
 
     const L = layout(t, 1400, 900, measure);
@@ -305,8 +305,11 @@ describe('the Overview graph', () => {
       pr,
       issue: null,
     });
-    part.chats = [main('first'), main('later')];
-    part.tasks = [task(1, 9), task(2, null), task(3, null), task(4, 9), task(5, null)];
+    part.chats = [
+      { ...main('first'), role: 'card', projectPath: project, taskNumber: 10 },
+      { ...main('later'), role: 'card', projectPath: project, taskNumber: 11 },
+    ];
+    part.tasks = [task(1, 9), task(2, null), task(3, null), task(4, 9), task(5, null), task(10, null), task(11, null)];
     part.prs = [
       {
         key: `${project}#pr9`,
@@ -325,7 +328,8 @@ describe('the Overview graph', () => {
         url: '',
       },
     ];
-    // Task 4 follows nothing, so it starts the first column and its line to the pull request crosses the second.
+    // Nobody follows task 4 and only tasks follow its siblings, so it starts the first column and its line to the
+    // pull request crosses the second.
     part.follows = [
       ...[1, 2, 3].map((n) => ({ chat: 'first', subject: `${project}#${n}` })),
       { chat: 'later', subject: `${project}#5` },
@@ -1403,5 +1407,95 @@ describe('the Overview graph', () => {
           false,
         );
     }
+  });
+
+  test('a stack stays one readable column wherever its tasks sit: a task nobody follows joins its project, and a bracket never runs past another row', () => {
+    const project = '/mock/ouijit';
+    const chat = (id: string, taskNumber: number | null, role: OrchChat['role'] = 'card'): OrchChat => ({
+      id,
+      kind: 'chat',
+      role,
+      label: id,
+      projectPath: role === 'home' ? null : project,
+      taskNumber,
+      automation: null,
+      agent: 'claude',
+      mode: null,
+      sandboxed: false,
+      status: 'idle',
+      step: null,
+      subagents: [],
+      background: [],
+      context: null,
+      activeAt: NOW,
+    });
+    const stack: [number, number, string][] = [
+      [660, 367, 'main'],
+      [686, 391, 'b660'],
+      [694, 392, 'b686'],
+      [695, 394, 'b694'],
+      [696, 395, 'b695'],
+      [697, 396, 'b695'],
+      [704, 409, 'main'],
+    ];
+    const lead = [686, 694, 695, 704].map((n) => ({ chat: 'lead', subject: `${project}#${n}` }));
+    const forks = [696, 697].map((n) => ({ chat: 'chat695', subject: `${project}#${n}` }));
+    const build = (follows: { chat: string; subject: string }[]) => {
+      const part = emptyPart('local', 'This Mac');
+      part.chats.push(chat('home', null, 'home'), chat('lead', null), chat('tail', null));
+      for (const [n, pr, base] of stack) {
+        part.tasks.push({
+          key: `${project}#${n}`,
+          projectPath: project,
+          number: n,
+          name: `Task ${n}`,
+          status: 'in_progress',
+          branch: `b${n}`,
+          mergeTarget: null,
+          parentNumber: null,
+          pr,
+          issue: null,
+        });
+        part.chats.push(chat(`chat${n}`, n));
+        part.prs.push({
+          key: `${project}#pr${pr}`,
+          projectPath: project,
+          number: pr,
+          title: `PR ${pr}`,
+          state: 'open',
+          isDraft: false,
+          head: `b${n}`,
+          base,
+          additions: 1,
+          deletions: 1,
+        } as OrchPr);
+      }
+      part.follows = follows;
+      const folds = Object.fromEntries(part.tasks.map((task) => [`task:${task.key}`, false]));
+      const t = tree({ parts: [part] }, { folds });
+      const L = layout(t, 1400, 900, measure);
+      const prs = [...t.nodes.values()].filter((n) => n.kind === 'pr');
+      expect(prs).toHaveLength(7);
+      const drawn = prs.filter((n) => n.stackOn && bracket(t, L.spots, n)).map((n) => n.label);
+      for (const n of prs.filter((k) => k.stackOn)) expect(L.spots.get(n.id)?.x).toBe(L.spots.get(n.stackOn!)?.x);
+      return { t, drawn };
+    };
+    const every = ['PR 391', 'PR 392', 'PR 394', 'PR 395', 'PR 396'];
+
+    const nested = build([...lead, ...forks, { chat: 'chat686', subject: `${project}#660` }]);
+    expect(nested.t.nodes.get(`task:${project}#660`)?.parent).toBe(`task:${project}#686`);
+    expect(nested.drawn).toEqual(every);
+
+    const unfollowed = build([...lead, ...forks]);
+    expect(unfollowed.t.nodes.get(`task:${project}#660`)?.parent).toBe('lead');
+    expect(unfollowed.drawn).toEqual(every);
+
+    const apart = build([
+      ...lead,
+      { chat: 'lead', subject: `${project}#660` },
+      { chat: 'home', subject: `${project}#696` },
+      { chat: 'tail', subject: `${project}#697` },
+    ]);
+    expect(apart.drawn).toEqual(every.filter((label) => label !== 'PR 396'));
   });
 });

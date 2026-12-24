@@ -6,9 +6,9 @@ import { nextPlace, placeName, useNavigationHistory } from '../stores/navigation
 import { useTerminalStore } from '../stores/terminalStore';
 import { useHomeChatStore } from '../stores/homeChatStore';
 import { useAppStore } from '../stores/appStore';
+import { useShortcutText } from '../stores/shortcutStore';
+import { useShortcuts } from '../hooks/useShortcuts';
 
-const isMac = navigator.platform.toLowerCase().includes('mac');
-const MOD = isMac ? '⌘' : 'Ctrl+';
 /** The mouse's side buttons, as Chromium numbers them. */
 const MOUSE_BACK = 3;
 const MOUSE_FORWARD = 4;
@@ -17,8 +17,8 @@ const ARROW =
   'w-8 h-9 flex items-center justify-center rounded-[10px] transition-colors duration-150 [-webkit-app-region:no-drag] [&>svg]:w-[18px] [&>svg]:h-[18px] enabled:text-text-secondary enabled:hover:bg-background-secondary enabled:hover:text-text-primary disabled:text-text-tertiary disabled:opacity-50';
 
 const ARROWS = {
-  back: { verb: 'Back', icon: 'caret-left', key: '[' },
-  forward: { verb: 'Forward', icon: 'caret-right', key: ']' },
+  back: { verb: 'Back', icon: 'caret-left' },
+  forward: { verb: 'Forward', icon: 'caret-right' },
 } as const;
 
 /** Back and Forward, always there, greyed while there is nowhere to go, each naming where it goes. */
@@ -36,10 +36,11 @@ export function HistoryArrows() {
   useHomeChatStore(destinations);
   const [back, forward] = useAppStore(destinations).split('\n');
   const to = { back, forward };
+  const keys = { back: useShortcutText('back'), forward: useShortcutText('forward') };
   return (
     <div className="flex items-center shrink-0">
       {(['back', 'forward'] as const).map((direction) => {
-        const { verb, icon, key } = ARROWS[direction];
+        const { verb, icon } = ARROWS[direction];
         const place = to[direction];
         const label = place ? `${verb} to ${place}` : verb;
         return (
@@ -47,7 +48,7 @@ export function HistoryArrows() {
             key={direction}
             text={
               <>
-                {label} <kbd className="ml-1 font-sans opacity-60">{`${MOD}${key}`}</kbd>
+                {label} {keys[direction] && <kbd className="ml-1 font-sans opacity-60">{keys[direction]}</kbd>}
               </>
             }
             placement="bottom-start"
@@ -68,28 +69,19 @@ export function HistoryArrows() {
   );
 }
 
-/** ⌘[ and ⌘], the mouse's side buttons, and the swipes and app commands main forwards. */
+/** Back and Forward's keys, the mouse's side buttons, and the swipes and app commands main forwards. */
 export function useHistoryShortcuts(): void {
+  useShortcuts({ back: () => void goTo('back'), forward: () => void goTo('forward') });
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (!(isMac ? e.metaKey : e.ctrlKey) || e.shiftKey || e.altKey) return;
-      const direction = e.key === '[' ? 'back' : e.key === ']' ? 'forward' : null;
-      if (!direction) return;
-      e.preventDefault();
-      e.stopPropagation();
-      void goTo(direction);
-    };
     const onMouse = (e: MouseEvent) => {
       const direction = e.button === MOUSE_BACK ? 'back' : e.button === MOUSE_FORWARD ? 'forward' : null;
       if (!direction) return;
       e.preventDefault();
       void goTo(direction);
     };
-    document.addEventListener('keydown', onKey, true);
     window.addEventListener('mouseup', onMouse);
     const offMain = window.api.onNavigate((direction) => void goTo(direction));
     return () => {
-      document.removeEventListener('keydown', onKey, true);
       window.removeEventListener('mouseup', onMouse);
       offMain();
     };

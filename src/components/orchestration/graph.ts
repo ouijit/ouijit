@@ -52,6 +52,8 @@ export interface GNode {
   as?: 'task' | 'sub' | 'project';
   /** A group of tasks nobody follows. */
   loose?: boolean;
+  /** A task nobody follows, under the chat that follows the rest of its project's tasks. */
+  unfollowed?: boolean;
   tray?: boolean;
   ref: NodeRef;
   all: GNode[];
@@ -410,6 +412,24 @@ export function hierarchy(snapshot: OrchestrationSnapshot, now: number): Tree {
     const lead = follows.find((f) => keys.includes(f.subject) && nodeOf.has(f.chat) && nodeOf.get(f.chat) !== n.id);
     parentOf.set(n.id, lead ? (nodeOf.get(lead.chat) as string) : root.id);
   }
+  // A task nobody follows sits with its project's other tasks, under the chat that follows most of them.
+  const held = new Map<string, number>();
+  for (const [id, at] of parentOf) {
+    const n = nodes.get(id);
+    const key = `${at}\n${n?.host}\n${n?.projectPath}`;
+    if (n?.kind === 'task' && at !== root.id) held.set(key, (held.get(key) ?? 0) + 1);
+  }
+  for (const n of nodes.values()) {
+    if (n.kind !== 'task' || parentOf.get(n.id) !== root.id) continue;
+    const count = (k: GNode) => held.get(`${k.id}\n${n.host}\n${n.projectPath}`) ?? 0;
+    const home = [...nodes.values()]
+      .filter((k) => (k.kind === 'project' || k.kind === 'main') && count(k) > 0)
+      .sort((a, b) => count(b) - count(a))[0];
+    if (home) {
+      parentOf.set(n.id, home.id);
+      n.unfollowed = true;
+    }
+  }
   // What a run started hangs off its automation, and an automation off the one that called it, ahead of any follow.
   for (const n of nodes.values()) {
     const by = n.ref.kind === 'task' ? n.ref.task.byAutomation : null;
@@ -493,14 +513,25 @@ export const wordsAbove = (n: GNode) => n.children.length > 0 && n.kind !== 'gro
 export function columnOf(t: Tree, n: GNode, memo = new Map<string, number>()): number {
   const known = memo.get(n.id);
   if (known != null) return known;
-  const parent = n.parent ? t.nodes.get(n.parent) : undefined;
-  let col: number;
-  if (n.kind === 'you') col = 0;
-  else if (!parent || parent.kind === 'you') col = 1;
-  else
-    col =
-      columnOf(t, parent, memo) + ((n.kind === 'auto' && parent.kind !== 'auto') || parent.kind === 'group' ? 0 : 1);
-  memo.set(n.id, col);
+  const own = (k: GNode): number => {
+    const parent = k.parent ? t.nodes.get(k.parent) : undefined;
+    if (k.kind === 'you') return 0;
+    if (!parent || parent.kind === 'you') return 1;
+    return (
+      columnOf(t, parent, memo) + ((k.kind === 'auto' && parent.kind !== 'auto') || parent.kind === 'group' ? 0 : 1)
+    );
+  };
+  if (n.kind !== 'pr') {
+    const col = own(n);
+    memo.set(n.id, col);
+    return col;
+  }
+  // A stack's brackets run down one column, so every pull request in it takes the deepest column any of them would.
+  const stack = new Set([n]);
+  for (const at of stack)
+    for (const k of t.nodes.values()) if (k.kind === 'pr' && (k.stackOn === at.id || at.stackOn === k.id)) stack.add(k);
+  const col = Math.max(...[...stack].map(own));
+  for (const k of stack) memo.set(k.id, col);
   return col;
 }
 

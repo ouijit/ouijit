@@ -1,7 +1,7 @@
 import os from 'os';
 import { typedHandle, typedPush } from '../helpers';
 import { getProjectList } from '../../projectList';
-import { removeProject, reorderProjects, setProjectIconColor } from '../../db';
+import { getChatRepo, removeProject, reorderProjects, setProjectIconColor } from '../../db';
 import { clearProjectIcon, setProjectIcon } from '../../projectIcons';
 import { invalidateAnalysis } from '../../analysis/service';
 import { initGitRepo } from '../../projectCreator';
@@ -12,6 +12,7 @@ import { seedOnboardingTaskIfFirstProject } from '../../onboarding';
 import { openFileInEditor } from '../../editorLauncher';
 import { getActiveSessions } from '../../ptyManager';
 import { endProjectSessions } from '../../ouid/sessions';
+import { announce } from '../../chat/homeChat';
 
 /** Projects with running terminal sessions; they refuse to be moved on disk. */
 function activeProjectPaths(): Set<string> {
@@ -21,8 +22,12 @@ function activeProjectPaths(): Set<string> {
 async function removeProjectWithCleanup(folderPath: string): Promise<void> {
   invalidateAnalysis(folderPath);
   await clearProjectIcon(folderPath);
+  // In this order: a session still starting is refused once its task is gone, and
+  // a chat writes its transcript as it stops.
   await removeProject(folderPath);
   await endProjectSessions((projectPath) => projectPath === folderPath);
+  getChatRepo().deleteForProject(folderPath);
+  void announce();
 }
 
 export function registerProjectHandlers(): void {

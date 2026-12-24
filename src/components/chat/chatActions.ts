@@ -113,8 +113,9 @@ export function initChat(): void {
 }
 
 export async function applyChatSettings(): Promise<void> {
-  const { enabled, taskAgent } = await loadChatSettings();
+  const { enabled, taskAgent, sendKey } = await loadChatSettings();
   useHomeChatStore.getState().setTaskAgent(taskAgent);
+  useHomeChatStore.getState().setSendKey(sendKey);
   await setChatEnabled(enabled);
 }
 
@@ -253,13 +254,16 @@ function runsIn(info: ChatSessionInfo, projectPath: string, sandbox: SandboxPlac
   );
 }
 
-/** Open a chat card. Resolves false when the agent could not be started at all. */
+/** Open a chat card, resolving once its session exists, before its agent has launched. False when there is no session. */
 export async function addChatCard(projectPath: string, options: AddChatCardOptions = {}): Promise<boolean> {
   if (options.id) dormant.delete(options.id);
   const stored = options.id ? await window.api.chat.snapshot(options.id) : null;
   const opening = await projectTaskOpening(projectPath);
   let task: TaskWithWorkspace | null = null;
-  if (options.taskId != null) task = await window.api.task.getByNumber(projectPath, options.taskId);
+  if (options.taskId != null) {
+    task = await window.api.task.getByNumber(projectPath, options.taskId);
+    if (!task) return false;
+  }
 
   let id = options.id;
   let agent = options.agent ?? taskChatAgent(opening, await loadChatSettings());
@@ -312,6 +316,7 @@ export async function addChatCard(projectPath: string, options: AddChatCardOptio
       sandbox,
       label,
       ...(options.model && { model: options.model }),
+      eager: true,
     });
   } catch (error) {
     chatFailedToStart(error);
@@ -320,7 +325,8 @@ export async function addChatCard(projectPath: string, options: AddChatCardOptio
   useChatStore.getState().adopt(started);
   term.sandbox = started.info.sandbox ?? undefined;
   void loadCardChats(projectPath);
-  await runOnCard(term, options.setup, options.firstPrompt);
+  // A launch that fails reaches the card as the session's status, not here.
+  void runOnCard(term, options.setup, options.firstPrompt);
   return true;
 }
 

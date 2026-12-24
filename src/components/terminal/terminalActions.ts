@@ -6,6 +6,7 @@
 
 import type {
   PtySpawnOptions,
+  PtyReconnectResult,
   RunConfig,
   WorktreeInfo,
   ActiveSession,
@@ -24,7 +25,7 @@ import { useCanvasStore, persistCanvas } from '../../stores/canvasStore';
 import { useAppStore } from '../../stores/appStore';
 import { OuijitTerminal, resolveTerminalLabel } from './terminalReact';
 import { terminalInstances, restoreTerminalOnce, restoreTerminalsOnce } from './terminalRegistry';
-import type { RegisteredTerminal } from './terminalTypes';
+import type { PtyExit, RegisteredTerminal } from './terminalTypes';
 import type { TerminalPanel } from './panelTypes';
 import { generateId } from '../../utils/ids';
 import { parseOsc133ExitCodes } from './osc133';
@@ -110,7 +111,6 @@ export async function applyInitialUiState(term: OuijitTerminal, ui: CardLayout):
   const ai = ui.activePanelIndex;
   activeId = ai != null && ai >= 0 && ai < panels.length ? panels[ai].id : null;
   if (ui.panelFullWidth != null) term.panelFullWidth = ui.panelFullWidth;
-  if (ui.panelSplitRatio != null) term.panelSplitRatio = ui.panelSplitRatio;
 
   term.setTags(ui.tags ?? []);
 
@@ -251,6 +251,7 @@ export async function addProjectTerminal(
   const sandbox = useSandbox ? requested : undefined;
 
   const term = new OuijitTerminal({
+    ptyId: options?.ptyId,
     projectPath,
     command: startCommand,
     label,
@@ -381,7 +382,16 @@ export function closeProjectTerminal(ptyId: string): void {
   }
 }
 
+export function closeProjectTerminals(projectPath: string): void {
+  for (const ptyId of useTerminalStore.getState().terminalsByProject[projectPath] ?? []) closeProjectTerminal(ptyId);
+}
+
 // ── Reconnect to an orphaned PTY ─────────────────────────────────────
+
+/** A terminal that ended before ouid answered had its exit pushed before the answer, while nothing was listening. */
+function endedWith(result: PtyReconnectResult): PtyExit | undefined {
+  return result.exitCode == null ? undefined : { exitCode: result.exitCode, killed: false };
+}
 
 /** The terminal for a PTY ouid still runs, bound to it but not yet registered: see `registerTerminals`. */
 async function reattachTerminal(
@@ -414,7 +424,7 @@ async function reattachTerminal(
   // Suppress PTY resizes while layout settles to avoid SIGWINCH → zsh % artifacts
   term.suppressResizeDuring(500);
 
-  term.bind(session.ptyId);
+  term.bind(session.ptyId, { endedWith: endedWith(result) });
   return term;
 }
 
@@ -965,7 +975,10 @@ export async function reconnectRunnerToParent(session: ActiveSession): Promise<b
 
   runner.replayBuffer(result.bufferedOutput, result.lastCols, result.isAltScreen);
   terminalInstances.set(session.ptyId, runner);
+  parentTerminal.setRunnerChild(runnerPanelId, runner);
+  parentTerminal.updatePanel(runnerPanelId, { status: 'running' });
   runner.bind(session.ptyId, {
+    endedWith: endedWith(result),
     skipSideEffects: true,
     onData: (data) => {
       const oscMatches = data.matchAll(/\x1b\]0;([^\x07]*)\x07/g);
@@ -976,8 +989,5 @@ export async function reconnectRunnerToParent(session: ActiveSession): Promise<b
     },
     onExit: (exitCode, killed) => runnerEnded(parentTerminal, runnerPanelId, exitCode, killed),
   });
-
-  parentTerminal.setRunnerChild(runnerPanelId, runner);
-  parentTerminal.updatePanel(runnerPanelId, { status: 'running' });
   return true;
 }

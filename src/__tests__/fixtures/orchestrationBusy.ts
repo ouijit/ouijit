@@ -45,7 +45,7 @@ interface TaskOptions {
 /**
  * A much busier Ouijit than anyone's, ported from the prototype's `busy.js`: three main chats, five
  * project chats, sixteen tasks across five projects and ninety in one, six automations. With
- * `followed`, the last project's chat follows all ninety; without, only the dozen it drives.
+ * `followed`, the last project's chat follows all ninety; without, none of them.
  */
 export const MANY_PROJECTS = [
   'Billing portal',
@@ -277,7 +277,7 @@ export function busySnapshot(
   task('c3', 'meza', 'Voice rooms', { pr: 'Voice rooms', state: 'draft', big: true });
   task('c4', 'scratch-editor', 'Quiet export', { pr: 'Export without the dialog', checks: 'passing' });
   task('c4', 'scratch-editor', 'Typing latency', { working: true, step: 'Search for the caller of resume()' });
-  task('c5', 'heckasick', 'Landing page', {});
+  task('c5', 'heckasick', 'Landing page', { loose: !followed });
 
   const VERB = ['Port', 'Fix', 'Rewrite', 'Test', 'Document', 'Profile', 'Split', 'Rename', 'Remove', 'Add'];
   const THING = [
@@ -295,7 +295,7 @@ export function busySnapshot(
     const name = `${VERB[i % VERB.length]} ${THING[i % THING.length]}${i >= 9 ? ` ${Math.floor(i / 9) + 1}` : ''}`;
     const o: TaskOptions =
       i < 7 ? { working: true } : i === 7 ? { waiting: true } : i === 8 ? { pr: name, checks: 'failing' } : {};
-    if (i >= 12 && !followed) o.loose = true;
+    if (!followed) o.loose = true;
     if (i % 4 === 0 && !o.pr) {
       o.pr = name;
       if (i % 12 === 0) o.state = 'draft';

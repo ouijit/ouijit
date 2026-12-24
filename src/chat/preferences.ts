@@ -16,7 +16,11 @@ export const CHAT_SETTING_KEYS = {
   piApprovals: 'chat:piApprovals',
   acpCommand: 'chat:acpCommand',
   taskAgent: 'chat:taskAgent',
+  sendKey: 'chat:sendKey',
 } as const;
+
+/** What sends a message from a chat's composer. Shift+Enter adds a line under either. */
+export type ChatSendKey = 'enter' | 'mod-enter';
 
 export type TaskSurface = 'terminal' | 'chat';
 
@@ -27,6 +31,7 @@ export interface ChatSettings {
   acpCommand: string;
   /** What a task chat runs where its project does not choose. */
   taskAgent: ChatAgentId;
+  sendKey: ChatSendKey;
 }
 
 export const DEFAULT_CHAT_SETTINGS: ChatSettings = {
@@ -34,6 +39,7 @@ export const DEFAULT_CHAT_SETTINGS: ChatSettings = {
   piApprovals: false,
   acpCommand: '',
   taskAgent: 'claude',
+  sendKey: 'enter',
 };
 
 export function parseChatSettings(read: (key: string) => string | undefined | null): ChatSettings {
@@ -43,6 +49,7 @@ export function parseChatSettings(read: (key: string) => string | undefined | nu
     piApprovals: read(CHAT_SETTING_KEYS.piApprovals) === '1',
     acpCommand: read(CHAT_SETTING_KEYS.acpCommand) ?? '',
     taskAgent: isChatAgentId(taskAgent) ? taskAgent : DEFAULT_CHAT_SETTINGS.taskAgent,
+    sendKey: read(CHAT_SETTING_KEYS.sendKey) === 'mod-enter' ? 'mod-enter' : DEFAULT_CHAT_SETTINGS.sendKey,
   };
 }
 

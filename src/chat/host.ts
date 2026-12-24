@@ -14,7 +14,7 @@ import { resolveSandbox } from '../sandbox/resolve';
 import { revokeToken } from '../apiAuth';
 import { removeUntouchedProjectProfile } from '../sandbox/nono/profile';
 import { homeChatDir } from './homeChatDir';
-import { taskKey } from './preferences';
+import { taskKey, taskOfKey } from './preferences';
 import { spawnAgentProcess, type DriverProbe, type DriverSession } from '../agents';
 import { generateTitle, titlePrompt } from './title';
 import { getDriver } from './drivers';
@@ -396,6 +396,14 @@ export class ChatHost {
   /** What `chat` opens or starts under `key`, a chat's id or a task's `taskKey`, starts in its mode. */
   openedBy(key: string, chat: string): void {
     this.openers.set(key, chat);
+  }
+
+  /** Forgets who started a removed project's tasks, whose numbers a project added back reuses. */
+  forgetOpeners(matches: (projectPath: string) => boolean): void {
+    for (const key of this.openers.keys()) {
+      const task = taskOfKey(key);
+      if (task && matches(task.projectPath)) this.openers.delete(key);
+    }
   }
 
   /**

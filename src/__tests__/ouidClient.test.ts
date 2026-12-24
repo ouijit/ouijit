@@ -1,9 +1,10 @@
 import { spawn } from 'node:child_process';
+import { PassThrough } from 'node:stream';
 import * as fs from 'node:fs';
 import * as net from 'node:net';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { afterEach, describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import { OuidClient } from '../ouid/client';
 import { connect, encode, GENERATION, LineReader, type Hello } from '../ouid/wire';
 
@@ -73,5 +74,34 @@ describe('the app’s client of ouid', () => {
     } finally {
       child.kill();
     }
+  });
+
+  test('what ouid writes after an answer reaches the caller after the caller has the answer, even in one chunk', async () => {
+    const fromOuid = new PassThrough();
+    const toOuid = new PassThrough();
+    const hello: Hello = {
+      generation: GENERATION,
+      id: 'id',
+      version: '1.0.0',
+      pid: 1,
+      host: 'here',
+      invoke: ['pty:reconnect'],
+      send: [],
+      draining: false,
+    };
+    fromOuid.write(encode({ hello }));
+    const connection = await connect(fromOuid, toOuid);
+    const heard: string[] = [];
+    connection.onPush((channel) => heard.push(channel));
+    for (const ptyId of ['pty-1', 'pty-2']) {
+      void connection.invoke('pty:reconnect', [ptyId]).then(() => heard.push(`answer ${ptyId}`));
+    }
+    const push = (channel: string) => encode({ push: channel, args: [0] });
+    const answer = (id: number) => encode({ id, ok: { success: true } });
+    fromOuid.write(push('pty:data:pty-1') + answer(1) + push('pty:exit:pty-1') + answer(2) + push('pty:exit:pty-2'));
+
+    await vi.waitFor(() => expect(heard).toHaveLength(5));
+    expect(heard).toEqual(['pty:data:pty-1', 'answer pty-1', 'pty:exit:pty-1', 'answer pty-2', 'pty:exit:pty-2']);
+    connection.close();
   });
 });

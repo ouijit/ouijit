@@ -44,7 +44,6 @@ export function uiFor(term: RegisteredTerminal): CardLayout {
     panels,
     activePanelIndex,
     panelFullWidth: term.panelFullWidth,
-    panelSplitRatio: term.panelSplitRatio,
     diffPanelOpen: term.diffPanelOpen,
     tags: term.tags,
   };

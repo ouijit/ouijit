@@ -1,5 +1,5 @@
 import { StringDecoder } from 'node:string_decoder';
-import type { ActiveSession, PtyId, PtySpawnOptions, PtySpawnResult } from './types';
+import type { ActiveSession, PtyId, PtyReconnectResult, PtySpawnOptions, PtySpawnResult } from './types';
 import type { SandboxSpec } from './sandbox/types';
 import { getSandboxProvider } from './sandbox/registry';
 import { generateId } from './utils/ids';
@@ -98,7 +98,10 @@ const LAUNCH_FAILURE_LOG_BYTES = 2048;
  * recently is kept to start again, rather than taken as ended by the user.
  */
 export const DOWN_GRACE_MS = 10_000;
-const ending = new Map<PtyId, { timer: ReturnType<typeof setTimeout>; forget: () => void }>();
+const ending = new Map<
+  PtyId,
+  { timer: ReturnType<typeof setTimeout>; forget: () => void; managed: ManagedPty; status: number }
+>();
 
 type OutputListener = (ptyId: PtyId, data: string) => void;
 const outputListeners = new Set<OutputListener>();
@@ -424,7 +427,7 @@ function ended(managed: ManagedPty, status: number, exitCode: number): void {
     forgetTerminal(ptyId);
     for (const listener of exitListeners) listener(ptyId, managed.record, status);
   };
-  ending.set(ptyId, { timer: setTimeout(forget, DOWN_GRACE_MS).unref(), forget });
+  ending.set(ptyId, { timer: setTimeout(forget, DOWN_GRACE_MS).unref(), forget, managed, status });
 }
 
 /**
@@ -487,15 +490,9 @@ export function endAllPtys(): void {
  * Reconnect to an existing PTY after renderer reload
  * Returns buffered output (full scroll history) for replay
  */
-export function reconnectPty(ptyId: PtyId): {
-  success: boolean;
-  bufferedOutput?: string;
-  isAltScreen?: boolean;
-  lastCols?: number;
-  lastRows?: number;
-  error?: string;
-} {
-  const managed = activePtys.get(ptyId);
+export function reconnectPty(ptyId: PtyId): PtyReconnectResult {
+  const ended = activePtys.has(ptyId) ? undefined : ending.get(ptyId);
+  const managed = activePtys.get(ptyId) ?? ended?.managed;
   if (!managed) {
     return { success: false, error: `PTY ${ptyId} not found` };
   }
@@ -512,6 +509,7 @@ export function reconnectPty(ptyId: PtyId): {
     isAltScreen: managed.isAltScreen,
     lastCols: managed.lastCols,
     lastRows: managed.lastRows,
+    ...(ended && { exitCode: ended.status }),
   };
 }
 
