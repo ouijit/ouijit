@@ -27,7 +27,7 @@
     "test:changed": "vitest run --changed",
     "test:e2e": "node e2e/build.mjs && npx playwright test --config e2e/playwright.config.ts",
     "test:e2e:headful": "OUIJIT_E2E_HEADFUL=1 npm run test:e2e",
-    "test:e2e:ci": "OUIJIT_E2E_XVFB=1 npm run test:e2e",
+    "test:e2e:ci": "OUIJIT_E2E_XVFB=1 npm run test:e2e --",
     "build:cli": "node scripts/build-cli.mjs",
     "docs:check": "node scripts/docs-check.mjs",
     "smoke:chat": "node scripts/smoke-packaged-chat.mjs",
