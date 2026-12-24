@@ -195,7 +195,9 @@ describe("a project's image", () => {
       error: 'The image is over 10 MB',
     });
     const jpegHeader = new Uint8Array([0xff, 0xd8, 0xff, 0xc0, 0, 17, 8, 0x27, 0x10, 0x17, 0x70]);
-    for (const bytes of [new Uint8Array(png(8000, 8000)), jpegHeader]) {
+    const tall = png(8000, 1);
+    tall.writeUInt32BE(8000, 20);
+    for (const bytes of [new Uint8Array(tall), jpegHeader]) {
       expect(await ipc('project:set-icon', alpha, bytes)).toEqual({
         success: false,
         problem: 'pixels',
