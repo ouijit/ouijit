@@ -4,11 +4,16 @@ import type { SandboxProviderId } from '../sandbox/types';
 import type { GithubAvailability, GithubIssueList, InboxResult } from '../github/types';
 import type { LinearAvailability, LinearIssueGroups } from '../linear/types';
 import type { ChatNode, ChatSessionInfo } from '../chat/model';
+import type { FollowedRef } from '../chat/preferences';
+import type { OrchestrationSnapshot } from '../orchestration/types';
 
 /** A chat card with its conversation handed over ready-made, since a capture cannot run an agent. */
 export interface CaptureChatSeed {
   ptyId: string;
-  taskId: number;
+  /** Null for a project's own chat. */
+  taskId: number | null;
+  /** The scene's project, unless it says another. */
+  projectPath?: string;
   label: string;
   worktreeBranch?: string;
   worktreePath?: string;
@@ -26,6 +31,12 @@ export interface CaptureHomeChatSeed {
   following: number[];
   /** A markdown file the conversation wrote into its folder, open beside it. `path` is set by the main process. */
   plan?: { filename: string; markdown: string; path?: string };
+}
+
+/** What the Overview panel beside Chat draws, and what each chat follows. */
+export interface CaptureOverviewSeed {
+  snapshot: OrchestrationSnapshot;
+  following: Record<string, FollowedRef[]>;
 }
 
 /** An `ouijit ask run` a card's agent is waiting on the user to answer. */
@@ -49,6 +60,8 @@ export type CaptureScene =
   | 'issues'
   | 'chat'
   | 'home-chat'
+  | 'overview'
+  | 'automation'
   | 'task-ask';
 
 export interface CaptureTerminalSeed {
@@ -81,6 +94,13 @@ export interface CaptureNavigatePayload {
   chatSeeds?: CaptureChatSeed[];
   /** Chat's conversation the home-chat scene shows */
   homeChat?: CaptureHomeChatSeed;
+  /** The panel the overview scene opens beside Chat */
+  overview?: CaptureOverviewSeed;
+  /** Name of the automation whose page the automation scene shows */
+  automation?: string;
+  /** False hides the sidebar for this scene. */
+  sidebar?: boolean;
+  sidebarWidth?: number;
   ask?: CaptureAskSeed;
   /** Terminal whose diff takeover opens — only consumed by the diff scene */
   diffPtyId?: string;

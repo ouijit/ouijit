@@ -1147,3 +1147,29 @@
     --cy: 30%;
   }
 }
+
+/* A capture is a window on a clear margin, about 4% a side. The width and
+   offsets put the window itself on the tile's edges. */
+.ct-overview {
+  display: grid;
+  justify-items: center;
+  gap: 24px;
+  padding-inline: 0;
+}
+.ct-overview .ct-copy {
+  justify-self: start;
+  padding-inline: var(--ct-pad);
+}
+.ct-overview .shot {
+  width: 108%;
+  max-width: none;
+  margin-inline: -4%;
+}
+.ct-automation {
+  display: grid;
+  align-items: center;
+  padding: 0;
+}
+.ct-automation .shot {
+  width: 100%;
+}

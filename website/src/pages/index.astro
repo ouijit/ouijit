@@ -12,6 +12,7 @@ import { DMG, LINUX_ZIP, REPO, inner } from '../components/site/downloads';
 import Hero from '../components/concepts/tiles/Hero.astro';
 import Fan from '../components/concepts/tiles/Fan.astro';
 import BridgeTile from '../components/concepts/tiles/BridgeTile';
+import { Screenshot } from '../components/site/Screenshot';
 import { darkScopeCss } from '../components/concepts/tiles/darkScope';
 import '../styles/concepts/tiles.css';
 import '../styles/concepts/hero.css';
@@ -41,6 +42,7 @@ const softwareSchema = {
     url: 'https://ouijit.com',
   },
   screenshot: [
+    'https://ouijit.com/assets/screenshots/overview-dark.png',
     'https://ouijit.com/assets/screenshots/kanban-dark.png',
     'https://ouijit.com/assets/screenshots/markdown-dark.png',
     'https://ouijit.com/assets/screenshots/settings-dark.png',
@@ -53,6 +55,10 @@ const softwareSchema = {
     'Sandboxed agent terminals via nono or a launcher you supply',
     'Session-aware ouijit CLI for driving the app from a shell',
     'Chat: run the board from a conversation; tasks open as chats',
+    'Overview: a live map of chats, tasks, automations and pull requests',
+    'Agents that keep working after the app quits',
+    'Projects on other Macs and Linux computers over SSH',
+    'Automations on a schedule, on an event, or when called',
   ],
   sameAs: [REPO],
 };
@@ -91,6 +97,12 @@ const SHOW_SHOWPIECE = false;
 
     <Hero />
 
+    <!-- Overview -->
+    <section class="ct-tile ct-span-12 ct-overview" aria-labelledby="overview">
+      <p class="ct-copy ct-copy--lg"><strong id="overview">See everything you have going.</strong> Ask one chat for a release and watch it hand out the work. Overview shows each agent it set going, what that agent is doing now, and the pull request that came of it. The one waiting on you says so.</p>
+      <Screenshot name="overview" alt="A chat getting a release ready, and beside it the Overview panel mapping the project chats, tasks, automations and pull requests it is following" />
+    </section>
+
     <!-- Plan: the showpiece. Hidden for now; set SHOW_SHOWPIECE to bring it back. -->
     {SHOW_SHOWPIECE && <Showpiece copy="Agents that know their task, environment, and the broader context of your work deliver better results." tail="Ouijit makes that happen." />}
 
@@ -101,6 +113,14 @@ const SHOW_SHOWPIECE = false;
     <ReviewPlate />
     <section class="ct-tile ct-span-4 ct-text" aria-labelledby="review">
       <p class="ct-copy ct-copy--lg"><strong id="review">Review what matters.</strong> A dozen agents produce a lot of diff. Ouijit points you at the risky parts: hotspots drawn from your repository’s history, and lenses that reorder a change the way you’d want to read it. Notes on any line go straight back to the agent.</p>
+    </section>
+
+    <!-- Keeps working -->
+    <section class="ct-tile ct-span-4 ct-text" aria-labelledby="away">
+      <p class="ct-copy ct-copy--lg"><strong id="away">Work goes on without you.</strong> Quit Ouijit and your agents keep going. Put a project on <a href="/docs/machines/">another machine</a> and they keep going with your laptop shut. <a href="/docs/automations/">Automations</a> take the jobs that repeat, so you wake up to a red build that already has a fix.</p>
+    </section>
+    <section class="ct-tile ct-span-8 ct-automation">
+      <Screenshot name="automation" alt="An automation that watches CI on main every five minutes, with its recent runs, instructions and trigger" />
     </section>
 
     <!-- Agents know Ouijit -->

@@ -33,7 +33,7 @@ import { cancelAllClones } from '../services/cloneRegistry';
 import { abortLensRuns } from '../lens/runRegistry';
 import { chatHost } from '../chat/host';
 import { getCaptureToken, isCaptureMode } from '../capture/captureMode';
-import { seedCaptureFixture } from '../capture/fixture';
+import { seedCaptureAutomations, seedCaptureFixture, seedCaptureProject } from '../capture/fixture';
 import { registerStaticToken } from '../apiAuth';
 import { useRecordedAgents as replayRecordedAgents } from '../chat/e2eAgent';
 import { setGlobalSetting } from '../db';
@@ -208,7 +208,11 @@ export async function runOuid(options: OuidOptions): Promise<void> {
     if (token) registerStaticToken(token, 'capture-driver', 'host');
     const projectPath = process.env.OUIJIT_CAPTURE_PROJECT_PATH;
     const projectName = process.env.OUIJIT_CAPTURE_PROJECT_NAME;
-    if (projectPath && projectName) seedCaptureFixture(db, { projectPath, projectName });
+    if (projectPath && projectName) {
+      seedCaptureFixture(db, { projectPath, projectName });
+      for (const other of ['relay', 'handbook']) seedCaptureProject(db, path.join(path.dirname(projectPath), other));
+      seedCaptureAutomations(db, projectPath);
+    }
   }
   // The end-to-end suite drives terminals in a fresh profile each test, which would otherwise read as a first launch.
   if (!isCaptureMode() && process.env.OUIJIT_E2E !== '1') await enableChatOnFirstLaunch();

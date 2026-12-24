@@ -2,27 +2,33 @@
 /**
  * Marketing screenshot driver.
  *
- * Boots the app in capture mode against a temp userData dir, waits for the
- * ready sentinel, then navigates + screencaptures each scene. macOS only —
- * uses `screencapture -l <windowId>`.
+ * Boots the e2e build in capture mode against a temp home, waits for it to be
+ * ready, then navigates to each scene and captures it. macOS only.
+ *
+ * Nothing shows on the screen: the window stays hidden, the app has no Dock
+ * icon, and `frame.mjs` puts the window's edge and traffic lights around what
+ * the page drew.
  *
  * Env:
  *   OUIJIT_CAPTURE_KEEP=1  leave the temp dir + app running for inspection
- *   OUIJIT_CAPTURE_SKIP_SCREENCAPTURE=1  dry-run navigate-only
+ *   OUIJIT_CAPTURE_NATIVE=1  show the window and photograph it with `screencapture`,
+ *                            to renew the frame; needs Screen Recording permission
  *   OUIJIT_CAPTURE_SCENES=chat,diff  capture only these scenes, in both themes, and no theme composite
  *   OUIJIT_CAPTURE_OUT_DIR=/tmp/shots  write there instead of the website's screenshots
  *
  * Usage: npm run capture
  */
 
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as http from 'node:http';
+import { createRequire } from 'node:module';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { decodePng, encodePng, composeDiagonalSlices } from './composite.mjs';
+import { frameShot } from './frame.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -35,30 +41,38 @@ const OUT_DIR = process.env.OUIJIT_CAPTURE_OUT_DIR
   : path.join(REPO_ROOT, 'website', 'public', 'assets', 'screenshots');
 
 if (process.platform !== 'darwin') {
-  console.error('npm run capture is macOS only (uses screencapture).');
+  console.error('npm run capture is macOS only.');
   process.exit(1);
 }
 
 const KEEP = process.env.OUIJIT_CAPTURE_KEEP === '1';
+const NATIVE = process.env.OUIJIT_CAPTURE_NATIVE === '1';
 
-const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-capture-'));
+const tempRoot = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-capture-')));
 const userDataDir = path.join(tempRoot, 'userData');
-fs.mkdirSync(userDataDir, { recursive: true });
+const home = path.join(tempRoot, 'home');
+const HOME_ENV = {
+  HOME: home,
+  XDG_CONFIG_HOME: path.join(home, '.config'),
+  XDG_DATA_HOME: path.join(home, '.local', 'share'),
+  XDG_STATE_HOME: path.join(home, '.local', 'state'),
+  XDG_CACHE_HOME: path.join(home, '.cache'),
+  ZDOTDIR: path.join(home, '.zdotdir'),
+};
+for (const dir of [userDataDir, ...Object.values(HOME_ENV)]) fs.mkdirSync(dir, { recursive: true });
 
 const captureToken = randomBytes(32).toString('hex');
 
 const PROJECT_NAME = 'horizon';
-const CODE_DIR = path.join(os.homedir(), 'Code');
-const projectPath = path.join(CODE_DIR, PROJECT_NAME);
-const worktreesPath = path.join(CODE_DIR, `${PROJECT_NAME}-worktrees`);
-if (fs.existsSync(projectPath)) {
-  console.error(
-    `Refusing to overwrite existing ${projectPath}. Move or delete it, ` +
-      `or set OUIJIT_CAPTURE_PROJECT_NAME to a different name.`,
-  );
+// The app shortens /Users/<name> to ~, and this one is nobody's home.
+const codePath = '/Users/Shared/Code';
+if (fs.existsSync(codePath)) {
+  console.error(`${codePath} is already there. Move it, or remove it if an earlier run was cut off.`);
   process.exit(1);
 }
-fs.mkdirSync(CODE_DIR, { recursive: true });
+fs.mkdirSync(codePath);
+const projectPath = path.join(codePath, PROJECT_NAME);
+const worktreesPath = path.join(codePath, `${PROJECT_NAME}-worktrees`);
 
 // Sized for a half-split pane beside the sidebar (53 cols); anything wider
 // wraps and tears.
@@ -670,6 +684,321 @@ function buildHomeChatSeed() {
   };
 }
 
+const RELEASE_CHAT = 'home-capture-release';
+
+/** The three project chats the release was handed to, with the tasks each one started. */
+const RELEASE_PROJECTS = [
+  {
+    id: 'capture-project-horizon',
+    label: 'Invoices for 2.4',
+    project: PROJECT_NAME,
+    status: 'idle',
+    minutes: 2,
+    tasks: [
+      {
+        number: 13,
+        name: 'Add CSV export to invoices table',
+        branch: 'invoices-csv-export-126',
+        review: true,
+        pr: 214,
+      },
+      {
+        number: 14,
+        name: 'Add per-row selection to invoices',
+        branch: 'invoices-row-selection-127',
+        step: 'Running the invoices tests',
+      },
+      {
+        number: 15,
+        name: 'Refactor billing webhook router',
+        branch: 'billing-webhook-router-128',
+        status: 'needs-you',
+      },
+    ],
+  },
+  {
+    id: 'capture-project-relay',
+    label: 'Webhook retries',
+    project: 'relay',
+    status: 'working',
+    step: 'Reviewing #88',
+    tasks: [
+      {
+        number: 41,
+        name: 'Retry failed deliveries',
+        branch: 'retry-failed-deliveries-41',
+        review: true,
+        pr: 88,
+      },
+      {
+        number: 42,
+        name: 'Sign outgoing payloads',
+        branch: 'sign-outgoing-payloads-42',
+        step: 'Adding the signature header',
+      },
+    ],
+  },
+  {
+    id: 'capture-project-handbook',
+    label: '2.4 docs',
+    project: 'handbook',
+    status: 'idle',
+    minutes: 6,
+    tasks: [
+      {
+        number: 17,
+        name: 'Document CSV export',
+        branch: 'document-csv-export-17',
+        step: 'Writing the export guide',
+      },
+    ],
+  },
+];
+
+function buildReleaseChat() {
+  const { tool, say, user } = transcript(Date.now() - 24 * 60_000);
+  const open = ({ id, label, project }, seconds) =>
+    tool(`o-${id}`, seconds, 'command', `Open ${label}`, {
+      command: `ouijit chat open --project ~/Code/${project} --prompt -`,
+      exitCode: 0,
+    });
+  const wake = (id, seconds, text) => user(id, seconds, text, { wake: true, notes: [{ kind: 'event', text }] });
+  const nodes = [
+    user('u1', 0, 'Get 2.4 ready: invoices in horizon, webhook retries in relay, and the docs for both.'),
+    ...RELEASE_PROJECTS.map((project, i) => open(project, 4 + i * 3)),
+    say('a1', 16, 'Each part has its own chat now, in **horizon**, **relay** and **handbook**. I’ll follow all three.'),
+    wake('w1', 1080, 'Invoices for 2.4 finished its turn'),
+    tool('t1', 1084, 'command', 'Read pull request 214', {
+      command: 'gh pr view 214',
+      exitCode: 0,
+    }),
+    tool('t2', 1088, 'command', 'Check its tests', {
+      command: 'gh pr checks 214',
+      exitCode: 0,
+    }),
+    say(
+      'a2',
+      1096,
+      'CSV export is ready for you to review in #214. Row selection is still running its tests, and the webhook router needs you to approve a migration.',
+    ),
+    user('u2', 1290, 'Anything from last night?'),
+    tool('t3', 1294, 'command', 'Read last night’s automation runs', {
+      command: 'ouijit automation logs watch-ci-on-main',
+      exitCode: 0,
+    }),
+    say(
+      'a3',
+      1302,
+      'A test failed on main at 2:10. **Fix red main** made a card for it, and main has been green since.',
+    ),
+  ];
+  return {
+    info: chatInfo(RELEASE_CHAT, {
+      role: 'home',
+      label: 'Release 2.4',
+      cwd: '',
+      worktreePath: null,
+      status: 'idle',
+      contextTokens: 31_000,
+    }),
+    nodes,
+    others: [
+      { id: 'home-capture-2', title: 'Why CI is slow on main' },
+      { id: 'home-capture-3', title: 'Dependency updates' },
+    ],
+    following: [],
+  };
+}
+
+/** The project chats and their tasks' chats, for the sidebar's rows. */
+function releaseChatSeeds() {
+  const { user, say } = transcript(Date.now() - 23 * 60_000);
+  return RELEASE_PROJECTS.flatMap(({ id, label, project, status, tasks }) => {
+    const cwd = path.join(codePath, project);
+    const seed = (ptyId, name, taskId, state, worktreePath, branch) => ({
+      ptyId,
+      taskId,
+      projectPath: cwd,
+      label: name,
+      worktreePath,
+      worktreeBranch: branch,
+      nodes: [user('u1', 0, name), say('a1', 30, 'On it.')],
+      info: chatInfo(ptyId, {
+        label: name,
+        cwd: worktreePath ?? cwd,
+        worktreePath: worktreePath ?? null,
+        taskId,
+        status: state,
+        contextTokens: 30_000,
+      }),
+    });
+    return [
+      ...tasks.map((task) =>
+        seed(
+          `capture-chat-${task.number}`,
+          task.name,
+          task.number,
+          task.step ? 'running' : task.status ? 'awaiting' : 'idle',
+          path.join(codePath, `${project}-worktrees`, `T-${task.number}`),
+          task.branch,
+        ),
+      ),
+      seed(id, label, null, status === 'working' ? 'running' : 'idle'),
+    ];
+  });
+}
+
+function buildOverviewSeed() {
+  const now = Date.now();
+  const minutesAgo = (minutes) => now - minutes * 60_000;
+  const nextFive = Math.ceil(now / 300_000) * 300_000;
+  const projectAt = (project) => path.join(codePath, project);
+  const chat = (fields) => ({
+    kind: 'chat',
+    role: 'card',
+    projectPath: null,
+    taskNumber: null,
+    automation: null,
+    agent: 'claude',
+    mode: 'auto',
+    sandboxed: false,
+    status: 'idle',
+    step: null,
+    subagents: [],
+    background: [],
+    context: 12,
+    activeAt: minutesAgo(1),
+    ...fields,
+  });
+  const automation = (id, name, project, fields) => ({
+    key: `automation:${id}`,
+    id,
+    name,
+    projectPath: project && projectAt(project),
+    folder: path.join(userDataDir, 'automations', id),
+    state: 'active',
+    next: null,
+    last: minutesAgo(3),
+    needsYou: false,
+    failing: false,
+    triggers: [],
+    lastSummary: null,
+    agent: 'claude',
+    ...fields,
+  });
+  const pr = (project, number, title, head, fields) => ({
+    key: `${projectAt(project)}#pr${number}`,
+    projectPath: projectAt(project),
+    number,
+    title,
+    state: 'open',
+    isDraft: false,
+    head,
+    base: 'main',
+    additions: 186,
+    deletions: 12,
+    files: 5,
+    checks: 'success',
+    review: null,
+    url: `https://github.com/acme/${project}/pull/${number}`,
+    ...fields,
+  });
+  const taskSubject = (project, number) => `${projectAt(project)}#${number}`;
+  const part = {
+    host: 'local',
+    name: 'This Mac',
+    state: 'live',
+    version: 1,
+    chats: [
+      chat({
+        id: RELEASE_CHAT,
+        role: 'home',
+        label: 'Release 2.4',
+        context: 15,
+      }),
+      ...RELEASE_PROJECTS.flatMap(({ id, label, project, status, step, minutes, tasks }) => [
+        chat({
+          id,
+          label,
+          projectPath: projectAt(project),
+          status,
+          step: step ?? null,
+          activeAt: minutesAgo(minutes ?? 0),
+        }),
+        ...tasks.map((task) =>
+          chat({
+            id: `capture-chat-${task.number}`,
+            label: task.name,
+            projectPath: projectAt(project),
+            taskNumber: task.number,
+            status: task.status ?? (task.step ? 'working' : 'idle'),
+            step: task.step ?? null,
+            activeAt: minutesAgo(task.review ? 4 : 0),
+            context: 19,
+          }),
+        ),
+      ]),
+    ],
+    tasks: RELEASE_PROJECTS.flatMap(({ project, tasks }) =>
+      tasks.map((task) => ({
+        key: taskSubject(project, task.number),
+        projectPath: projectAt(project),
+        number: task.number,
+        name: task.name,
+        status: task.review ? 'in_review' : 'in_progress',
+        branch: task.branch,
+        mergeTarget: 'main',
+        parentNumber: null,
+        pr: task.pr ?? null,
+        prs: task.pr ? [task.pr] : [],
+        issue: null,
+      })),
+    ),
+    automations: [
+      automation('fix-red-main', 'Fix red main', PROJECT_NAME, {
+        next: nextFive,
+      }),
+      automation('morning-brief', 'Morning brief', null, {
+        next: now + 14 * 3_600_000,
+      }),
+      automation('review-handoff', 'Review handoff', PROJECT_NAME, {
+        triggers: ['A task in horizon moves to In review'],
+      }),
+      automation('watch-ci-on-main', 'Watch CI on main', PROJECT_NAME, {
+        next: nextFive,
+        triggers: ['Every 5 minutes'],
+        lastSummary: 'main is green: 412 tests pass',
+      }),
+    ],
+    prs: [
+      pr(PROJECT_NAME, 214, 'CSV export for invoices', 'invoices-csv-export-126'),
+      pr('relay', 88, 'Retry failed deliveries', 'retry-failed-deliveries-41', {
+        additions: 94,
+        deletions: 31,
+        files: 4,
+        checks: 'pending',
+      }),
+    ],
+    follows: RELEASE_PROJECTS.flatMap(({ id, project, tasks }) => [
+      { subject: id, chat: RELEASE_CHAT },
+      ...tasks.map((task) => ({
+        subject: taskSubject(project, task.number),
+        chat: id,
+      })),
+    ]),
+  };
+  return {
+    snapshot: { parts: [part] },
+    following: {
+      [RELEASE_CHAT]: RELEASE_PROJECTS.map(({ id, label, project }) => ({
+        chat: id,
+        label,
+        projectPath: projectAt(project),
+      })),
+    },
+  };
+}
+
 /**
  * The Issues list with both trackers connected — the shot that shows one list
  * answering from two of them. Handed over ready-made: the capturing machine has
@@ -677,6 +1006,7 @@ function buildHomeChatSeed() {
  * fetching.
  */
 function buildIssuesSeed() {
+  const hoursAgo = (hours) => new Date(Date.now() - hours * 3_600_000).toISOString();
   const person = (name, displayName) => ({ id: `user-${displayName}`, name, displayName });
   const state = (name, type, color) => ({ id: `state-${type}`, name, type, color });
   const linear = (identifier, title, over = {}) => ({
@@ -684,8 +1014,8 @@ function buildIssuesSeed() {
     identifier,
     title,
     url: `https://linear.app/acme/issue/${identifier}`,
-    createdAt: '2026-06-20T09:00:00.000Z',
-    updatedAt: '2026-07-02T09:00:00.000Z',
+    createdAt: hoursAgo(296),
+    updatedAt: hoursAgo(8),
     priority: 2,
     priorityLabel: 'High',
     state: state('Todo', 'unstarted', '#9aa4b2'),
@@ -700,7 +1030,7 @@ function buildIssuesSeed() {
     state: 'open',
     stateReason: null,
     author,
-    createdAt: '2026-06-18T09:00:00.000Z',
+    createdAt: hoursAgo(344),
     updatedAt,
     url: `https://github.com/acme/widgets/issues/${number}`,
   });
@@ -709,10 +1039,10 @@ function buildIssuesSeed() {
     availability: { available: true, identity: { host: 'github.com', owner: 'acme', repo: 'widgets' } },
     inbox: { viewer: 'mel', needsReview: [], mine: [], others: [], next: null, draftCounts: {}, linkedTasks: {} },
     githubIssues: {
-      assigned: [github(299, 'Terminal scroll jumps on resize', 'rowan', '2026-07-01T11:00:00.000Z')],
+      assigned: [github(299, 'Terminal scroll jumps on resize', 'rowan', hoursAgo(30))],
       open: [
-        github(291, 'Add a keyboard shortcut for the diff pane', 'jules', '2026-06-30T15:00:00.000Z'),
-        github(287, 'Worktree list is slow on very large repos', 'ada', '2026-06-29T10:00:00.000Z'),
+        github(291, 'Add a keyboard shortcut for the diff pane', 'jules', hoursAgo(50)),
+        github(287, 'Worktree list is slow on very large repos', 'ada', hoursAgo(79)),
       ],
       assignedNext: null,
       openNext: null,
@@ -730,22 +1060,22 @@ function buildIssuesSeed() {
         linear('ENG-318', 'Onboarding stalls on the second step', {
           state: state('Triage', 'triage', '#95a2b3'),
           assignee: undefined,
-          updatedAt: '2026-07-02T16:00:00.000Z',
+          updatedAt: hoursAgo(1),
         }),
       ],
       started: [
         linear('ENG-214', 'Rework the onboarding flow', {
           state: state('In Progress', 'started', '#f2c94c'),
-          updatedAt: '2026-07-02T14:00:00.000Z',
+          updatedAt: hoursAgo(3),
         }),
       ],
-      assigned: [linear('ENG-231', 'Stream events into the activity feed', { updatedAt: '2026-07-02T12:00:00.000Z' })],
+      assigned: [linear('ENG-231', 'Stream events into the activity feed', { updatedAt: hoursAgo(5) })],
       cycle: [
         linear('ENG-244', 'Tighten the invitation email copy', {
           assignee: person('Rowan Diaz', 'rowan'),
           priority: 3,
           priorityLabel: 'Medium',
-          updatedAt: '2026-07-01T17:00:00.000Z',
+          updatedAt: hoursAgo(24),
         }),
       ],
       next: { triage: null, started: null, assigned: null, cycle: null },
@@ -760,8 +1090,31 @@ function buildIssuesSeed() {
 // scripts/docs-check.mjs reads these names from this file.
 const SCENE_THEMES = ['light', 'dark'];
 
+const RELEASE_SCENE = {
+  scene: 'overview',
+  needsProject: true,
+  homeChat: buildReleaseChat(),
+  chatSeeds: releaseChatSeeds(),
+  overview: buildOverviewSeed(),
+  settleMs: 3500,
+};
+
 const SCENES = [
-  { scene: 'kanban', file: 'kanban', needsProject: true, seeds: buildTerminalSeeds() },
+  // First, while only the chats these two show are open.
+  { ...RELEASE_SCENE, file: 'overview', sidebar: false, panelSplit: 0.67 },
+  { ...RELEASE_SCENE, file: 'overview-sidebar', panelSplit: 0.68, sidebarWidth: 220 },
+  {
+    scene: 'automation',
+    file: 'automation',
+    needsProject: true,
+    automation: 'Watch CI on main',
+  },
+  {
+    scene: 'kanban',
+    file: 'kanban',
+    needsProject: true,
+    seeds: buildTerminalSeeds(),
+  },
   { scene: 'markdown', file: 'markdown', needsProject: true, settleMs: 1600 },
   {
     scene: 'preview',
@@ -817,7 +1170,6 @@ const SCENES = [
     },
     settleMs: 2500,
   },
-  { scene: 'issues', file: 'issues', needsProject: true, issues: buildIssuesSeed() },
   { scene: 'settings', file: 'settings', needsProject: true },
   {
     scene: 'chat',
@@ -847,6 +1199,8 @@ const SCENES = [
     previewPath: 'invoices',
     settleMs: 2500,
   },
+  // Last: it turns the GitHub and Linear flags on, which every project page then shows.
+  { scene: 'issues', file: 'issues', needsProject: true, issues: buildIssuesSeed() },
 ];
 
 // One kanban shot per theme, joined into slanted bands — a single image that
@@ -877,7 +1231,7 @@ async function waitForReady(userData, timeoutMs = 90_000) {
     if (fs.existsSync(infoPath)) {
       try {
         const parsed = JSON.parse(fs.readFileSync(infoPath, 'utf8'));
-        if (parsed.port && parsed.pid && parsed.cgWindowId) return parsed;
+        if (parsed.port && parsed.pid) return parsed;
       } catch {
         // file is being written, retry
       }
@@ -887,7 +1241,7 @@ async function waitForReady(userData, timeoutMs = 90_000) {
   throw new Error(`capture-info.json never appeared under ${userData} within ${timeoutMs}ms`);
 }
 
-async function postSnapshot(apiPort, payload, outPath, { mode = 'native', settleMs = 900 } = {}) {
+async function postSnapshot(apiPort, payload, outPath, { mode, settleMs = 900 }) {
   const res = await fetch(`http://127.0.0.1:${apiPort}/api/capture/snapshot`, {
     method: 'POST',
     headers: {
@@ -907,24 +1261,40 @@ async function main() {
   fs.mkdirSync(OUT_DIR, { recursive: true });
   console.log('tempRoot:', tempRoot);
 
-  const env = {
-    ...process.env,
-    OUIJIT_CAPTURE_MODE: '1',
-    OUIJIT_CAPTURE_TOKEN: captureToken,
-    OUIJIT_CAPTURE_PROJECT_PATH: projectPath,
-    OUIJIT_CAPTURE_PROJECT_NAME: PROJECT_NAME,
-    OUIJIT_TEST_USER_DATA: userDataDir,
-    ELECTRON_DISABLE_SANDBOX: '1',
-  };
-
-  // electron-forge detaches the real Electron child, so npm exits immediately
-  // and its stdout never carries Electron's output. We let it run, poll for
-  // capture-info.json, and later kill Electron directly by its pid.
-  const child = spawn('npm', ['start'], {
+  // Read by launchable.cjs too, which otherwise hands back an Electron with no Dock icon.
+  if (NATIVE) process.env.OUIJIT_E2E_HEADFUL = '1';
+  const built = spawnSync(process.execPath, ['e2e/build.mjs'], {
     cwd: REPO_ROOT,
-    env,
     stdio: 'inherit',
   });
+  if (built.status !== 0) throw new Error('the app did not build');
+  const require = createRequire(import.meta.url);
+  const { MAIN, launchableElectron } = require('../../e2e/launchable.cjs');
+  const child = spawn(
+    launchableElectron() ?? String(require('electron')),
+    [
+      ...(NATIVE ? [] : ['-r', path.join(REPO_ROOT, 'e2e', 'silent.cjs')]),
+      MAIN,
+      '--no-sandbox',
+      '--use-mock-keychain',
+      '--force-device-scale-factor=2',
+    ],
+    {
+      cwd: REPO_ROOT,
+      env: {
+        ...process.env,
+        ...HOME_ENV,
+        ...(!NATIVE && { OUIJIT_TEST_HIDDEN: '1' }),
+        OUIJIT_CAPTURE_MODE: '1',
+        OUIJIT_CAPTURE_TOKEN: captureToken,
+        OUIJIT_CAPTURE_PROJECT_PATH: projectPath,
+        OUIJIT_CAPTURE_PROJECT_NAME: PROJECT_NAME,
+        OUIJIT_TEST_USER_DATA: userDataDir,
+        OUIJIT_OUID_NODE: process.execPath,
+      },
+      stdio: 'inherit',
+    },
+  );
 
   let electronPid = null;
   let previewServer = null;
@@ -951,13 +1321,11 @@ async function main() {
         } catch {}
       }
     }
-    try {
-      fs.rmSync(tempRoot, { recursive: true, force: true });
-    } catch {}
-    try {
-      fs.rmSync(projectPath, { recursive: true, force: true });
-      fs.rmSync(worktreesPath, { recursive: true, force: true });
-    } catch {}
+    for (const made of [tempRoot, codePath]) {
+      try {
+        fs.rmSync(made, { recursive: true, force: true });
+      } catch {}
+    }
   };
   process.on('SIGINT', async () => {
     await cleanup();
@@ -976,28 +1344,23 @@ async function main() {
     previewServer = await startPreviewServer(5173);
     const previewUrl = `http://localhost:${previewServer.address().port}/`;
 
-    let mode = process.env.OUIJIT_CAPTURE_MODE_HINT ?? 'native';
+    const mode = NATIVE ? 'native' : 'content';
     const capture = async (payload, outPath, settleMs) => {
-      let res;
-      try {
-        res = await postSnapshot(apiPort, payload, outPath, { mode, settleMs });
-        console.log(`   wrote ${path.relative(REPO_ROOT, outPath)} (${res.data.bytes} bytes, mode=${res.data.mode})`);
-      } catch (err) {
-        if (mode !== 'native') throw err;
-        console.warn(`   native capture failed (${err.message.split('\n')[0]}); falling back to content mode`);
-        mode = 'content';
-        res = await postSnapshot(apiPort, payload, outPath, { mode, settleMs });
-        console.log(`   wrote ${path.relative(REPO_ROOT, outPath)} (${res.data.bytes} bytes, mode=${res.data.mode})`);
-      }
+      const res = await postSnapshot(apiPort, payload, outPath, {
+        mode,
+        settleMs,
+      });
       // macOS draws an inactive window with grey controls and a smaller shadow.
       if (res.data.active === false) {
         throw new Error(`${path.basename(outPath)} was taken with the window inactive; keep it in front and rerun`);
       }
+      if (!NATIVE) fs.writeFileSync(outPath, frameShot(fs.readFileSync(outPath)));
+      console.log(`   wrote ${path.relative(REPO_ROOT, outPath)} (${fs.statSync(outPath).size} bytes)`);
     };
 
     const only = process.env.OUIJIT_CAPTURE_SCENES?.split(',');
     for (const scene of SCENES) {
-      if (only && !only.includes(scene.scene)) continue;
+      if (only && !only.includes(scene.file)) continue;
       const payload = { scene: scene.scene };
       if (scene.needsProject) payload.projectPath = projectPath;
       if (scene.seeds) payload.terminalSeeds = scene.seeds;
@@ -1009,6 +1372,10 @@ async function main() {
       if (scene.chatSeeds) payload.chatSeeds = scene.chatSeeds;
       if (scene.homeChat) payload.homeChat = scene.homeChat;
       if (scene.ask) payload.ask = scene.ask;
+      if (scene.overview) payload.overview = scene.overview;
+      if (scene.automation) payload.automation = scene.automation;
+      if (scene.sidebar === false) payload.sidebar = false;
+      if (scene.sidebarWidth) payload.sidebarWidth = scene.sidebarWidth;
       if (scene.previewPtyId) {
         payload.previewPtyId = scene.previewPtyId;
         payload.previewUrl = previewUrl;

@@ -50,6 +50,8 @@ unzip ouijit-linux-x64.zip -d ~/.local/share
     <li><a href="/docs/terminals/">Terminals</a>: the sidebar, the terminal stack and shortcuts.</li>
     <li><a href="/docs/palette/">Command palette</a>: jump to anything with <code>⌘K</code>.</li>
     <li><a href="/docs/panels/">Panels</a>: open the agent's plan, a dev server or a script beside its terminal.</li>
+    <li><a href="/docs/automations/">Automations</a>: give an agent a job that repeats.</li>
+    <li><a href="/docs/machines/">Machines</a>: run agents on another computer over SSH.</li>
     <li><a href="/docs/sandbox/">Sandbox</a>: let an agent run without permission prompts, kept to its worktree.</li>
     <li><a href="/docs/pull-requests/">Pull requests</a>: review and merge in Ouijit.</li>
   </ul>
@@ -63,8 +65,8 @@ unzip ouijit-linux-x64.zip -d ~/.local/share
   <h2>Updates</h2>
   <p>
     Ouijit checks for updates when it opens and every hour after. On macOS it downloads the update and offers to
-    restart. On Linux it links to the release. You can turn this off under
-    <strong>App Settings &rarr; General</strong>.
+    restart, straight away or once your chats finish their turns. On Linux it links to the release. You can turn this off under
+    <strong>Settings &rarr; General</strong>.
   </p>
 
   <h2>Missing tools</h2>
@@ -83,7 +85,13 @@ unzip ouijit-linux-x64.zip -d ~/.local/share
   <h2>Projects folder</h2>
   <p>
     Projects you create or clone go in <code>~/Ouijit/projects</code>. Change it under
-    <strong>App Settings &rarr; General</strong>.
+    <strong>Settings &rarr; General</strong>.
+  </p>
+
+  <h2>Remove a project</h2>
+  <p>
+    <strong>Remove project</strong>, under <strong>Project Settings &rarr; General</strong>, ends the project's terminals,
+    chats and scripts and takes its tasks out of Ouijit. The repository, its worktrees and branches stay on disk.
   </p>
 
   <h2>Build from source</h2>

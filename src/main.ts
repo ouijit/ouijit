@@ -647,7 +647,7 @@ function startApp(): void {
         await execFileAsync('/usr/sbin/screencapture', ['-x', '-t', 'png', '-l', match[1], request.outPath]);
         return answer({ ok: true, bytes: fs.statSync(request.outPath).size, mode: 'native', active });
       }
-      const png = (await window.webContents.capturePage()).toPNG();
+      const png = (await window.webContents.capturePage(undefined, { stayHidden: backgroundE2E })).toPNG();
       fs.mkdirSync(path.dirname(request.outPath), { recursive: true });
       fs.writeFileSync(request.outPath, png);
       answer({ ok: true, bytes: png.length, mode: 'content' });
@@ -897,8 +897,10 @@ function startApp(): void {
       const writeInfo = async () => {
         try {
           if (!mainWindow) return;
-          mainWindow.show();
-          mainWindow.focus();
+          if (!backgroundE2E) {
+            mainWindow.show();
+            mainWindow.focus();
+          }
           const bounds = mainWindow.getContentBounds();
           // getMediaSourceId returns "window:<cgwindowid>:0" on macOS — the id
           // `screencapture -l` expects.

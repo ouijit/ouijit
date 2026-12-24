@@ -15,6 +15,10 @@ import { TaskRepo } from '../db/repos/taskRepo';
 import { HookRepo } from '../db/repos/hookRepo';
 import { ScriptRepo } from '../db/repos/scriptRepo';
 import { GlobalSettingsRepo } from '../db/repos/globalSettingsRepo';
+import { AutomationRepo } from '../db/repos/automationRepo';
+import { writeDefinition, notesPath } from '../automations/folder';
+import { DEFAULT_CAP, DEFAULT_TIME_LIMIT, type AutomationDefinition, type Trigger } from '../automations/definition';
+import type { DeliverySource, RunOutcome } from '../automations/types';
 import { getLogger } from '../logger';
 import seedData from './seedData.json';
 
@@ -43,6 +47,28 @@ interface TaskSeed {
 }
 
 const TASK_SEEDS = seedData.tasks as TaskSeed[];
+
+interface AutomationSeed {
+  id: string;
+  name: string;
+  inProject: boolean;
+  triggers: (Omit<Trigger, 'project'> & { inProject?: boolean })[];
+  agent: AutomationDefinition['agent'];
+  instructions: string;
+  notes: string;
+  command?: string;
+  runs: {
+    minutesAgo: number;
+    seconds: number;
+    outcome: RunOutcome;
+    summary: string;
+    woke: { source: DeliverySource; words: string; key?: string };
+    output?: string;
+    exitCode?: number;
+  }[];
+}
+
+const COMMITTER = ['-c', 'user.email=capture@ouijit.dev', '-c', 'user.name=Ouijit Capture'];
 
 const STEPPER_COMMITTED = `import { useState } from 'react';
 import { WelcomeCopy } from './WelcomeCopy';
@@ -255,11 +281,7 @@ export function seedCaptureFixture(
     fs.mkdirSync(plansDir, { recursive: true });
     fs.writeFileSync(path.join(plansDir, seedData.onboardingPlanFilename), seedData.onboardingPlanMarkdown);
     execFileSync('git', ['add', '.'], { cwd: projectPath });
-    execFileSync(
-      'git',
-      ['-c', 'user.email=capture@ouijit.dev', '-c', 'user.name=Ouijit Capture', 'commit', '-q', '-m', 'Initial commit'],
-      { cwd: projectPath },
-    );
+    execFileSync('git', [...COMMITTER, 'commit', '-q', '-m', 'Initial commit'], { cwd: projectPath });
     // Real worktrees at the paths the task rows record, so a seeded terminal
     // pointed at one reports the task branch rather than the project's main.
     const worktreesDir = path.join(path.dirname(projectPath), `${projectName}-worktrees`);
@@ -336,4 +358,80 @@ export function seedCaptureFixture(
   captureFixtureLog.info('fixture seeded', { projectPath, tasks: TASK_SEEDS.length });
 
   return { projectPath, projectName };
+}
+
+/** Another project beside the main one, with nothing on its board. */
+export function seedCaptureProject(db: Database.Database, projectPath: string): void {
+  const name = path.basename(projectPath);
+  fs.mkdirSync(projectPath, { recursive: true });
+  execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: projectPath });
+  fs.writeFileSync(path.join(projectPath, 'README.md'), `# ${name}\n`);
+  execFileSync('git', ['add', '.'], { cwd: projectPath });
+  execFileSync('git', [...COMMITTER, 'commit', '-q', '-m', 'Initial commit'], {
+    cwd: projectPath,
+  });
+  new ProjectRepo(db).add(projectPath, name);
+}
+
+/** The dev database's automations, with their runs, less the one kept failing for working on that state. */
+export function seedCaptureAutomations(db: Database.Database, projectPath: string): void {
+  const repo = new AutomationRepo(db);
+  const caller = {
+    caller_session: null,
+    caller_run: null,
+    caller_automation: null,
+  };
+  for (const seed of seedData.automations as unknown as AutomationSeed[]) {
+    if (seed.runs[0].outcome === 'failed') continue;
+    writeDefinition({
+      id: seed.id,
+      name: seed.name,
+      project: seed.inProject ? projectPath : null,
+      triggers: seed.triggers.map(
+        ({ inProject, ...trigger }) =>
+          ({
+            ...trigger,
+            ...(inProject && { project: projectPath }),
+          }) as Trigger,
+      ),
+      agent: seed.agent,
+      sandbox: 'default',
+      state: 'active',
+      cap: DEFAULT_CAP,
+      timeLimit: DEFAULT_TIME_LIMIT,
+      command: seed.command,
+      instructions: seed.instructions,
+    });
+    fs.writeFileSync(notesPath(seed.id), `${seed.notes}\n`);
+    for (const [index, run] of [...seed.runs].reverse().entries()) {
+      const id = `run-${seed.id}-${index + 1}`;
+      const startedAt = Date.now() - run.minutesAgo * 60_000;
+      repo.addRun({
+        id,
+        automation_id: seed.id,
+        session_id: null,
+        trial: 0,
+        started_at: startedAt,
+        ended_at: startedAt + run.seconds * 1000,
+        outcome: run.outcome,
+        summary: run.summary,
+        notes_before: null,
+        notes_after: null,
+        output: run.output ?? null,
+        exit_code: run.exitCode ?? null,
+        ...caller,
+      });
+      repo.addDelivery({
+        automation_id: seed.id,
+        at: startedAt,
+        source: run.woke.source,
+        key: run.woke.key ?? `${run.woke.source}:${id}`,
+        words: run.woke.words,
+        payload: null,
+        status: 'accepted',
+        run_id: id,
+        ...caller,
+      });
+    }
+  }
 }
