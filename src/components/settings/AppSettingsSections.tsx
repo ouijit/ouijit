@@ -21,12 +21,15 @@ const MAX_TERMINAL_FONT_SIZE = 32;
 export const PANEL =
   'glass-bevel relative border border-bezel-panel rounded-[14px] overflow-hidden divide-y divide-separator bg-terminal-bg';
 
-function useStored<T>(read: () => Promise<T>, apply: (value: T) => void): void {
+/** A setting, showing `initial` until it is read. A change made before then stands, as the read would undo it. */
+function useStored<T>(initial: T, read: () => Promise<T>): [T, (value: T) => void] {
+  const [value, setValue] = useState(initial);
+  const changed = useRef(false);
   useEffect(() => {
     let cancelled = false;
     read()
-      .then((value) => {
-        if (!cancelled) apply(value);
+      .then((stored) => {
+        if (!cancelled && !changed.current) setValue(stored);
       })
       .catch((error) => {
         settingsLog.error('failed to hydrate settings', {
@@ -38,7 +41,14 @@ function useStored<T>(read: () => Promise<T>, apply: (value: T) => void): void {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  const change = (next: T) => {
+    changed.current = true;
+    setValue(next);
+  };
+  return [value, change];
 }
+
+const readSetting = (key: string) => window.api.globalSettings.get(key);
 
 const IS_MAC = navigator.platform.toLowerCase().includes('mac');
 const THIS_MACHINE = IS_MAC ? 'this Mac' : 'this computer';
@@ -132,37 +142,22 @@ function useKeepAwakeStatus(): KeepAwakeStatus | null {
 }
 
 export function AppGeneralSettings() {
-  const [autoUpdate, setAutoUpdate] = useState(true);
-  const [readyAudio, setReadyAudio] = useState(true);
-  const [keepAwake, setKeepAwake] = useState(false);
-  const [menuBar, setMenuBar] = useState(true);
-  const [startAtLogin, setStartAtLogin] = useState(false);
+  const [autoUpdate, setAutoUpdate] = useStored(true, async () => (await readSetting('disableUpdates')) !== '1');
+  const [readyAudio, setReadyAudio] = useStored(true, async () => (await readSetting('disableReadyAudio')) !== '1');
+  const [keepAwake, setKeepAwake] = useStored(false, async () => (await readSetting('power:keepAwake')) === '1');
+  const [menuBar, setMenuBar] = useStored(true, async () => (await readSetting('menuBar:show')) !== '0');
+  const [startAtLogin, setStartAtLogin] = useStored(
+    false,
+    async () => (await readSetting('ouid:startAtLogin')) === '1',
+  );
   const awakeStatus = useKeepAwakeStatus();
-  const [projectsFolder, setProjectsFolder] = useState<string | null>(null);
+  const [projectsFolder, setProjectsFolder] = useStored<string | null>(null, () =>
+    window.api.getDefaultProjectsFolder(),
+  );
   const [moveDialog, setMoveDialog] = useState<{
     newFolder: string;
     projects: AffectedProject[];
   } | null>(null);
-
-  useStored(
-    () =>
-      Promise.all([
-        window.api.globalSettings.get('disableUpdates'),
-        window.api.globalSettings.get('disableReadyAudio'),
-        window.api.getDefaultProjectsFolder(),
-        window.api.globalSettings.get('power:keepAwake'),
-        window.api.globalSettings.get('menuBar:show'),
-        window.api.globalSettings.get('ouid:startAtLogin'),
-      ]),
-    ([disableUpdates, disableReadyAudio, folder, awake, showMenuBar, atLogin]) => {
-      setAutoUpdate(disableUpdates !== '1');
-      setReadyAudio(disableReadyAudio !== '1');
-      setKeepAwake(awake === '1');
-      setMenuBar(showMenuBar !== '0');
-      setStartAtLogin(atLogin === '1');
-      setProjectsFolder(folder);
-    },
-  );
 
   const toggleAutoUpdate = async () => {
     const next = !autoUpdate;
@@ -318,21 +313,11 @@ export function AppGeneralSettings() {
 }
 
 export function AppAppearanceSettings() {
-  const [fontFamily, setFontFamily] = useState('');
-  const [fontSize, setFontSize] = useState<number | null>(null);
-
-  useStored(
-    () =>
-      Promise.all([
-        window.api.globalSettings.get('terminal:font-family'),
-        window.api.globalSettings.get('terminal:font-size'),
-      ]),
-    ([family, size]) => {
-      setFontFamily(family ?? '');
-      const parsed = parseFloat((size ?? '').trim());
-      setFontSize(Number.isFinite(parsed) && parsed > 0 ? parsed : null);
-    },
-  );
+  const [fontFamily, setFontFamily] = useStored('', async () => (await readSetting('terminal:font-family')) ?? '');
+  const [fontSize, setFontSize] = useStored<number | null>(null, async () => {
+    const parsed = parseFloat(((await readSetting('terminal:font-size')) ?? '').trim());
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+  });
 
   const commitFontFamily = async (value: string) => {
     const trimmed = value.trim();
