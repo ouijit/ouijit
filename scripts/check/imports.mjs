@@ -49,7 +49,10 @@ export function graphOf(imports, files) {
 export function importersOf(graph, changed) {
   const all = new Map();
   for (const [file, targets] of graph) {
-    for (const target of targets) all.has(target) ? all.get(target).push(file) : all.set(target, [file]);
+    for (const target of targets) {
+      if (!all.has(target)) all.set(target, []);
+      all.get(target).push(file);
+    }
   }
   const reached = new Set(changed);
   for (const file of reached) for (const importer of all.get(file) ?? []) reached.add(importer);

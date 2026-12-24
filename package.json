@@ -29,7 +29,7 @@
     "test:e2e:headful": "OUIJIT_E2E_HEADFUL=1 npm run test:e2e",
     "test:e2e:ci": "OUIJIT_E2E_XVFB=1 npm run test:e2e",
     "build:cli": "node scripts/build-cli.mjs",
-    "docs:check": "node scripts/build-cli.mjs && node scripts/docs-check.mjs",
+    "docs:check": "node scripts/docs-check.mjs",
     "smoke:chat": "node scripts/smoke-packaged-chat.mjs",
     "test:full": "npm run gate && npm run test:e2e",
     "postinstall": "{ [ \"$(uname)\" != Darwin ] || patch-package; } && ./scripts/download-nono.sh && chmod +x node_modules/node-pty/prebuilds/*/spawn-helper 2>/dev/null || true",
