@@ -1,7 +1,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import type { World } from './ouid';
-import { tmpDir, until } from './ouid';
+import { jsonLines, tmpDir, until } from './ouid';
 
 /**
  * opencode 2 as `opencode serve --stdio` has it: an HTTP API under `/api`
@@ -315,15 +315,7 @@ export function fakeOpencode(world: World): FakeOpencode {
   for (const rc of ['.zshrc', '.bashrc', '.bash_profile']) {
     fs.appendFileSync(path.join(world.home, rc), `export PATH="${bin}:$PATH"\n`);
   }
-  const lines = <T>(name: string): T[] => {
-    const file = path.join(dir, name);
-    if (!fs.existsSync(file)) return [];
-    return fs
-      .readFileSync(file, 'utf8')
-      .split('\n')
-      .filter(Boolean)
-      .map((line) => JSON.parse(line) as T);
-  };
+  const lines = <T>(name: string): T[] => jsonLines<T>(path.join(dir, name));
   const agent: FakeOpencode = {
     dir,
     env: { PATH: `${bin}${path.delimiter}${process.env.PATH ?? ''}` },

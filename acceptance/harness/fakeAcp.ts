@@ -1,7 +1,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import type { Ouid } from './ouid';
-import { tmpDir, until } from './ouid';
+import { jsonLines, tmpDir, until } from './ouid';
 
 /**
  * An ACP agent, as the protocol has it, with neither steering nor a queue of
@@ -76,15 +76,7 @@ export async function fakeAcpAgent(ouid: Ouid): Promise<FakeAcpAgent> {
   const dir = tmpDir('ouid-fake-acp-');
   const script = path.join(dir, 'agent');
   fs.writeFileSync(script, AGENT.replace('__DIR__', JSON.stringify(dir)), { mode: 0o755 });
-  const lines = <T>(name: string): T[] => {
-    const file = path.join(dir, name);
-    if (!fs.existsSync(file)) return [];
-    return fs
-      .readFileSync(file, 'utf8')
-      .split('\n')
-      .filter(Boolean)
-      .map((line) => JSON.parse(line) as T);
-  };
+  const lines = <T>(name: string): T[] => jsonLines<T>(path.join(dir, name));
   const agent: FakeAcpAgent = {
     command: script,
     dir,

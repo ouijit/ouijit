@@ -1,7 +1,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import type { World } from './ouid';
-import { tmpDir } from './ouid';
+import { jsonLines, tmpDir } from './ouid';
 
 const LOGIN_SHELL = process.platform === 'darwin' ? '/bin/zsh' : '/bin/bash';
 
@@ -110,14 +110,6 @@ export function installFakeLensAgents(world: World): FakeLensAgents {
     answer,
     hold: () => fs.writeFileSync(path.join(dir, 'hold'), ''),
     release: () => fs.rmSync(path.join(dir, 'hold'), { force: true }),
-    calls: () => {
-      const file = path.join(dir, 'calls');
-      if (!fs.existsSync(file)) return [];
-      return fs
-        .readFileSync(file, 'utf8')
-        .split('\n')
-        .filter(Boolean)
-        .map((line) => JSON.parse(line) as LensCall);
-    },
+    calls: () => jsonLines<LensCall>(path.join(dir, 'calls')),
   };
 }

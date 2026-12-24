@@ -1,6 +1,6 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import type { World } from '../harness/ouid';
+import { jsonLines, type World } from '../harness/ouid';
 
 /**
  * A `gh` that answers as GitHub does for one repository, acme/app, signed in
@@ -482,14 +482,7 @@ export function installFakeGh(world: World): FakeGh {
     change(state);
     fs.writeFileSync(statePath, JSON.stringify(state));
   };
-  const log = (name: string) =>
-    fs.existsSync(path.join(dir, name))
-      ? fs
-          .readFileSync(path.join(dir, name), 'utf8')
-          .split('\n')
-          .filter(Boolean)
-          .map((line) => JSON.parse(line))
-      : [];
+  const log = (name: string) => jsonLines<any>(path.join(dir, name));
   return {
     dir,
     moveOnNextPage: (number) => edit((state) => (state.moveOnNextPage = number)),
