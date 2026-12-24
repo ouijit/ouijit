@@ -493,14 +493,25 @@ export const wordsAbove = (n: GNode) => n.children.length > 0 && n.kind !== 'gro
 export function columnOf(t: Tree, n: GNode, memo = new Map<string, number>()): number {
   const known = memo.get(n.id);
   if (known != null) return known;
-  const parent = n.parent ? t.nodes.get(n.parent) : undefined;
-  let col: number;
-  if (n.kind === 'you') col = 0;
-  else if (!parent || parent.kind === 'you') col = 1;
-  else
-    col =
-      columnOf(t, parent, memo) + ((n.kind === 'auto' && parent.kind !== 'auto') || parent.kind === 'group' ? 0 : 1);
-  memo.set(n.id, col);
+  const own = (k: GNode): number => {
+    const parent = k.parent ? t.nodes.get(k.parent) : undefined;
+    if (k.kind === 'you') return 0;
+    if (!parent || parent.kind === 'you') return 1;
+    return (
+      columnOf(t, parent, memo) + ((k.kind === 'auto' && parent.kind !== 'auto') || parent.kind === 'group' ? 0 : 1)
+    );
+  };
+  if (n.kind !== 'pr') {
+    const col = own(n);
+    memo.set(n.id, col);
+    return col;
+  }
+  // A stack's brackets run down one column, so every pull request in it takes the deepest column any of them would.
+  const stack = new Set([n]);
+  for (const at of stack)
+    for (const k of t.nodes.values()) if (k.kind === 'pr' && (k.stackOn === at.id || at.stackOn === k.id)) stack.add(k);
+  const col = Math.max(...[...stack].map(own));
+  for (const k of stack) memo.set(k.id, col);
   return col;
 }
 

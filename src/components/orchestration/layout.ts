@@ -174,9 +174,11 @@ export function layout(t: Tree, panelWidth: number, panelHeight: number, measure
     const toward = (k: GNode) => {
       const pr = prOf(k);
       if (!pr) return 0;
-      const builders = [...t.nodes.values()].filter(
-        (o) => o.stackOn === pr.id && !rowOf.has(o.id) && o.parent !== k.id,
-      );
+      const inside = (o: GNode): boolean => {
+        for (let at = o.parent; at; at = t.nodes.get(at)?.parent ?? null) if (at === k.id) return true;
+        return false;
+      };
+      const builders = [...t.nodes.values()].filter((o) => o.stackOn === pr.id && !rowOf.has(o.id) && !inside(o));
       return builders.some((o) => spot.has(o.id)) ? -1 : builders.length ? 1 : 0;
     };
     const blocks = new Map<string, GNode[]>();

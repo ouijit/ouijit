@@ -1404,4 +1404,90 @@ describe('the Overview graph', () => {
         );
     }
   });
+
+  test('a stack whose tasks sit at different depths keeps its pull requests in one column, so each bracket meets its base', () => {
+    const project = '/mock/ouijit';
+    const part = emptyPart('local', 'This Mac');
+    const chat = (id: string, taskNumber: number | null): OrchChat => ({
+      id,
+      kind: 'chat',
+      role: 'card',
+      label: id,
+      projectPath: project,
+      taskNumber,
+      automation: null,
+      agent: 'claude',
+      mode: null,
+      sandboxed: false,
+      status: 'idle',
+      step: null,
+      subagents: [],
+      background: [],
+      context: null,
+      activeAt: NOW,
+    });
+    const stack: [number, number, string][] = [
+      [660, 367, 'main'],
+      [686, 391, 'b660'],
+      [694, 392, 'b686'],
+      [695, 394, 'b694'],
+      [696, 395, 'b695'],
+      [697, 396, 'b695'],
+    ];
+    part.chats.push(chat('lead', null));
+    for (const [n, pr] of stack) {
+      part.tasks.push({
+        key: `${project}#${n}`,
+        projectPath: project,
+        number: n,
+        name: `Task ${n}`,
+        status: 'in_progress',
+        branch: `b${n}`,
+        mergeTarget: null,
+        parentNumber: null,
+        pr,
+        issue: null,
+      });
+      part.chats.push(chat(`chat${n}`, n));
+    }
+    part.follows.push(
+      { chat: 'lead', subject: `${project}#686` },
+      { chat: 'lead', subject: `${project}#694` },
+      { chat: 'chat686', subject: `${project}#660` },
+      { chat: 'lead', subject: `${project}#695` },
+      { chat: 'chat695', subject: `${project}#696` },
+      { chat: 'chat695', subject: `${project}#697` },
+    );
+    for (const [n, number, base] of stack)
+      part.prs.push({
+        key: `${project}#pr${number}`,
+        projectPath: project,
+        number,
+        title: `PR ${number}`,
+        state: 'open',
+        isDraft: false,
+        head: `b${n}`,
+        base,
+        additions: 1,
+        deletions: 1,
+      } as OrchPr);
+    const folds = Object.fromEntries(part.tasks.map((task) => [`task:${task.key}`, false]));
+    const t = tree({ parts: [part] }, { folds });
+    expect(t.nodes.get(`task:${project}#660`)?.parent).toBe(`task:${project}#686`);
+    const L = layout(t, 1400, 900, measure);
+    const prs = [...t.nodes.values()].filter((n) => n.kind === 'pr');
+    expect(prs).toHaveLength(6);
+    for (const n of prs) {
+      if (!n.stackOn) continue;
+      expect(L.spots.get(n.id)?.x).toBe(L.spots.get(n.stackOn)?.x);
+      const [top, bottom] = [L.spots.get(n.id)!.y, L.spots.get(n.stackOn)!.y].sort((a, b) => a - b);
+      expect(
+        [...t.nodes.values()].filter((o) => {
+          const y = L.spots.get(o.id)?.y ?? -1;
+          const between = L.spots.get(o.id)?.x === L.spots.get(n.id)?.x && y > top + 1 && y < bottom - 1;
+          return between && o.stackOn !== n.stackOn;
+        }),
+      ).toEqual([]);
+    }
+  });
 });
