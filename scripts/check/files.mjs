@@ -6,22 +6,18 @@ import { fileURLToPath } from 'node:url';
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 export const CACHE = path.join(ROOT, 'node_modules', '.cache', 'check');
 
+/** Not read by any of the tools. Everything else beside package.json is taken to be, so a new config file counts. */
+const DOCUMENT = /\.(md|png)$|^LICENSE$|^\.DS_Store$/;
+
 /** What decides how a file is checked, besides the file. A change to any of it starts over. */
-const CONFIG = [
-  'package.json',
-  'package-lock.json',
-  'node_modules/.package-lock.json',
-  'tsconfig.json',
-  'eslint.config.js',
-  '.dependency-cruiser.cjs',
-  '.prettierrc',
-  '.prettierignore',
-  '.editorconfig',
-  '.gitignore',
-  'forge.env.d.ts',
-  'forge.dmg.ts',
-  ...fs.readdirSync(path.join(ROOT, 'scripts', 'check')).map((name) => `scripts/check/${name}`),
-];
+function configFiles() {
+  const root = fs.readdirSync(ROOT, { withFileTypes: true });
+  return [
+    ...root.filter((entry) => entry.isFile() && !DOCUMENT.test(entry.name)).map((entry) => entry.name),
+    'node_modules/.package-lock.json',
+    ...fs.readdirSync(path.join(ROOT, 'scripts', 'check')).map((name) => `scripts/check/${name}`),
+  ];
+}
 
 export const hashOf = (content) => createHash('sha256').update(content).digest('base64url').slice(0, 22);
 
@@ -36,10 +32,11 @@ export class Config {
   #key = '';
 
   key() {
-    const stamps = CONFIG.map((file) => stamp(path.join(ROOT, file))).join('\n');
+    const files = configFiles();
+    const stamps = files.map((file) => `${file} ${stamp(path.join(ROOT, file))}`).join('\n');
     if (stamps !== this.#stamps) {
       const hash = createHash('sha256').update(process.version);
-      for (const file of CONFIG) {
+      for (const file of files) {
         const full = path.join(ROOT, file);
         hash.update(`\0${file}\0`).update(fs.existsSync(full) ? fs.readFileSync(full) : '');
       }
@@ -74,3 +71,7 @@ export class Sources {
     return seen;
   }
 }
+
+/** Whether nothing was written between two scans. */
+export const unwritten = (before, after) =>
+  before.size === after.size && [...before].every(([file, { stamp }]) => after.get(file)?.stamp === stamp);

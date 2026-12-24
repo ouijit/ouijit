@@ -11,7 +11,6 @@
  */
 
 import { spawn } from 'node:child_process';
-import { rmSync } from 'node:fs';
 import * as net from 'node:net';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
@@ -49,7 +48,6 @@ async function resident() {
       if (Date.now() > deadline) throw error;
     }
     if (!started) {
-      rmSync(socket, { force: true });
       spawn(process.execPath, [fileURLToPath(new URL('./check/server.mjs', import.meta.url))], {
         detached: true,
         stdio: 'ignore',
@@ -68,17 +66,9 @@ async function kept() {
 }
 
 async function fresh() {
-  const { Engine, exec } = await import('./check/engine.mjs');
-  const [run, cruise] = await Promise.all([
-    new Engine({ resident: false, remember: false }).run(),
-    exec(process.execPath, [
-      'node_modules/dependency-cruiser/bin/dependency-cruiser.mjs',
-      'src',
-      '--config',
-      '.dependency-cruiser.cjs',
-    ]),
-  ]);
-  return { ok: run.ok && !cruise.failed, output: cruise.failed ? `${run.output}\n${cruise.output}` : run.output };
+  const { cruise, Engine } = await import('./check/engine.mjs');
+  const [run, cruised] = await Promise.all([new Engine({ resident: false, remember: false }).run(), cruise()]);
+  return { ok: run.ok && !cruised.failed, output: cruised.failed ? `${run.output}\n${cruised.output}` : run.output };
 }
 
 if (process.argv.includes('--stop')) {

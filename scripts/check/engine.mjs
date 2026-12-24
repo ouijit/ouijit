@@ -11,11 +11,13 @@ import * as path from 'node:path';
 import * as url from 'node:url';
 import { Worker } from 'node:worker_threads';
 import getExePath from '../../node_modules/typescript-7/lib/getExePath.js';
-import { CACHE, Config, hashOf, ROOT, Sources } from './files.mjs';
+import { CACHE, Config, hashOf, ROOT, Sources, unwritten } from './files.mjs';
 import { cycles, graphOf, importersOf } from './imports.mjs';
 
 const FILE_TOOLS = ['eslint', 'prettier'];
 const LINTED = /\.tsx?$/;
+/** Not linted, so what these import is not known here. */
+const UNREAD = /\.[mc]?jsx?$/;
 const FILES_PER_WORKER = 60;
 /** For each of the two tools. Every one more spends seconds of processor time warming up. */
 const MAX_WORKERS = Math.ceil(os.availableParallelism() / 4);
@@ -24,7 +26,6 @@ const MAX_WORKERS = Math.ceil(os.availableParallelism() / 4);
 class Asked {
   #worker;
   #last = Promise.resolve();
-  pending = 0;
 
   constructor(name, workerData) {
     this.#worker = new Worker(new URL(name, import.meta.url), { workerData });
@@ -32,8 +33,7 @@ class Asked {
   }
 
   ask(message) {
-    this.pending++;
-    const answer = this.#last.then(() => this.#exchange(message)).finally(() => this.pending--);
+    const answer = this.#last.then(() => this.#exchange(message));
     this.#last = answer.catch(() => {});
     return answer;
   }
@@ -76,6 +76,14 @@ const tsc = () =>
     'false',
     '--checkers',
     CHECKERS,
+  ]);
+
+export const cruise = () =>
+  exec(process.execPath, [
+    'node_modules/dependency-cruiser/bin/dependency-cruiser.mjs',
+    'src',
+    '--config',
+    '.dependency-cruiser.cjs',
   ]);
 
 /** Without its extension, or its folder's name for an index file: what an import has to end in to name it. */
@@ -141,7 +149,8 @@ export class Engine {
       timed('types', this.#checkTypes(files, graph)),
       ...FILE_TOOLS.map((tool) => timed(tool, this.#checkFiles(tool, files))),
     ]);
-    const loops = cycles(graphOf(this.#imports(), files));
+    const cruised = [...files.keys()].some((file) => UNREAD.test(file)) && (await cruise());
+    const loops = cycles(graphOf(this.#imports(), files)).map((loop) => loop.join(' → '));
     const verdicts = (tool) => [...files.keys()].map((file) => this.#state[tool][file]).filter(Boolean);
     const sections = [
       { name: 'types', failed: types.failed, lines: types.output ? [types.output] : [] },
@@ -150,7 +159,9 @@ export class Engine {
         failed: verdicts(tool).some((verdict) => verdict.failed),
         lines: verdicts(tool).flatMap((verdict) => verdict.messages),
       })),
-      { name: 'cycles', failed: loops.length > 0, lines: loops.map((loop) => loop.join(' → ')) },
+      cruised
+        ? { name: 'cycles', failed: cruised.failed, lines: cruised.failed ? [cruised.output] : [] }
+        : { name: 'cycles', failed: loops.length > 0, lines: loops },
     ];
     const changed = types.ran || ran.some((count) => count > 0);
     return {
@@ -164,6 +175,11 @@ export class Engine {
       ].join('\n'),
       /** To be called once the answer is out. */
       settle: async () => {
+        // The type checks read the disk after the scan did, so a write in between leaves their answer without a name.
+        if (types.ran && !unwritten(files, this.#sources.scan())) {
+          this.#state.types = null;
+          this.#typesKnow = null;
+        }
         if (changed) this.#write();
         if (this.#resident) await this.#warm(files);
       },
@@ -231,7 +247,7 @@ export class Engine {
 
   async #affectedTypes(files, graph) {
     const known = this.#typesKnow;
-    if (!known || this.#types.pending > 0) return null;
+    if (!known || [...files.keys()].some((file) => UNREAD.test(file))) return null;
     const changed = [...files].filter(([file, { hash }]) => known.get(file) !== hash).map(([file]) => file);
     this.#typesKnow = null;
     let reply;
@@ -257,9 +273,21 @@ export class Engine {
           .ask(sample)
           .catch(() => {});
     if (this.#typesKnow) return;
+    this.#loading ??= this.#load().finally(() => (this.#loading = null));
+    await this.#loading;
+  }
+
+  #loading = null;
+  /** Again while files are being written, as what was read has to be what was scanned. */
+  async #load() {
     this.#types ??= new Asked('typesWorker.mjs');
-    await this.#types.ask({ load: this.#typesLoaded(files) });
-    this.#typesKnow = new Map([...files].map(([file, { hash }]) => [file, hash]));
+    for (;;) {
+      const files = this.#sources.scan();
+      await this.#types.ask({ load: this.#typesLoaded(files) });
+      if (!unwritten(files, this.#sources.scan())) continue;
+      this.#typesKnow = new Map([...files].map(([file, { hash }]) => [file, hash]));
+      return;
+    }
   }
 
   #loaded = new Map();

@@ -2,7 +2,6 @@
 import * as fs from 'node:fs';
 import * as net from 'node:net';
 import { Engine } from './engine.mjs';
-import { ROOT } from './files.mjs';
 import { socketPath } from './socket.mjs';
 
 const IDLE_MS = 10 * 60_000;
@@ -12,9 +11,12 @@ const engine = new Engine({ resident: true, remember: true });
 let last = Promise.resolve();
 let idle;
 
+/** The socket's file, for telling whether another server has since taken its place. */
+let own;
+const inode = () => fs.statSync(socket, { throwIfNoEntry: false })?.ino;
+
 function leave() {
-  server.close();
-  fs.rmSync(socket, { force: true });
+  if (inode() === own) fs.rmSync(socket, { force: true });
   process.exit(0);
 }
 
@@ -34,7 +36,7 @@ function answer(client, request) {
   last = last
     .then(async () => {
       if (engine.outdated()) {
-        fs.rmSync(socket, { force: true });
+        if (inode() === own) fs.rmSync(socket, { force: true });
         client.end(JSON.stringify({ outdated: true }), leave);
         return;
       }
@@ -52,6 +54,21 @@ function leaveBroken(error) {
   leave();
 }
 
-server.on('error', () => process.exit(0));
-server.listen(socket, stayAwake);
-setInterval(() => fs.existsSync(ROOT) || leave(), 60_000).unref();
+const listen = () =>
+  server.listen(socket, () => {
+    own = inode();
+    stayAwake();
+  });
+
+/** The address is in use: by a server that answers, which is enough, or by one that was killed. */
+server.once('error', () => {
+  net
+    .connect(socket, () => process.exit(0))
+    .on('error', () => {
+      fs.rmSync(socket, { force: true });
+      server.once('error', () => process.exit(0));
+      listen();
+    });
+});
+listen();
+setInterval(() => inode() === own || leave(), 5_000).unref();
