@@ -236,12 +236,13 @@ export function layout(t: Tree, panelWidth: number, panelHeight: number, measure
     let y = least;
     const level = right.filter((k) => !crosses.get(k.id)?.includes(c));
     if (level.length) {
-      // Level with its own pull request, so that line runs straight however its stack is ordered; else with its
-      // first child.
+      // Level with its own pull request, so that line runs straight however its stack is ordered; else in the middle of
+      // its children.
       const own = level.find((k) => k.kind === 'pr' && k.ref.kind === 'pr' && k.ref.owned);
-      const first = own ? (spot.get(own.id) ?? 0) : Math.min(...level.map((k) => spot.get(k.id) ?? 0));
-      if (first >= least) y = first;
-      else for (const id of mine) take(t.nodes.get(id) as GNode, (spot.get(id) ?? 0) + (least - first));
+      const beside = own ? [own] : level;
+      const mid = beside.reduce((s, k) => s + (spot.get(k.id) ?? 0), 0) / beside.length;
+      if (mid >= least) y = mid;
+      else for (const id of mine) take(t.nodes.get(id) as GNode, (spot.get(id) ?? 0) + (least - mid));
     }
     take(n, y);
     if (railTo.has(n.id)) {
@@ -270,7 +271,7 @@ export function layout(t: Tree, panelWidth: number, panelHeight: number, measure
       y >= TOP_Y && others.every((o) => (y < o.y ? o.y - y >= ROW_H + (o.up ? 30 : 0) : y - o.y >= ROW_H));
     let best: number | null = null;
     for (let k = 0; k < 60 && best == null; k++) {
-      for (const y of [par + (k * ROW_H) / 4]) {
+      for (const y of [par - (k * ROW_H) / 4, par + (k * ROW_H) / 4]) {
         if (free(y)) {
           best = y;
           break;

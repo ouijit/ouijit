@@ -1330,7 +1330,8 @@ describe('the Overview graph', () => {
 
     const loose = (t.nodes.get(task(697)) as GNode).children;
     expect(loose).toHaveLength(3);
-    expect(loose.every((k) => k.kind === 'sub' && y(k.id) >= y(task(697)))).toBe(true);
+    expect(loose.every((k) => k.kind === 'sub')).toBe(true);
+    expect(loose.map((k) => Math.sign(y(k.id) - y(task(697)))).sort((a, b) => a - b)).toEqual([-1, 0, 1]);
 
     const prs = [...t.nodes.values()].filter((n) => n.kind === 'pr');
     expect(prs).toHaveLength(6);
@@ -1584,5 +1585,111 @@ describe('the Overview graph', () => {
       expect(L.spots.get(n.stackOn as string)!.y).toBeGreaterThan(L.spots.get(n.id)!.y);
       expect(tips.some((p) => Math.hypot(p.x - mark.x, p.y - (mark.y + 3)) < 0.5)).toBe(true);
     }
+  });
+
+  test('children fan above and below their parent, subagents like any other, and a task stays level with its own pull request', () => {
+    const project = '/mock/ouijit';
+    const build = (subagents: number) => {
+      const part = emptyPart('local', 'This Mac');
+      const chat = (id: string, over: Partial<OrchChat> = {}): OrchChat => ({
+        id,
+        kind: 'chat',
+        role: 'card',
+        label: id,
+        projectPath: project,
+        taskNumber: null,
+        automation: null,
+        agent: 'claude',
+        mode: null,
+        sandboxed: false,
+        status: 'idle',
+        step: null,
+        subagents: [],
+        background: [],
+        context: null,
+        activeAt: NOW,
+        ...over,
+      });
+      part.chats.push(
+        chat('home', { role: 'home', projectPath: null }),
+        chat('meza', { projectPath: '/mock/meza' }),
+        chat('lead', {
+          status: 'working',
+          subagents: Array.from({ length: subagents }, (_, i) => ({
+            id: `slice${i}`,
+            title: `Slice ${i}`,
+            agentType: 'general-purpose',
+            startedAt: NOW,
+          })),
+        }),
+        chat('amulet', { projectPath: '/mock/amulet' }),
+      );
+      for (const id of ['meza', 'lead', 'amulet']) part.follows.push({ chat: 'home', subject: id });
+      for (const [n, pr] of [
+        [695, null],
+        [696, null],
+        [697, null],
+        [704, 409],
+        [705, 411],
+      ] as const) {
+        part.tasks.push({
+          key: `${project}#${n}`,
+          projectPath: project,
+          number: n,
+          name: `Task ${n}`,
+          status: 'in_progress',
+          branch: `b${n}`,
+          mergeTarget: null,
+          parentNumber: null,
+          pr,
+          issue: null,
+        });
+        part.follows.push({ chat: 'lead', subject: `${project}#${n}` });
+        if (pr)
+          part.prs.push({
+            key: `${project}#pr${pr}`,
+            projectPath: project,
+            number: pr,
+            title: `PR ${pr}`,
+            state: 'open',
+            isDraft: false,
+            head: `b${n}`,
+            base: 'main',
+            additions: 1,
+            deletions: 1,
+          } as OrchPr);
+      }
+      const folds = Object.fromEntries(part.tasks.map((task) => [`task:${task.key}`, false]));
+      const t = tree({ parts: [part] }, { folds });
+      const L = layout(t, 1100, 700, measure);
+      const y = (id: string) => L.spots.get(id)?.y as number;
+      const offsets = (id: string, kind?: GNode['kind']) =>
+        (t.nodes.get(id) as GNode).children.filter((k) => !kind || k.kind === kind).map((k) => y(k.id) - y(id));
+      return { t, y, offsets };
+    };
+
+    for (const [subagents, children] of [
+      [0, 5],
+      [2, 7],
+      [7, 6],
+    ]) {
+      const { t, y, offsets } = build(subagents);
+      for (const [id, count] of [
+        ['home', 3],
+        ['lead', children],
+      ] as const) {
+        const from = offsets(id);
+        expect(from).toHaveLength(count);
+        expect(Math.min(...from)).toBeLessThan(0);
+        expect(Math.max(...from)).toBeGreaterThan(0);
+        expect(from.reduce((a, b) => a + b, 0) / count).toBeCloseTo(0);
+      }
+      for (const n of t.nodes.values()) if (n.kind === 'pr') expect(y(n.id)).toBe(y(n.parent as string));
+    }
+    expect(
+      build(2)
+        .offsets('lead', 'sub')
+        .some((v) => v < 0),
+    ).toBe(true);
   });
 });
