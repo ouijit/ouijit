@@ -5,7 +5,7 @@ import * as path from 'node:path';
 import * as os from 'node:os';
 import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
-import * as ts from 'typescript';
+import { transformSync } from 'esbuild';
 
 import {
   startHookServer,
@@ -1375,9 +1375,7 @@ describe('PI_EXTENSION', () => {
 });
 
 function loadDefaultExport<T>(src: string, env: Record<string, string>): T {
-  const transpiled = ts.transpileModule(src, {
-    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
-  }).outputText;
+  const transpiled = transformSync(src, { loader: 'ts', format: 'cjs', target: 'es2020' }).code;
   const module: { exports: { default?: T } } = { exports: {} };
   new Function('exports', 'module', 'require', 'process', transpiled)(
     module.exports,
