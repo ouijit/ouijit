@@ -146,15 +146,15 @@ export function layout(t: Tree, panelWidth: number, panelHeight: number, measure
 
   const next = (c: number) => (floor[c] == null ? TOP_Y : floor[c] + ROW_H);
   const railTo = new Set([...t.nodes.values()].flatMap((m) => (m.loops ? [m.loops] : [])));
-  // A stack among a node's rows is one block, head on top and base at the bottom, whichever of it the task stands
-  // for; a row stands for its pull request when it holds one. A block built on one already placed above goes first,
-  // and one that something below is built on goes last, so the bracket between them has nothing of this node's to cross.
+  // A stack among a node's rows is one block, its pull requests by distance from main, nearest at the bottom, and a row
+  // standing for its pull request whether that is shown or folded inside it. Each pull request's own branch keeps
+  // together, the shortest next to its base. Blocks go stacks first, then single pull requests, then rows with none;
+  // one built on something already placed above goes first, and one built on or built on by something still to come
+  // below goes last, so the bracket between them has nothing of this node's to cross.
   const stacked = (rows: GNode[]): GNode[] => {
-    const prOf = (k: GNode) =>
-      k.kind === 'pr'
-        ? k
-        : (k.children.find((g) => g.kind === 'pr' && g.ref.kind === 'pr' && g.ref.owned) ??
-          k.children.find((g) => g.kind === 'pr'));
+    const own = (list: GNode[]) =>
+      list.find((g) => g.kind === 'pr' && g.ref.kind === 'pr' && g.ref.owned) ?? list.find((g) => g.kind === 'pr');
+    const prOf = (k: GNode) => (k.kind === 'pr' ? k : (own(k.children) ?? (k.folded ? own(k.inside) : undefined)));
     const rowOf = new Map<string, GNode>();
     for (const k of rows) {
       const pr = prOf(k);
@@ -164,11 +164,6 @@ export function layout(t: Tree, panelWidth: number, panelHeight: number, measure
       const on = prOf(k)?.stackOn;
       const row = on ? rowOf.get(on) : undefined;
       return row && row !== k ? row : undefined;
-    };
-    const rise = (k: GNode) => {
-      let r = 0;
-      for (let at = under(k); at && r < rows.length; at = under(at)) r++;
-      return r;
     };
     /** -1 when something placed above builds on the row's pull request, 1 when something still to come does. */
     const toward = (k: GNode) => {
@@ -190,20 +185,30 @@ export function layout(t: Tree, panelWidth: number, panelHeight: number, measure
     const side = (block: GNode[]) => {
       const prs = block.map(prOf).filter((k) => k != null);
       if (prs.some((k) => k.stackOn && !rowOf.has(k.stackOn) && spot.has(k.stackOn))) return -1;
+      if (prs.some((k) => k.stackOn && !rowOf.has(k.stackOn) && t.nodes.has(k.stackOn))) return 1;
       return Math.max(0, ...block.map(toward));
     };
-    // A group is as tall as all it holds, so a block with one goes after the rest, and runs whichever way puts it last:
-    // the rows below are not pushed past it in the next column, and no bracket crosses it.
+    const kind = (block: GNode[]) => (block.length > 1 ? 0 : prOf(block[0]) ? 1 : 2);
+    // A group is as tall as all it holds, so a block with one goes after the rest, ahead of any other order: the rows
+    // below are not pushed past it in the next column.
     const tall = (k: GNode): boolean => (k.kind === 'group' && !k.tray) || k.children.some(tall);
     const ordered = (block: GNode[]) => {
-      const down = [...block].sort((a, b) => toward(a) - toward(b) || rise(b) - rise(a));
-      const late = (order: GNode[]) => order.reduce((s, k, i) => s + (tall(k) ? i : 0), 0);
-      const up = [...down].reverse();
-      return late(up) > late(down) ? up : down;
+      const kids = (k: GNode) => block.filter((o) => under(o) === k);
+      const height = (k: GNode): number => 1 + Math.max(0, ...kids(k).map(height));
+      const seq: GNode[] = [];
+      const visit = (k: GNode) => {
+        seq.push(k);
+        for (const o of kids(k).sort((a, b) => height(a) - height(b) || block.indexOf(a) - block.indexOf(b))) visit(o);
+      };
+      for (const k of block) if (!under(k)) visit(k);
+      return [...seq.reverse(), ...block.filter((k) => !seq.includes(k))];
     };
     return [...blocks.values()]
-      .map((block) => ({ block, side: side(block), tall: block.some(tall) }))
-      .sort((a, b) => a.side - b.side || Number(a.tall) - Number(b.tall))
+      .map((block) => ({ block, side: side(block), kind: kind(block), tall: block.some(tall) }))
+      .sort(
+        (a, b) =>
+          a.side - b.side || Number(a.tall) - Number(b.tall) || a.kind - b.kind || b.block.length - a.block.length,
+      )
       .flatMap(({ block }) => ordered(block));
   };
   const placeAll = (n: GNode): string[] => {
@@ -231,8 +236,10 @@ export function layout(t: Tree, panelWidth: number, panelHeight: number, measure
     let y = least;
     const level = right.filter((k) => !crosses.get(k.id)?.includes(c));
     if (level.length) {
-      // A node with children has its words above it, so nothing of its own goes higher than its row.
-      const first = Math.min(...level.map((k) => spot.get(k.id) ?? 0));
+      // Level with its own pull request, so that line runs straight however its stack is ordered; else with its
+      // first child.
+      const own = level.find((k) => k.kind === 'pr' && k.ref.kind === 'pr' && k.ref.owned);
+      const first = own ? (spot.get(own.id) ?? 0) : Math.min(...level.map((k) => spot.get(k.id) ?? 0));
       if (first >= least) y = first;
       else for (const id of mine) take(t.nodes.get(id) as GNode, (spot.get(id) ?? 0) + (least - first));
     }

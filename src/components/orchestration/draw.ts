@@ -1,7 +1,7 @@
 import { iconMap } from '../../utils/icons';
 import { readToken } from '../../theme/themeManager';
 import { along, curve, curveLength, trace, type Curve, type Point } from './curve';
-import { bracket, radius, reach } from './reach';
+import { bracket, radius, reach, stackMark } from './reach';
 import { resolve, waiting, wordsAbove, type GNode, type Tree } from './graph';
 import { PAD, type BigTray, type Layout, type Tray } from './layout';
 import { PACKET_LIFE, type Packet } from '../../stores/orchestrationStore';
@@ -449,6 +449,32 @@ function strokeRails(ctx: CanvasRenderingContext2D, f: Frame): void {
   }
 }
 
+const MARK = 6;
+
+/**
+ * A solid triangle halfway along each bracket, pointing to the pull request it is built on. A row's line it lands on
+ * breaks around it.
+ */
+function strokeMarks(ctx: CanvasRenderingContext2D, f: Frame): void {
+  for (const n of f.tree.nodes.values()) {
+    const q = bracket(f.tree, f.place, n);
+    if (!q) continue;
+    const { x, y, dx, dy } = stackMark(q);
+    const h = MARK / 2;
+    ctx.fillStyle = f.colors.ground;
+    ctx.beginPath();
+    ctx.arc(x, y, MARK - 1, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = f.colors.edge;
+    ctx.beginPath();
+    ctx.moveTo(x + dx * h, y + dy * h);
+    ctx.lineTo(x - dx * h - dy * h, y - dy * h + dx * h);
+    ctx.lineTo(x - dx * h + dy * h, y - dy * h - dx * h);
+    ctx.closePath();
+    ctx.fill();
+  }
+}
+
 function strokeLines(ctx: CanvasRenderingContext2D, f: Frame, cache: PathCache | null): void {
   const stroke = (ink: Ink) => {
     if (cache) ctx.stroke(cache[ink]);
@@ -792,6 +818,7 @@ export function drawFrame(
   ctx.translate(-f.view.x, -f.view.y);
   const kept = settled ? (cache && cache.key === cacheKey ? cache : buildCache(f, cacheKey)) : null;
   strokeLines(ctx, f, kept);
+  strokeMarks(ctx, f);
   strokeRails(ctx, f);
   const packets = drawPackets(ctx, f);
   const hits: Hit[] = [];

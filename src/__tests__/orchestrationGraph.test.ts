@@ -15,7 +15,7 @@ import {
 import { columnWidths, FAN, layout, SQUEEZED, type Measure } from '../components/orchestration/layout';
 import { along, curve } from '../components/orchestration/curve';
 import { blindContext, drawFrame, groupRoute, type Colors } from '../components/orchestration/draw';
-import { bracket, reach } from '../components/orchestration/reach';
+import { bracket, reach, stackMark } from '../components/orchestration/reach';
 import { newMotion, step } from '../components/orchestration/motion';
 import { emptyPart } from '../orchestration/patch';
 import type { OrchAutomation, OrchChat, OrchPr, OrchTask, OrchestrationSnapshot } from '../orchestration/types';
@@ -1243,7 +1243,7 @@ describe('the Overview graph', () => {
       expect(hits.some((h) => h.own && h.x + h.w >= end && h.y <= sy && h.y + h.h >= sy)).toBe(true);
   });
 
-  test("a task's subagents sit inside their group or beside and below it, and a stack around it stays one block whose brackets cross nothing", () => {
+  test("a task's subagents sit inside their group beside it, and a stack around it stays one block whose brackets cross nothing", () => {
     const project = '/mock/ouijit';
     const part = emptyPart('local', 'This Mac');
     const subagents: Record<number, number> = { 696: 10, 697: 3 };
@@ -1324,7 +1324,8 @@ describe('the Overview graph', () => {
     expect(rows).toEqual([...rows].sort((a, b) => a - b));
     expect(Math.min(...rows)).toBeGreaterThan(y(group.id));
     expect(Math.max(...rows) - Math.min(...rows)).toBe(9 * ROW_H);
-    expect(Math.abs(y(group.id) - y(task(696)))).toBeLessThanOrEqual(ROW_H);
+    const ends = [y(group.id), Math.max(...rows)].map((v) => Math.abs(v - y(task(696))));
+    expect(Math.min(...ends)).toBeLessThanOrEqual(ROW_H);
     expect(Math.abs(y(`pr:${project}#pr395`) - y(task(696)))).toBeLessThanOrEqual(ROW_H);
 
     const loose = (t.nodes.get(task(697)) as GNode).children;
@@ -1337,13 +1338,17 @@ describe('the Overview graph', () => {
     for (const n of prs) {
       if (!n.stackOn) continue;
       const [top, bottom] = [y(n.id), y(n.stackOn)].sort((a, b) => a - b);
-      expect(prs.filter((o) => y(o.id) > top + 1 && y(o.id) < bottom - 1).map((o) => o.label)).toEqual([]);
+      const between = prs.filter((o) => y(o.id) > top + 1 && y(o.id) < bottom - 1 && o.stackOn !== n.stackOn);
+      expect(between.map((o) => o.label)).toEqual([]);
       expect(bottom < groupSpan[0] || top > groupSpan[1]).toBe(true);
     }
 
     const tasks = (t.nodes.get(task(696))?.parent as string) ?? '';
-    const column = (t.nodes.get(tasks) as GNode).children.map((k) => y(k.id)).sort((a, b) => a - b);
-    for (let i = 1; i < column.length; i++) expect(column[i] - column[i - 1]).toBeLessThanOrEqual(2 * ROW_H);
+    // A gap in the tasks' column only beside a task's own subagents.
+    const column = [...(t.nodes.get(tasks) as GNode).children].sort((a, b) => y(a.id) - y(b.id));
+    for (let i = 1; i < column.length; i++)
+      if (column[i].id !== task(696)) expect(y(column[i].id) - y(column[i - 1].id)).toBeLessThanOrEqual(2 * ROW_H);
+      else expect(y(group.id) - y(column[i - 1].id)).toBeLessThanOrEqual(2 * ROW_H);
   });
 
   test('a stack stays one readable column wherever its tasks sit: a task nobody follows joins its project, and a bracket never runs past another row', () => {
@@ -1434,5 +1439,150 @@ describe('the Overview graph', () => {
       { chat: 'tail', subject: `${project}#697` },
     ]);
     expect(apart.drawn).toEqual(every.filter((label) => label !== 'PR 396'));
+  });
+  test('a stack runs from its farthest pull request down to the one on main, forks keep their branches together, tasks keep the same order folded or not, and each bracket carries a triangle halfway pointing to its base', () => {
+    const project = '/mock/ouijit';
+    const part = emptyPart('local', 'This Mac');
+    part.chats.push({
+      id: 'lead',
+      kind: 'chat',
+      role: 'card',
+      label: 'lead',
+      projectPath: project,
+      taskNumber: null,
+      automation: null,
+      agent: 'claude',
+      mode: null,
+      sandboxed: false,
+      status: 'idle',
+      step: null,
+      subagents: [],
+      background: [],
+      context: null,
+      activeAt: NOW,
+    });
+    const prs: [number | null, number, string, string][] = [
+      [707, 0, '', ''],
+      [704, 409, 'faster', 'main'],
+      [697, 396, 'blood', 'suite'],
+      [696, 395, 'go', 'suite'],
+      [695, 394, 'suite', 'overview'],
+      [694, 392, 'overview', 'automations'],
+      [686, 391, 'automations', 'ouid'],
+      [660, 367, 'ouid', 'main'],
+      [null, 393, 'nightly', 'ouid'],
+    ];
+    for (const [n, pr, head, base] of prs) {
+      if (n != null) {
+        part.tasks.push({
+          key: `${project}#${n}`,
+          projectPath: project,
+          number: n,
+          name: `Task ${n}`,
+          status: 'in_progress',
+          branch: head || `b${n}`,
+          mergeTarget: null,
+          parentNumber: null,
+          pr: pr || null,
+          issue: null,
+        });
+        part.follows.push({ chat: 'lead', subject: `${project}#${n}` });
+      }
+      if (pr)
+        part.prs.push({
+          key: `${project}#pr${pr}`,
+          projectPath: project,
+          number: pr,
+          title: `PR ${pr}`,
+          state: 'open',
+          isDraft: false,
+          head,
+          base,
+          additions: 1,
+          deletions: 1,
+        } as OrchPr);
+    }
+    const spreads = ['group:lead:task'];
+    const order = (t: ReturnType<typeof tree>, L: ReturnType<typeof layout>, kind: GNode['kind']) =>
+      [...t.nodes.values()]
+        .filter((n) => n.kind === kind)
+        .sort((a, b) => (L.spots.get(a.id)?.y ?? 0) - (L.spots.get(b.id)?.y ?? 0))
+        .map((n) => n.label);
+    const tasks = ['Task 697', 'Task 696', 'Task 695', 'Task 694', 'Task 686', 'Task 660', 'Task 704', 'Task 707'];
+
+    const folded = tree({ parts: [part] }, { spreads });
+    expect(order(folded, layout(folded, 1400, 900, measure), 'task')).toEqual(tasks);
+
+    const folds = Object.fromEntries(part.tasks.map((task) => [`task:${task.key}`, false]));
+    const t = tree({ parts: [part] }, { spreads, folds });
+    const L = layout(t, 1400, 900, measure);
+    expect(order(t, L, 'task')).toEqual(tasks);
+    expect(order(t, L, 'pr')).toEqual(['PR 396', 'PR 395', 'PR 394', 'PR 392', 'PR 391', 'PR 393', 'PR 367', 'PR 409']);
+    for (const n of t.nodes.values())
+      if (n.kind === 'pr' && n.ref.kind === 'pr' && n.ref.owned)
+        expect(L.spots.get(n.id)?.y).toBe(L.spots.get(n.parent as string)?.y);
+
+    const brackets = [...t.nodes.values()].flatMap((n) => {
+      const q = bracket(t, L.spots, n);
+      return q ? [{ n, q }] : [];
+    });
+    expect(brackets.map(({ n }) => n.label).sort()).toEqual([
+      'PR 391',
+      'PR 392',
+      'PR 393',
+      'PR 394',
+      'PR 395',
+      'PR 396',
+    ]);
+    const out = (label: string) =>
+      Math.min(...(brackets.find(({ n }) => n.label === label)?.q.c ?? []).filter((_, i) => i % 2 === 0));
+    expect(out('PR 396')).toBeLessThan(out('PR 395'));
+    expect(out('PR 391')).toBeLessThan(out('PR 393'));
+
+    const tips: { x: number; y: number }[] = [];
+    let first: { x: number; y: number } | null = null;
+    const ctx = blindContext();
+    Object.assign(ctx, {
+      beginPath: () => (first = null),
+      moveTo: (x: number, y: number) => (first ??= { x, y }),
+      fill: () => ctx.fillStyle === 'EDGE' && first && tips.push(first),
+    });
+    drawFrame(
+      {
+        ctx,
+        tree: t,
+        layout: L,
+        place: L.spots,
+        colors: { edge: 'EDGE', ground: 'GROUND' } as Colors,
+        t: 0,
+        now: NOW,
+        view: { x: 0, y: 0, w: L.width, h: L.height },
+        packets: [],
+        still: true,
+        mouse: null,
+        unreachable: new Set(),
+      },
+      null,
+      L,
+      false,
+    );
+    expect(tips).toHaveLength(brackets.length);
+    for (const { n, q } of brackets) {
+      const mark = stackMark(q);
+      const pts = Array.from({ length: 201 }, (_, k) => along(q, k / 200));
+      const run = pts.map((p, k) => (k ? Math.hypot(p[0] - pts[k - 1][0], p[1] - pts[k - 1][1]) : 0));
+      const upTo = run.map((_, k) => run.slice(0, k + 1).reduce((a, b) => a + b, 0));
+      const at = pts.reduce(
+        (best, p, k) =>
+          Math.hypot(p[0] - mark.x, p[1] - mark.y) < Math.hypot(pts[best][0] - mark.x, pts[best][1] - mark.y)
+            ? k
+            : best,
+        0,
+      );
+      expect(upTo[at] / upTo[200]).toBeCloseTo(0.5, 1);
+      expect(mark.dy).toBeGreaterThan(0.9);
+      expect(L.spots.get(n.stackOn as string)!.y).toBeGreaterThan(L.spots.get(n.id)!.y);
+      expect(tips.some((p) => Math.hypot(p.x - mark.x, p.y - (mark.y + 3)) < 0.5)).toBe(true);
+    }
   });
 });

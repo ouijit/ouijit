@@ -20,7 +20,29 @@ export function bracket(tree: Tree, place: ReadonlyMap<string, Point>, m: GNode)
   const [top, bottom] = a.y < b.y ? [a.y, b.y] : [b.y, a.y];
   for (const [id, q] of place)
     if (!stack.has(id) && Math.abs(q.x - b.x) < 1 && q.y > top + 1 && q.y < bottom - 1) return null;
-  return curve({ x: b.x, y: a.y }, b, radius(m) + 5, radius(m) + 5);
+  // A fork's branches each take a lane: one further out for every sibling sitting between this one and their base.
+  let lane = 0;
+  for (const k of tree.nodes.values()) {
+    const q = k !== m && k.stackOn === m.stackOn ? place.get(k.id) : undefined;
+    if (q && Math.abs(q.y - a.y) < Math.abs(b.y - a.y) && Math.sign(q.y - a.y) === Math.sign(b.y - a.y)) lane++;
+  }
+  const r = radius(m) + 5;
+  const out = 30 + 14 * lane;
+  return { c: [b.x - r, a.y, b.x - r - out, a.y, b.x - r - out, b.y, b.x - r, b.y], from: null, to: null };
+}
+
+/** Halfway along a bracket, by length, and the way along it to the end it is built on. */
+export function stackMark(q: Curve): { x: number; y: number; dx: number; dy: number } {
+  const N = 64;
+  const pts = Array.from({ length: N + 1 }, (_, i) => along(q, i / N));
+  const len = [0];
+  for (let i = 1; i <= N; i++) len[i] = len[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+  let k = 1;
+  while (k < N - 1 && len[k] < len[N] / 2) k++;
+  const dx = pts[k - 1][0] - pts[k + 1][0];
+  const dy = pts[k - 1][1] - pts[k + 1][1];
+  const d = Math.hypot(dx, dy) || 1;
+  return { x: pts[k][0], y: pts[k][1], dx: dx / d, dy: dy / d };
 }
 
 /**
