@@ -1585,4 +1585,120 @@ describe('the Overview graph', () => {
       expect(tips.some((p) => Math.hypot(p.x - mark.x, p.y - (mark.y + 3)) < 0.5)).toBe(true);
     }
   });
+
+  test('children fan above and below their parent, whose words end before a line rising past them; its subagents stay level with it or below', () => {
+    const project = '/mock/ouijit';
+    const STEP = "List CI runs on main's new commit, then read each failing job's log";
+    const build = (subagents: number) => {
+      const part = emptyPart('local', 'This Mac');
+      const chat = (id: string, over: Partial<OrchChat> = {}): OrchChat => ({
+        id,
+        kind: 'chat',
+        role: 'card',
+        label: id,
+        projectPath: project,
+        taskNumber: null,
+        automation: null,
+        agent: 'claude',
+        mode: null,
+        sandboxed: false,
+        status: 'idle',
+        step: null,
+        subagents: [],
+        background: [],
+        context: null,
+        activeAt: NOW,
+        ...over,
+      });
+      part.chats.push(
+        chat('home', { role: 'home', projectPath: null }),
+        chat('meza', { projectPath: '/mock/meza' }),
+        chat('lead', {
+          status: 'working',
+          step: STEP,
+          subagents: Array.from({ length: subagents }, (_, i) => ({
+            id: `slice${i}`,
+            title: `Slice ${i}`,
+            agentType: 'general-purpose',
+            startedAt: NOW,
+          })),
+        }),
+        chat('amulet', { projectPath: '/mock/amulet' }),
+      );
+      for (const id of ['meza', 'lead', 'amulet']) part.follows.push({ chat: 'home', subject: id });
+      for (const [n, pr] of [
+        [695, null],
+        [696, null],
+        [697, null],
+        [704, 409],
+        [705, 411],
+      ] as const) {
+        part.tasks.push({
+          key: `${project}#${n}`,
+          projectPath: project,
+          number: n,
+          name: `Task ${n}`,
+          status: 'in_progress',
+          branch: `b${n}`,
+          mergeTarget: null,
+          parentNumber: null,
+          pr,
+          issue: null,
+        });
+        part.follows.push({ chat: 'lead', subject: `${project}#${n}` });
+        if (pr)
+          part.prs.push({
+            key: `${project}#pr${pr}`,
+            projectPath: project,
+            number: pr,
+            title: `PR ${pr}`,
+            state: 'open',
+            isDraft: false,
+            head: `b${n}`,
+            base: 'main',
+            additions: 1,
+            deletions: 1,
+          } as OrchPr);
+      }
+      const folds = Object.fromEntries(part.tasks.map((task) => [`task:${task.key}`, false]));
+      const t = tree({ parts: [part] }, { folds });
+      const L = layout(t, 1100, 700, measure);
+      const y = (id: string) => L.spots.get(id)?.y as number;
+      const rows = (id: string, kind: GNode['kind']) =>
+        (t.nodes.get(id) as GNode).children.filter((k) => k.kind === kind).map((k) => y(k.id));
+      return { t, L, y, rows };
+    };
+
+    const { t, L, y, rows } = build(0);
+    for (const [id, kind, count] of [
+      ['home', 'project', 3],
+      ['lead', 'task', 5],
+    ] as const) {
+      const at = rows(id, kind);
+      expect(at).toHaveLength(count);
+      expect(at.filter((v) => v < y(id)).length).toBeGreaterThan(0);
+      expect(at.filter((v) => v > y(id)).length).toBeGreaterThan(0);
+      expect(at.reduce((a, b) => a + b, 0) / count).toBeCloseTo(y(id));
+    }
+    for (const n of t.nodes.values()) if (n.kind === 'pr') expect(y(n.id)).toBe(y(n.parent as string));
+
+    const lead = L.spots.get('lead')!;
+    const band = [lead.y - 43, lead.y - 15];
+    const end =
+      lead.x - 13 + reach(t, L.spots, t.nodes.get('lead')!, lead.x - 13, band[0], band[1], L.width, L.columns);
+    const crossings = (t.nodes.get('lead') as GNode).children.flatMap((k) => {
+      const q = curve(lead, L.spots.get(k.id)!, 18, 18, L.columns);
+      return Array.from({ length: 201 }, (_, i) => along(q, i / 200)).filter(([, v]) => v > band[0] && v < band[1]);
+    });
+    expect(crossings.length).toBeGreaterThan(0);
+    expect(Math.min(...crossings.map(([x]) => x))).toBeGreaterThan(end);
+
+    for (const count of [2, 7]) {
+      const busy = build(count);
+      const subs = busy.rows('lead', count < 6 ? 'sub' : 'group');
+      expect(subs).toHaveLength(count < 6 ? count : 1);
+      expect(Math.min(...subs)).toBeGreaterThanOrEqual(busy.y('lead'));
+      expect(busy.rows('lead', 'task').some((v) => v < busy.y('lead'))).toBe(true);
+    }
+  });
 });
