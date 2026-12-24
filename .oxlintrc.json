@@ -13,7 +13,7 @@
     "eslint/no-unused-expressions": "error",
     "eslint/no-unused-vars": [
       "error",
-      { "argsIgnorePattern": "^_", "varsIgnorePattern": "^_", "reportVarsOnlyUsedAsTypes": true }
+      { "args": "all", "argsIgnorePattern": "^_", "varsIgnorePattern": "^_", "reportVarsOnlyUsedAsTypes": true }
     ],
     "typescript/ban-ts-comment": "error",
     "typescript/no-duplicate-enum-values": "error",
@@ -33,10 +33,8 @@
     "typescript/triple-slash-reference": "error",
     "react/rules-of-hooks": "error",
     "react/exhaustive-deps": "warn",
-    "ouijit/agents-boundary": "error",
     "ouijit/imports-first": "error",
     "ouijit/no-duplicate-imports": "error",
-    "ouijit/no-unused-defaults": "error",
     "ouijit/no-type-only-values": "error",
     "ouijit/no-unused-ambient": "error",
     "ouijit/plain-dependencies": "warn",

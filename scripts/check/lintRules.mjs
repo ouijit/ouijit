@@ -1,7 +1,7 @@
 /**
- * What oxlint has no rule for, misses, or takes 90ms to load the import graph
- * for. A plugin's rule costs most by having a file's syntax tree handed to it,
- * so each looks at the text first and skips a file that cannot break it.
+ * What oxlint's own rules miss, and two of its import rules, which would load
+ * every file's imports first. Handing a file's syntax tree to a plugin is what
+ * costs, so each rule skips a file whose text, once formatted, shows it is not broken.
  */
 import * as path from 'node:path';
 
@@ -22,50 +22,12 @@ const moduleOf = (file, name) =>
         .replace(/\/index$/, '')
     : name;
 
-const SRC = path.resolve(import.meta.dirname, '../../src');
-const AGENTS = path.join(SRC, 'agents');
-const PUBLIC = [AGENTS, path.join(AGENTS, 'model')];
-const within = (folder, file) => file === folder || file.startsWith(folder + path.sep);
-
-/**
- * src/agents is kept ready to publish as its own package: it imports nothing
- * else of ours, and the app reaches it only through its index and its
- * renderer-safe model.
- */
-const agentsBoundary = rule(
-  (text, file) => within(AGENTS, file) || /agents\//.test(text),
-  (context) => {
-    const check = (node, source) => {
-      if (typeof source?.value !== 'string' || !source.value.startsWith('.')) return;
-      const target = moduleOf(context.filename, source.value);
-      const inside = within(AGENTS, context.filename);
-      if (inside ? within(SRC, target) && !within(AGENTS, target) : within(AGENTS, target) && !PUBLIC.includes(target))
-        context.report({
-          node,
-          message: inside
-            ? 'src/agents imports nothing else under src'
-            : 'src/agents is reached only through its index and its model',
-        });
-    };
-    const bySource = (node) => check(node, node.source);
-    return {
-      ImportDeclaration: bySource,
-      ExportNamedDeclaration: bySource,
-      ExportAllDeclaration: bySource,
-      ImportExpression: bySource,
-      TSImportType: bySource,
-      TSExternalModuleReference: (node) => check(node, node.expression),
-      'CallExpression[callee.name="require"]': (node) => check(node, node.arguments[0]),
-    };
-  },
-);
-
 const isImport = ({ type }) => type === 'ImportDeclaration' || type === 'TSImportEqualsDeclaration';
 
 const importsFirst = rule(
   (text) => {
-    const code = text.search(/^(?!import\b|[\s/*}]).|^import\b.*;.*\S/m);
-    return code >= 0 && /^import\b|;\s*import\b/m.test(text.slice(code + 1));
+    const code = text.search(/^(?!import\b|[\s/*}])./m);
+    return code >= 0 && text.includes('\nimport ', code);
   },
   (context) => ({
     Program({ body }) {
@@ -77,28 +39,36 @@ const importsFirst = rule(
   }),
 );
 
+/** What an import cannot share a declaration with: a namespace and a type's default stand apart from named ones. */
+const kindOf = (type, namespace, alone) =>
+  `${type ? 'type' : 'value'} ${namespace ? '*' : type && alone ? 'default' : ''}`;
+
 const noDuplicateImports = rule(
-  (text) => {
-    const names = [...text.matchAll(/\bfrom\s*['"]([^'"]+)|\bimport\s*['"]([^'"]+)/g)].map(([, a, b]) =>
-      path.basename((a ?? b).replace(/\?.*$/, '')).replace(EXTENSION, ''),
-    );
-    return new Set(names).size < names.length || names.some((name) => /^(\.*|index)$/.test(name));
+  (text, file) => {
+    const seen = new Set();
+    for (const [, type, names, name] of text.matchAll(
+      /^\s*import\s+(type\s+(?!from\b|,))?([^'"]*?)\s*(?:from\s*)?['"]([^'"]+)['"]/gm,
+    )) {
+      const module = moduleOf(file, name);
+      const key = `${module} ${kindOf(type, names.includes('*'), !/[{]/.test(names))}`;
+      if (seen.has(key)) return true;
+      seen.add(key);
+      if (/\btype\s/.test(names)) seen.add(`${module} ${kindOf(true)}`);
+    }
+    return false;
   },
   (context) => {
     const check = ({ body }) => {
       const seen = new Set();
       for (const node of body) {
         if (node.type !== 'ImportDeclaration') continue;
-        const [first] = node.specifiers;
-        // Neither a namespace nor a type's default import can share a declaration with named ones.
-        const alone =
-          node.specifiers.some(({ type }) => type === 'ImportNamespaceSpecifier') ||
-          (node.importKind === 'type' && first?.type === 'ImportDefaultSpecifier');
+        const is = (wanted) => node.specifiers.some(({ type }) => type === wanted);
         const module = moduleOf(context.filename, node.source.value);
-        const key = `${module} ${node.importKind} ${alone && first.type}`;
+        const kind = kindOf(node.importKind === 'type', is('ImportNamespaceSpecifier'), is('ImportDefaultSpecifier'));
+        const key = `${module} ${kind}`;
         if (seen.has(key)) context.report({ node, message: `'${node.source.value}' is already imported above` });
         seen.add(key);
-        if (node.specifiers.some(({ importKind }) => importKind === 'type')) seen.add(`${module} type false`);
+        if (node.specifiers.some(({ importKind }) => importKind === 'type')) seen.add(`${module} ${kindOf(true)}`);
       }
     };
     return { Program: check, TSModuleBlock: check };
@@ -107,25 +77,6 @@ const noDuplicateImports = rule(
 
 const isRead = (reference) =>
   reference.isRead() && !(reference.isWrite() && reference.identifier.parent.parent.type === 'ExpressionStatement');
-
-/** oxlint passes over a parameter with a default when a later one is used. */
-const noUnusedDefaults = rule(
-  (text) => /[(,]\s*[\w$]+(\s*:[^;{]*?)?\s*=[^>=][^;{]*,/.test(text),
-  (context) => {
-    const check = (node) => {
-      const defaults = node.params
-        .map((param) => param.parameter ?? param)
-        .filter(({ left }) => left?.type === 'Identifier');
-      if (defaults.length === 0) return;
-      for (const variable of context.sourceCode.getDeclaredVariables(node)) {
-        const name = defaults.find(({ left }) => left === variable.identifiers[0])?.left;
-        if (name && name.parent.parent === node && !/^_/.test(name.name) && !variable.references.some(isRead))
-          context.report({ node: name, message: `'${name.name}' is never used` });
-      }
-    };
-    return { FunctionDeclaration: check, FunctionExpression: check, ArrowFunctionExpression: check };
-  },
-);
 
 /** no-unused-vars passes over type parameters and imports inside `declare global` and `declare module`. */
 const noUnusedAmbient = rule(
@@ -210,6 +161,12 @@ function isTypeof({ parent }) {
   return parent.type === 'TSTypeQuery';
 }
 
+const saysExports = ({ type, declaration }) =>
+  type === 'TSExportAssignment' ||
+  type === 'ExportAllDeclaration' ||
+  (type === 'ExportDefaultDeclaration' && declaration.type === 'Identifier') ||
+  (type === 'ExportNamedDeclaration' && !declaration);
+
 /** no-unused-vars counts a use of the type as a use of the value that shares its name. */
 const noTypeOnlyValues = rule(
   (text) => {
@@ -223,8 +180,8 @@ const noTypeOnlyValues = rule(
   (context) => ({
     'Program:exit'() {
       for (const { type, block, variables } of context.sourceCode.scopeManager.scopes) {
-        // Without an `export =`, everything in an ambient module is exported.
-        if (type === 'tsModule' && !block.body.body.some((node) => node.type === 'TSExportAssignment')) continue;
+        // An ambient module exports everything it declares, unless it says what it exports.
+        if (type === 'tsModule' && !block.body.body.some(saysExports)) continue;
         for (const { name, defs, references } of variables) {
           const values = defs.filter(({ node }) => !TYPE.test(node.type));
           const hidden =
@@ -249,10 +206,8 @@ const noTypeOnlyValues = rule(
 export default {
   meta: { name: 'ouijit' },
   rules: {
-    'agents-boundary': agentsBoundary,
     'imports-first': importsFirst,
     'no-duplicate-imports': noDuplicateImports,
-    'no-unused-defaults': noUnusedDefaults,
     'no-type-only-values': noTypeOnlyValues,
     'no-unused-ambient': noUnusedAmbient,
     'plain-dependencies': plainDependencies,

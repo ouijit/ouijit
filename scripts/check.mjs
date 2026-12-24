@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/** Types, lint, formatting and import cycles, all at once. */
+/** Types, lint, formatting and imports, all at once. */
 
 import { execFile } from 'node:child_process';
 import * as fs from 'node:fs';
@@ -7,7 +7,7 @@ import { createRequire } from 'node:module';
 import * as path from 'node:path';
 import * as url from 'node:url';
 import getExePath from '../node_modules/typescript/lib/getExePath.js';
-import { cycles, importGraph } from './check/cycles.mjs';
+import { acrossAgents, cycles, importGraph } from './check/imports.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const started = performance.now();
@@ -34,9 +34,11 @@ run(
 run('lint', process.execPath, ['node_modules/oxlint/bin/oxlint', 'src']);
 run('format', process.execPath, ['node_modules/oxfmt/bin/oxfmt', '--list-different', 'src']);
 
-const loops = cycles(importGraph(path.join(ROOT, 'src')));
-report(
-  'cycles',
-  loops.length === 0,
-  loops.map((loop) => loop.map((file) => path.relative(ROOT, file)).join(' → ')).join('\n'),
-);
+const SRC = path.join(ROOT, 'src');
+const graph = importGraph(SRC);
+const show = (files) => files.map((file) => path.relative(ROOT, file)).join(' → ');
+const wrong = [
+  ...cycles(graph).map((loop) => `cycle: ${show(loop)}`),
+  ...acrossAgents(graph, SRC).map((pair) => `past the boundary of src/agents: ${show(pair)}`),
+];
+report('imports', wrong.length === 0, wrong.join('\n'));
