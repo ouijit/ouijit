@@ -6,16 +6,16 @@
  * reboot or an update, which resumes the chats and dials the machine, slow to
  * connect, while the window comes up.
  */
-import { test, expect, type Page } from '@playwright/test';
+import { test, type Page } from '@playwright/test';
 import { execSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { cliFor, createTestRepo, endOuid, endStandin, launchApp, standinSsh } from './fixtures';
+import { cliFor, createTestRepo, endOuid, endStandin, expect, launchApp, standinSsh } from './fixtures';
 
 /** How long after ouid answers the app may take to be shown. */
 const SHOWN_WITHIN_MS = 1000;
-const AGENT_START_MS = 3000;
+const AGENT_START_MS = 1500;
 const SSH_LATENCY_MS = 150;
 
 function slowAgentCassettes(dir: string): string {

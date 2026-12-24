@@ -4,13 +4,13 @@
  * it, and dropped while the app is still launching. Each time the window has
  * to show what ouid has, without an error on the way.
  */
-import { test, expect, type ElectronApplication, type Page } from '@playwright/test';
+import { test, type ElectronApplication, type Page } from '@playwright/test';
 import { execFile } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { promisify } from 'node:util';
-import { cliFor, createTestRepo, endOuid, launchApp, ouidPid } from './fixtures';
+import { cliFor, createTestRepo, endOuid, expect, isRunning, launchApp, ouidPid, skipOuidWait } from './fixtures';
 import { setUserDataPath, getOuidSocketPath } from '../src/paths';
 import { connectSocket } from '../src/ouid/wire';
 
@@ -103,13 +103,15 @@ async function expectInSync(page: Page, followed: string): Promise<void> {
 }
 
 /** The ouid that took over from `was`. A socket a killed ouid left may accept and never answer, so each ask is cut short. */
-async function nextOuid(userData: string, was: number): Promise<number> {
+async function nextOuid(app: ElectronApplication, userData: string, was: number): Promise<number> {
+  await expect.poll(() => isRunning(was), { timeout: 30_000 }).toBe(false);
+  await skipOuidWait(app);
   const asked = () =>
     Promise.race([ouidPid(userData), new Promise<number>((resolve) => setTimeout(() => resolve(was), 3000))]).catch(
       () => was,
     );
   let pid = was;
-  await expect.poll(async () => (pid = await asked()), { timeout: 60_000, intervals: [100] }).not.toBe(was);
+  await expect.poll(async () => (pid = await asked()), { timeout: 60_000 }).not.toBe(was);
   return pid;
 }
 
@@ -192,12 +194,12 @@ test('reconnect: after ouid is killed, replaced for an update, or dropped mid-la
     // Killed: the app starts another.
     let pid = await ouidPid(userData);
     process.kill(pid, 'SIGKILL');
-    pid = await nextOuid(userData, pid);
+    pid = await nextOuid(app, userData, pid);
     await expectInSync(page, 'Fix the build');
 
     // Replaced as an update replaces it: told to stop once its chats are done, and started again.
     await stopForUpdate(userData);
-    pid = await nextOuid(userData, pid);
+    pid = await nextOuid(app, userData, pid);
     await expectInSync(page, 'Fix the build');
 
     // Dropped while the relaunched app is still putting the window back.
@@ -211,7 +213,7 @@ test('reconnect: after ouid is killed, replaced for an update, or dropped mid-la
       { polling: 'raf', timeout: 30_000 },
     );
     process.kill(pid, 'SIGKILL');
-    await nextOuid(userData, pid);
+    await nextOuid(app, userData, pid);
     await expectInSync(page, 'Fix the build');
   } finally {
     await app.close().catch(() => undefined);

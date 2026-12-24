@@ -85,7 +85,7 @@ async function apiCredentials(userDataDir: string): Promise<ApiCredentials> {
     if (fs.existsSync(apiCredentialsPath(userDataDir))) {
       return JSON.parse(fs.readFileSync(apiCredentialsPath(userDataDir), 'utf8'));
     }
-    await new Promise((r) => setTimeout(r, 100));
+    await new Promise((r) => setTimeout(r, 10));
   }
   throw new Error('The app never exposed its API credentials');
 }
@@ -140,7 +140,7 @@ while [ $# -gt 1 ]; do
   esac
 done
 shift
-[ -e "$FAKE_SSH_SLOW" ] && sleep 3
+[ -e "$FAKE_SSH_SLOW" ] && sleep 1.5
 unset OUIJIT_E2E_CHAT SSH_AUTH_SOCK
 cd "$FAKE_REMOTE_HOME" && HOME="$FAKE_REMOTE_HOME" exec "$FAKE_NODE" '${relay}' /bin/sh -c "$1"
 `,
@@ -158,7 +158,7 @@ export async function endStandin(home: string): Promise<void> {
   for (const signal of ['-TERM', '-KILL']) {
     spawnSync('pkill', [signal, '-f', '--', home]);
     const deadline = Date.now() + 10_000;
-    while (running() && Date.now() < deadline) await new Promise((r) => setTimeout(r, 100));
+    while (running() && Date.now() < deadline) await new Promise((r) => setTimeout(r, 10));
     if (!running()) return;
   }
   throw new Error(`Processes from ${home} would not end`);
@@ -241,6 +241,9 @@ export async function launchApp(
       OUIJIT_E2E_OWNER: String(process.pid),
       OUIJIT_OUID_NODE: recording ? path.join(__dirname, 'affected', 'node') : process.execPath,
       OUIJIT_E2E_STUB_AGENTS: '1',
+      // Compressing what goes to a stand-in machine takes seconds: how macOS's tar, then GNU's, is told not to.
+      TAR_WRITER_OPTIONS: 'gzip:compression-level=0',
+      GZIP: '-1',
       ...(display && { DISPLAY: await display }),
       ...(recording && { OUIJIT_E2E_RECORDING: recording, OUIJIT_E2E_NODE: process.execPath }),
       ...env,
@@ -249,6 +252,17 @@ export async function launchApp(
   eachWindow(app, (page) => void fastAnimations(page).catch(() => {}));
   if (recording) keepRecording(app);
   return app;
+}
+
+/**
+ * Moves the app's clock past how long it leaves a lost ouid to come back, and
+ * between one start of it and the next, before it starts another.
+ */
+export async function skipOuidWait(app: ElectronApplication): Promise<void> {
+  await app.evaluate(() => {
+    const now = Date.now;
+    Date.now = () => now() + 10_000;
+  });
 }
 
 /** The first window can be open already by the time a launch is answered. */
@@ -290,7 +304,7 @@ async function fastAnimations(page: Page): Promise<void> {
   await cdp.send('Animation.setPlaybackRate', { playbackRate: 20 });
 }
 
-function isRunning(pid: number): boolean {
+export function isRunning(pid: number): boolean {
   try {
     process.kill(pid, 0);
     return true;
@@ -313,7 +327,7 @@ export async function endOuid(userDataDir: string): Promise<void> {
       await connection.invoke('ouid:shutdown', []).catch(() => undefined);
       connection.close();
       const deadline = Date.now() + 10_000;
-      while (isRunning(connection.hello.pid) && Date.now() < deadline) await new Promise((r) => setTimeout(r, 100));
+      while (isRunning(connection.hello.pid) && Date.now() < deadline) await new Promise((r) => setTimeout(r, 10));
     } catch {
       // none running under this one
     }

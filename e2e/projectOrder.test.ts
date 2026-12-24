@@ -1,10 +1,10 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, type Page } from '@playwright/test';
 import Database from 'better-sqlite3';
 import { execSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { createTestRepo, endOuid, endStandin, launchApp, standinSsh } from './fixtures';
+import { createTestRepo, endOuid, endStandin, expect, launchApp, skipOuidWait, standinSsh } from './fixtures';
 
 const shownOrder = (page: Page, paths: string[]) =>
   page.evaluate(
@@ -74,6 +74,7 @@ test('project order: a drag in the sidebar holds across a server restart and a r
 
     // The server goes and comes back under the open window, which loads the projects again.
     await endOuid(userData);
+    await skipOuidWait(app);
     await expect.poll(async () => (await standin())?.status, { timeout: 90_000 }).toBe('connected');
     await expect.poll(() => shownOrder(page, all), { timeout: 30_000 }).toEqual(dragged);
 
