@@ -20,6 +20,7 @@ const execFileAsync = promisify(execFile);
 let _userDataPath: string | null = null;
 let _worktreesRoot: string | null = null;
 let _devResourcesRoot: string | null = null;
+let _automationsRoot: string | null = null;
 const _bundledBinaryCache = new Map<string, string>();
 
 /**
@@ -127,6 +128,29 @@ export function setWorktreesRoot(p: string): void {
 
 export function getWorktreesRoot(): string {
   return _worktreesRoot ?? path.join(os.homedir(), 'Ouijit', 'worktrees');
+}
+
+/**
+ * Where automations keep their folders: `~/Ouijit/automations`, shared like
+ * the worktrees. A dev build, or a test given its own worktrees, has its own
+ * ouid, which would run the installed build's automations a second time, so
+ * it keeps them in its own folder.
+ */
+export function getAutomationsRoot(): string {
+  if (_automationsRoot) return _automationsRoot;
+  if (_worktreesRoot) return path.join(path.dirname(_worktreesRoot), 'automations');
+  const userData = getUserDataPath();
+  if (/-dev-[0-9a-f]{8}$/.test(userData)) return path.join(userData, 'automations');
+  return path.join(os.homedir(), 'Ouijit', 'automations');
+}
+
+/** Whether these automations are the installed build's, in the folder every build would otherwise share. */
+export function automationsShared(): boolean {
+  return getAutomationsRoot() === path.join(os.homedir(), 'Ouijit', 'automations');
+}
+
+export function setAutomationsRoot(p: string | null): void {
+  _automationsRoot = p;
 }
 
 export function getUserDataPath(): string {

@@ -55,6 +55,7 @@ const MERGED = new Set([
   'chat:list-cards',
   'card:states',
   'decisions:list',
+  'automations:list',
   'clone:list',
 ]);
 

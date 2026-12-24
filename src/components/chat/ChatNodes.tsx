@@ -24,6 +24,8 @@ import { MessageAttachments } from './MessageAttachments';
 import { useIsHomeChat } from '../../stores/homeChatStore';
 import { useTerminalStore } from '../../stores/terminalStore';
 import { useChatStore } from '../../stores/chatStore';
+import { draftFolder } from '../../chat/automationDraft';
+import { AutomationDraftCard } from '../automations/AutomationDraftCard';
 import { FoldBody } from '../ui/FoldBody';
 import { taskOfKey } from '../../chat/preferences';
 
@@ -732,6 +734,10 @@ export const ChatNodeView = memo(function ChatNodeView({
               ))}
           </SubagentView>
         );
+      }
+      {
+        const folder = draftFolder(node);
+        if (folder) return <AutomationDraftCard folder={folder} />;
       }
       return (
         <ToolCallView node={node} cardId={context.cardId}>

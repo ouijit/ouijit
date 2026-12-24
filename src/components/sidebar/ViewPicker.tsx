@@ -10,6 +10,7 @@ export const VIEW_LABELS: Record<SidebarView, string> = {
   tags: 'Tags',
   tasks: 'Tasks',
   chats: 'Chats',
+  automations: 'Automations',
 };
 
 const VIEW_ICONS: Record<SidebarView, string> = {
@@ -19,6 +20,7 @@ const VIEW_ICONS: Record<SidebarView, string> = {
   tags: 'tag',
   tasks: 'list-checks',
   chats: 'chat-circle',
+  automations: 'lightning',
 };
 
 function ViewIcon({ view }: { view: SidebarView }) {

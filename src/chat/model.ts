@@ -136,7 +136,7 @@ export type ChatNode =
   Exclude<AgentChatNode, AgentUserMessageNode | AgentRequestNode> | UserMessageNode | RequestNode | AskNode;
 
 /** A card's own chat, or one of Chat's conversations, which the API grants Chat's reach. */
-export type ChatRole = 'card' | 'home';
+export type ChatRole = 'card' | 'home' | 'automation';
 
 /** A card's chat, on a task or on its project alone, as a menu lists it to open again. */
 export interface CardChatSummary {
@@ -356,6 +356,7 @@ export function stillWorking(info: Pick<ChatSessionInfo, 'status' | 'background'
 }
 
 /** A turn in progress, or one waiting on an approval, holds a restart: its agent would end with it. */
-export function holdsRestart(info: Pick<ChatSessionInfo, 'status' | 'background'>): boolean {
-  return stillWorking(info) || info.status === 'awaiting';
+/** An automation's run is not waited for: a restart fails it, and the next delivery starts another. */
+export function holdsRestart(info: Pick<ChatSessionInfo, 'status' | 'background' | 'role'>): boolean {
+  return info.role !== 'automation' && (stillWorking(info) || info.status === 'awaiting');
 }

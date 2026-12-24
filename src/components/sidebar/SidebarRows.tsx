@@ -409,7 +409,7 @@ export function ThinkingMark({ sandboxProvider }: { sandboxProvider?: TerminalDi
 }
 
 /** Inbox's reason for listing a session that failed, which elsewhere shows nothing. */
-function FailedMark() {
+export function FailedMark() {
   return (
     <span role="img" aria-label="Failed" className="flex w-3.5 justify-center shrink-0 text-text-tertiary">
       <Icon name="warning-circle" className="w-3 h-3" />

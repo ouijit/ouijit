@@ -7,6 +7,7 @@ import { relativeToCard } from './cardPaths';
 import { Icon } from '../terminal/Icon';
 import { StatusGlyph } from '../terminal/StatusDot';
 import { ChatMarkdown } from './ChatMarkdown';
+import { draftFolder } from '../../chat/automationDraft';
 import {
   ChatNodeList,
   ChatNodeView,
@@ -89,7 +90,7 @@ function turnsOf(nodes: ChatNode[]): Turn[] {
     if (node.kind === 'request' && allowed(node)) continue;
     // Settled otherwise, it is a step the turn took, folded with the rest; only one waiting stands apart.
     const settled = node.kind === 'request' && node.status !== 'pending';
-    if (KEPT.includes(node.kind) && !settled && !isEnding(node)) current.kept.push(node);
+    if ((KEPT.includes(node.kind) && !settled && !isEnding(node)) || draftFolder(node)) current.kept.push(node);
     else if (!isEmptyThought(node)) current.body.push(node);
   }
   return turns;

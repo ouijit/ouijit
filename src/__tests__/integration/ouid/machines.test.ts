@@ -964,6 +964,49 @@ describe('another machine', () => {
     );
     await connection.invoke('chat:unfollow', [`${there}#${followed.task.taskNumber}`]);
     expect(await chat('chat', 'following')).not.toContainEqual(expect.objectContaining({ name: 'Watched there' }));
+
+    // An automation there is looked at there: its failing listing, seen here, leaves Inbox on its own machine.
+    const watcher = (await chat(
+      'automation',
+      'create',
+      'Watch there',
+      '--project',
+      there,
+      '--instructions',
+      'Watch.',
+      '--endpoint',
+      // An ACP agent with no command set fails as it starts, without an agent running there.
+      '--agent',
+      'acp',
+    )) as { id: string };
+    const thereGet = () =>
+      chat('automation', 'get', watcher.id, '--machine', 'standin') as Promise<{
+        state: string;
+        needsYou: boolean;
+      }>;
+    await chat('automation', 'run', watcher.id, '--machine', 'standin');
+    await until(thereGet, (a) => a.state === 'degraded', 'the run there never failed');
+    expect(await thereGet()).toMatchObject({ needsYou: true });
+    const listedHere = ((await connection.invoke('automations:list', [])) as { id: string; folder: string }[]).find(
+      (a) => a.id === watcher.id,
+    )!;
+    expect(listedHere.folder.startsWith('ssh://standin/')).toBe(true);
+    await connection.invoke('automations:seen', [listedHere.folder]);
+    expect(await thereGet()).toMatchObject({ state: 'degraded', needsYou: false });
+    // Failed lists it again, and the CLI dismisses it there too.
+    for (let i = 0; i < 2; i++) {
+      const before = (await chat('automation', 'logs', watcher.id, '--machine', 'standin')) as unknown[];
+      await chat('automation', 'run', watcher.id, '--machine', 'standin');
+      await until(
+        () => chat('automation', 'logs', watcher.id, '--machine', 'standin') as Promise<{ outcome: string }[]>,
+        (runs) => runs.length > before.length && runs[0].outcome !== 'running',
+        'the run there never ended',
+      );
+    }
+    expect(await thereGet()).toMatchObject({ state: 'failed', needsYou: true });
+    expect(await chat('automation', 'dismiss', watcher.id, '--machine', 'standin')).toMatchObject({ needsYou: false });
+    expect(await thereGet()).toMatchObject({ state: 'failed', needsYou: false });
+    await chat('automation', 'delete', watcher.id, '--machine', 'standin');
   }, 120_000);
 
   // Last: it replaces the ouid every test above talks to.

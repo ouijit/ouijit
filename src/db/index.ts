@@ -18,6 +18,7 @@ import { LinearDraftRepo, type LinearDraftRow } from './repos/linearDraftRepo';
 import { DiffLensRepo, type DiffLensRow } from './repos/diffLensRepo';
 import { worktreeKeyPrefix } from '../lens/subjectKeys';
 import { DiffNoteRepo, type DiffNoteRow } from './repos/diffNoteRepo';
+import { AutomationRepo } from './repos/automationRepo';
 import { ChatRepo } from './repos/chatRepo';
 import { DiffFoldRepo, type DiffFoldRow } from './repos/diffFoldRepo';
 import type { ProjectSettings, ScriptHook } from '../projectSettings';
@@ -45,6 +46,7 @@ let linearDraftRepo: LinearDraftRepo | null = null;
 let diffLensRepo: DiffLensRepo | null = null;
 let diffNoteRepo: DiffNoteRepo | null = null;
 let chatRepo: ChatRepo | null = null;
+let automationRepo: AutomationRepo | null = null;
 let diffFoldRepo: DiffFoldRepo | null = null;
 
 function repos() {
@@ -60,6 +62,7 @@ function repos() {
     diffLensRepo = new DiffLensRepo(db);
     diffNoteRepo = new DiffNoteRepo(db);
     chatRepo = new ChatRepo(db);
+    automationRepo = new AutomationRepo(db);
     diffFoldRepo = new DiffFoldRepo(db);
   }
   return {
@@ -73,6 +76,7 @@ function repos() {
     diffLensRepo: diffLensRepo!,
     diffNoteRepo: diffNoteRepo!,
     chatRepo: chatRepo!,
+    automationRepo: automationRepo!,
     diffFoldRepo: diffFoldRepo!,
   };
 }
@@ -91,6 +95,7 @@ export function _resetCacheForTesting(): void {
   diffLensRepo = new DiffLensRepo(db);
   diffNoteRepo = new DiffNoteRepo(db);
   chatRepo = new ChatRepo(db);
+  automationRepo = new AutomationRepo(db);
   diffFoldRepo = new DiffFoldRepo(db);
 }
 
@@ -124,6 +129,8 @@ function rowToTask(row: TaskRow): TaskMetadata {
     ...(row.linear_issue_identifier && { linearIssueIdentifier: row.linear_issue_identifier }),
     ...(row.suggested_branch && { suggestedBranch: row.suggested_branch }),
     ...(row.surface && { surface: row.surface }),
+    ...(row.created_by_run && { createdByRun: row.created_by_run }),
+    ...(row.started_by_run && { startedByRun: row.started_by_run }),
   };
 }
 
@@ -313,6 +320,11 @@ export async function setTaskSurface(
   if (!tr.getByTaskNumber(projectPath, taskNumber)) return { success: false, error: 'Task not found' };
   tr.updateSurface(projectPath, taskNumber, surface);
   return { success: true };
+}
+
+/** A task an automation run created or started records that run. */
+export function setTaskRun(projectPath: string, taskNumber: number, how: 'created' | 'started', runId: string): void {
+  repos().taskRepo.setRun(projectPath, taskNumber, how === 'created' ? 'created_by_run' : 'started_by_run', runId);
 }
 
 export async function setTaskParent(
@@ -903,4 +915,8 @@ export async function reorderScripts(projectPath: string, scriptIds: string[]): 
 
 export function getChatRepo(): ChatRepo {
   return repos().chatRepo;
+}
+
+export function getAutomationRepo(): AutomationRepo {
+  return repos().automationRepo;
 }

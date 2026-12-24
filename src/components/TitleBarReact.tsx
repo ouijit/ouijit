@@ -1,3 +1,4 @@
+import { useAutomationStore } from '../stores/automationStore';
 import { useAppStore, selectIsCloning, type ProjectPage } from '../stores/appStore';
 import { currentHomeChatTitle, useHomeChatStore } from '../stores/homeChatStore';
 import { UNTITLED_CHAT } from '../chat/preferences';
@@ -132,8 +133,15 @@ export function TitleBar() {
   const chatLabel = frontTask ? 'New task chat' : 'New project chat';
   const listView = usePanelStore((s) => s.listView);
   const pageTitle = (page: ProjectPage) => (page === 'pull-requests' ? LIST_TITLES[listView] : PAGE_TITLES[page]);
+  const automationName = useAutomationStore((s) =>
+    selection.kind === 'automation' ? (s.automations.find((a) => a.folder === selection.folder)?.name ?? '') : null,
+  );
   const page =
-    selection.kind === 'page' && !cloning ? pageTitle(selection.page) : selection.kind === 'chat' ? 'Chat' : stackName;
+    selection.kind === 'page' && !cloning
+      ? pageTitle(selection.page)
+      : selection.kind === 'chat'
+        ? 'Chat'
+        : (automationName ?? stackName);
   const showsTerminal = selection.kind === 'terminal';
   const onBoard = selection.kind === 'page' && selection.page === 'board' && !cloning;
   const hasTerminals = useTerminalStore(
@@ -184,6 +192,13 @@ export function TitleBar() {
           <div className="flex items-center ml-1.5 min-w-0">
             <span className="text-[15px] font-semibold text-text-primary leading-none tracking-tight truncate">
               {chatTitle}
+            </span>
+          </div>
+        )}
+        {automationName !== null && !project && (
+          <div className="flex items-center ml-1.5 min-w-0">
+            <span className="text-[15px] font-semibold text-text-primary leading-none tracking-tight truncate">
+              {automationName}
             </span>
           </div>
         )}

@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import type { ScriptHook, TaskWithWorkspace } from '../types';
 import { queuePrompt, settlePrompt, type Pending } from './promptQueue';
 
-export const SIDEBAR_VIEWS = ['projects', 'inbox', 'machines', 'tags', 'tasks', 'chats'] as const;
+export const SIDEBAR_VIEWS = ['projects', 'inbox', 'machines', 'tags', 'tasks', 'chats', 'automations'] as const;
 export type SidebarView = (typeof SIDEBAR_VIEWS)[number];
 
 const LEGACY_VIEWS: Record<string, SidebarView> = { project: 'projects', tag: 'tags' };

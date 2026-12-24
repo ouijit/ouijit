@@ -26,10 +26,10 @@ import {
   type TaskSurface,
 } from '../../chat/preferences';
 
-const PANEL =
+export const PANEL =
   'glass-bevel relative border border-bezel-panel rounded-[14px] overflow-hidden divide-y divide-separator bg-terminal-bg';
 
-function Part({ title, description, children }: { title: string; description?: string; children: ReactNode }) {
+export function Part({ title, description, children }: { title: string; description?: string; children: ReactNode }) {
   return (
     <section>
       <h2 className={`text-sm font-semibold text-text-primary ${description ? 'mb-1' : 'mb-3'}`}>{title}</h2>

@@ -36,6 +36,7 @@ Examples:
   ouijit chat interrupt pty_abc123
   ouijit chat follow 12 --project ~/code/app
   ouijit chat unfollow 12 --project ~/code/app
+  ouijit chat unfollow meza-pr-sentinel
   ouijit chat following`,
     );
 
@@ -165,23 +166,25 @@ Examples:
 
   chat
     .command('follow')
-    .description('Chats only: hear what happens to a task, or a chat with no task, until it is done or unfollowed')
-    .argument('<task-or-chat>', 'a task number, or a chat session id')
+    .description(
+      'Chats only: hear what happens to a task, a chat with no task, or an automation, until it is done or unfollowed',
+    )
+    .argument('<task-chat-or-automation>', 'a task number, a chat session id, or an automation id')
     .action(async (taskOrChat: string) => {
       printJson(await put(await target(taskOrChat), {}));
     });
 
   chat
     .command('unfollow')
-    .description('Chats only: stop hearing about a task or chat')
-    .argument('<task-or-chat>', 'a task number, or a chat session id')
+    .description('Chats only: stop hearing about a task, chat or automation')
+    .argument('<task-chat-or-automation>', 'a task number, a chat session id, or an automation id')
     .action(async (taskOrChat: string) => {
       printJson(await del(await target(taskOrChat)));
     });
 
   chat
     .command('following')
-    .description('Chats only: the tasks and chats this conversation follows')
+    .description('Chats only: the tasks, chats and automations this conversation follows')
     .action(async () => {
       printJson(await get('/api/following'));
     });

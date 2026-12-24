@@ -1,15 +1,25 @@
 import * as path from 'node:path';
 import { getLogger } from '../logger';
-import { getChatRepo, getGlobalSetting, getTaskByNumber, setGlobalSetting } from '../db';
+import { getAutomationRepo, getChatRepo, getGlobalSetting, getTaskByNumber, setGlobalSetting } from '../db';
 import { typedPush } from '../ipc/helpers';
 import { machineNews } from '../ouid/machines';
 import { findChat, findTask } from './lookup';
 import { taskEvents, type TaskStatusChange } from '../taskEvents';
 import { getSessionTaskContext } from '../sessions';
+import { readDefinition } from '../automations/folder';
+import { summarize } from '../automations/service';
 import { chatHost } from './host';
 import { Mailbox, type Check, type Saved } from './mailbox';
 import { announce, loadHomeChatSettings, restartingHomeChat, resumeHomeChat } from './homeChat';
-import { taskKey, taskOfKey, type FollowerNews, type TaskRef, type WakeEvent } from './preferences';
+import {
+  automationKey,
+  automationOfKey,
+  taskKey,
+  taskOfKey,
+  type FollowerNews,
+  type TaskRef,
+  type WakeEvent,
+} from './preferences';
 import {
   pendingRequests,
   type ChatAnswer,
@@ -34,6 +44,10 @@ export async function chatSubject(id: string): Promise<string | null> {
   const info = await findChat(id);
   if (!info) return sessionTask(id) ? sessionSubject(id) : null;
   return info.taskId != null ? taskKey(info.projectPath, info.taskId) : id;
+}
+
+export async function followSubject(id: string): Promise<string | null> {
+  return (await chatSubject(id)) ?? (readDefinition(id) ? automationKey(id) : null);
 }
 
 export async function taskName(projectPath: string, taskNumber: number): Promise<string> {
@@ -155,10 +169,12 @@ export function taskSubject(task: TaskRef): string {
   return taskKey(task.projectPath, task.taskNumber);
 }
 
-/** A task's chat is heard about as its task, so a restarted session is still the work Chat set going. */
+/** A task's chat is heard about as its task, and an automation's run as its automation, so a new session is still the work Chat set going. */
 export function sessionSubject(id: string): string {
   const task = sessionTask(id);
-  return task ? taskSubject(task) : id;
+  if (task) return taskSubject(task);
+  const run = chatHost.roleOf(id) === 'automation' ? getAutomationRepo().runBySession(id) : undefined;
+  return run ? automationKey(run.automation_id) : id;
 }
 
 /**
@@ -171,7 +187,9 @@ export function sessionSubject(id: string): string {
 export function follow(by: string | null, subject: string, told?: { text: string; note: WakeNote }): void {
   // Called after the work it records has been done, which a failure here must not undo.
   try {
-    const to = by && chatHost.roleOf(by) !== null ? by : null;
+    const role = by ? chatHost.roleOf(by) : null;
+    // An automation's run ends with its turn, so what it sets going is followed by nobody, as a terminal's is.
+    const to = role && role !== 'automation' ? by : null;
     // Working on its own task, or messaging itself, is not setting anyone work.
     if (by && (subject === by || subject === sessionSubject(by))) return;
     // One of Chat's conversations works for the user alone.
@@ -201,6 +219,8 @@ async function takenOver(subject: string, by: string | null): Promise<{ text: st
 }
 
 async function describeSubject(subject: string): Promise<[string, string]> {
+  const automation = automationOfKey(subject);
+  if (automation) return [`the automation ${automation}`, automation];
   const task = taskOfKey(subject);
   if (task) {
     return Promise.all([describeTask(task.projectPath, task.taskNumber), taskName(task.projectPath, task.taskNumber)]);
@@ -263,7 +283,9 @@ export function unfollow(subject: string): void {
 }
 
 export type Followed =
-  { task: number; project: string; name: string; status: string } | { chat: string; label: string; status: string };
+  | { task: number; project: string; name: string; status: string }
+  | { chat: string; label: string; status: string }
+  | { automation: string; name: string; status: string };
 
 /** Listed for what is on a machine that cannot be reached, which is still followed once it can. */
 const UNREACHABLE = 'unreachable';
@@ -272,6 +294,13 @@ const UNREACHABLE = 'unreachable';
 export async function following(conversation: string): Promise<Followed[]> {
   const out: Followed[] = [];
   for (const subject of getChatRepo().following(conversation)) {
+    const automation = automationOfKey(subject);
+    if (automation) {
+      const def = readDefinition(automation);
+      if (def) out.push({ automation, name: def.name, status: summarize(def).state });
+      else unfollow(subject);
+      continue;
+    }
     const ref = taskOfKey(subject);
     if (ref) {
       const task = await findTask(ref.projectPath, ref.taskNumber).catch(() => undefined);
@@ -428,7 +457,8 @@ export function installHomeChatWakes(): void {
           wakeLog.warn('unread senders not told', { sessionId, error: String(error) }),
         );
       }
-      if (busy(before) && event.patch.status === 'idle') {
+      // A run's turn is the run, whose outcome the runner tells.
+      if (busy(before) && event.patch.status === 'idle' && info.role !== 'automation') {
         void Promise.all([describeSession(info), sessionName(info)]).then(([who, name]) =>
           wakeFollower(
             'turnEnded',

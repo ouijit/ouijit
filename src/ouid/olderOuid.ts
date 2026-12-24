@@ -15,7 +15,7 @@ export async function cardSessionsOfOlder(call: Call): Promise<CardSession[]> {
       .map(([id]) => (call('chat:snapshot', [id]) as Promise<ChatSnapshot | null>).catch(() => null)),
   );
   return [
-    ...live.filter((info) => info.role !== 'home').map((info) => ({ info, live: true })),
+    ...live.filter((info) => info.role === 'card').map((info) => ({ info, live: true })),
     ...stopped.flatMap((snapshot) => (snapshot ? [{ info: snapshot.info, live: false }] : [])),
   ];
 }

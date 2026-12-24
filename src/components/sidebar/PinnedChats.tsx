@@ -7,14 +7,17 @@ import { useHomeChatStore } from '../../stores/homeChatStore';
 import { useTerminalStore } from '../../stores/terminalStore';
 import { useAppStore } from '../../stores/appStore';
 import { useWaitingPlaces } from '../waiting/placement';
+import { useAutomationStore, waitsOnYou } from '../../stores/automationStore';
+import { automationOfPin, automationPin } from '../../chat/preferences';
 import { HomeChatRow, PinnedProjectChatRow } from './SidebarRows';
+import { AutomationRow } from './AutomationRow';
 
 /** Pins shown before the list scrolls inside the band. */
 const PINS_SHOWN = 5;
 const ROW_HEIGHT = 28;
 const FADE = 20;
 
-/** The pins the band shows: none with Chat off, and a project chat only while it is open. */
+/** The pins the band shows: none with Chat off, and a project chat or an automation only while it is there. */
 export function useShownPins(): string[] {
   const enabled = useHomeChatStore((s) => s.enabled);
   const pinned = useHomeChatStore((s) => s.pinnedIds);
@@ -24,9 +27,17 @@ export function useShownPins(): string[] {
       pinned.filter((id) => s.displayStates[id]?.surface === 'chat' && s.displayStates[id].taskId == null),
     ),
   );
+  const automations = useAutomationStore(
+    useShallow((s) => pinned.filter((id) => s.automations.some((a) => a.folder === automationOfPin(id)))),
+  );
   return useMemo(
-    () => (enabled ? pinned.filter((id) => projectChats.includes(id) || chats.some((chat) => chat.id === id)) : []),
-    [enabled, pinned, chats, projectChats],
+    () =>
+      enabled
+        ? pinned.filter(
+            (id) => projectChats.includes(id) || automations.includes(id) || chats.some((chat) => chat.id === id),
+          )
+        : [],
+    [enabled, pinned, chats, projectChats, automations],
   );
 }
 
@@ -42,7 +53,13 @@ export function PinnedChats({ ids }: { ids: string[] }) {
   const current = useHomeChatStore((s) => s.currentId);
   const onChat = useAppStore((s) => s.selection.kind === 'chat');
   const capped = order.length > PINS_SHOWN;
-  const bold = useCallback((id: string) => !!unread[id] || waiting.includes(id), [unread, waiting]);
+  const waitingAutomations = useAutomationStore(
+    useShallow((s) => s.automations.filter(waitsOnYou).map((a) => automationPin(a.folder))),
+  );
+  const bold = useCallback(
+    (id: string) => !!unread[id] || waiting.includes(id) || waitingAutomations.includes(id),
+    [unread, waiting, waitingAutomations],
+  );
 
   const measure = useCallback(() => {
     const el = list.current;
@@ -124,10 +141,13 @@ export function PinnedChats({ ids }: { ids: string[] }) {
 function PinnedRow({ id }: { id: string }) {
   const { listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id });
   const projectChat = !useHomeChatStore((s) => s.chats.some((chat) => chat.id === id));
+  const automation = useAutomationStore((s) => s.automations.find((a) => a.folder === automationOfPin(id)));
   const style = isDragging ? { opacity: 0.5 } : undefined;
   return (
     <div ref={setNodeRef} style={{ transform: CSS.Transform.toString(transform), transition }}>
-      {projectChat ? (
+      {automation ? (
+        <AutomationRow a={automation} tiled pinned rowProps={listeners} style={style} />
+      ) : projectChat ? (
         <PinnedProjectChatRow ptyId={id} rowProps={listeners} style={style} />
       ) : (
         <HomeChatRow id={id} pinned rowProps={listeners} style={style} />

@@ -23,7 +23,16 @@ import { openTaskSheet } from '../utils/openTaskComposer';
 import { ROW_BUTTON, ROW_IDLE, rowButtonState, useOnScreen, useShownPtyId } from './sidebar/SidebarRows';
 import { PinnedChats, useShownPins } from './sidebar/PinnedChats';
 import { VIEW_LABELS, ViewPicker } from './sidebar/ViewPicker';
-import { ChatsView, InboxView, MachinesView, ProjectsView, TagsView, TasksView } from './sidebar/SidebarViews';
+import {
+  AutomationsView,
+  ChatsView,
+  InboxView,
+  MachinesView,
+  ProjectsView,
+  TagsView,
+  TasksView,
+} from './sidebar/SidebarViews';
+import { openAutomationSheet } from './automations/AutomationSheet';
 
 // Off a Mac the window keeps its own title bar, so nothing here makes room for traffic lights.
 const isMac = navigator.platform.toLowerCase().includes('mac');
@@ -241,6 +250,7 @@ function ViewArea({
         {view === 'tags' && <TagsView newTag={newTag} onNewTagDone={() => setNewTag(false)} />}
         {view === 'tasks' && <TasksView />}
         {view === 'chats' && <ChatsView />}
+        {view === 'automations' && <AutomationsView />}
       </section>
     </div>
   );
@@ -276,6 +286,8 @@ function useViewPlus(
         : null;
     case 'chats':
       return chatEnabled ? { label: 'New chat', run: () => void newHomeChat() } : null;
+    case 'automations':
+      return { label: 'New automation', run: () => openAutomationSheet() };
   }
 }
 

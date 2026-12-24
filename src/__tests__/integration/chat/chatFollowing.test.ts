@@ -18,6 +18,8 @@ import { installHomeChatWakes, onChatWanted } from '../../../chat/wake';
 import { homeChatState, installHomeChat } from '../../../chat/homeChat';
 import { getDriver } from '../../../chat/drivers';
 import { HOME_CHAT_SETTING_KEYS, UNTITLED_CHAT } from '../../../chat/preferences';
+import { createAutomation } from '../../../automations/service';
+import { setAutomationsRoot } from '../../../paths';
 import type { ChatSnapshot, UserMessageNode } from '../../../chat/model';
 import { loadCassette, loadCassettes, recording, recordingSpawn, replayingSpawn } from './cassette';
 
@@ -93,6 +95,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await chatHost.stopAll();
   await stopHookServer();
+  setAutomationsRoot(null);
   process.env.PATH = originalPath;
   delete process.env.CLAUDE_CONFIG_DIR;
 });
@@ -209,6 +212,24 @@ describe('following', () => {
       );
       token = issueToken(PROJECT_CHAT, 'host');
       expect((await api('POST', `chats/${TASK_CHAT}/messages`, { text: 'Hello?' })).status).toBe(409);
+
+      // An automation is followed and unfollowed by its id, as a chat is.
+      setAutomationsRoot(fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-following-automations-')));
+      const sentinel = await createAutomation({
+        name: 'PR sentinel',
+        agent: 'claude',
+        sandbox: 'none',
+        triggers: [{ kind: 'endpoint' }],
+        instructions: 'Watch the pull requests.',
+      });
+      token = issueToken(PROJECT_CHAT, 'host');
+      const automations = async () =>
+        ((await api('GET', 'following')).data as { automation?: string }[]).filter((f) => f.automation);
+      expect((await api('PUT', `following/chats/${sentinel.id}`, {})).status).toBe(200);
+      expect(await automations()).toEqual([{ automation: sentinel.id, name: 'PR sentinel', status: 'active' }]);
+      expect((await api('DELETE', `following/chats/${sentinel.id}`)).status).toBe(200);
+      expect(await automations()).toEqual([]);
+      expect((await api('PUT', 'following/chats/no-such-thing', {})).status).toBe(404);
 
       // A chat deleted takes what it followed with it.
       token = issueToken(PROJECT_CHAT, 'host');

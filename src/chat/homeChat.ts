@@ -5,11 +5,14 @@ import * as path from 'node:path';
 import { deleteGlobalSetting, getChatRepo, getGlobalSetting, setGlobalSetting } from '../db';
 import { getLogger } from '../logger';
 import { homeChatDir } from './homeChatDir';
+import { readDefinition } from '../automations/folder';
+import { isValidId } from '../automations/definition';
 import { trashItem } from '../platform';
 import { chatHost, isProjectChat } from './host';
 import { findChat } from './lookup';
 import { HOME_CHAT_INSTRUCTIONS } from './homeChatInstructions';
 import {
+  automationOfPin,
   CHAT_SETTING_KEYS,
   HOME_CHAT_ID_PREFIX,
   HOME_CHAT_SETTING_KEYS,
@@ -36,6 +39,12 @@ export function isHomeChat(id: string): boolean {
 
 export function isPinnable(id: string): boolean {
   if (isHomeChat(id)) return true;
+  const folder = automationOfPin(id);
+  // Another machine's is pinned here on its word; it drops from the band once that machine no longer lists it.
+  if (folder) {
+    const id = path.basename(folder);
+    return folder.startsWith('ssh://') || (isValidId(id) && readDefinition(id)?.project === null);
+  }
   const row = getChatRepo().get(id);
   return isProjectChat(row) && !row.trashed_at;
 }

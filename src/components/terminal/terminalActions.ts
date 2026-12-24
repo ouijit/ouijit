@@ -597,6 +597,15 @@ function noteHookFailure(instance: RegisteredTerminal, panelId: string, exitCode
     `The ${panel.hookType ?? 'run'} hook on ${instance.label} failed`,
     instance.taskId != null ? { projectPath: instance.projectPath, taskNumber: instance.taskId } : null,
   );
+  if (panel.hookType) {
+    void window.api.automations.hookFailed(
+      instance.projectPath,
+      instance.taskId ?? null,
+      panel.hookType,
+      instance.label,
+      exitCode,
+    );
+  }
 }
 
 async function _spawnRunnerInner(instance: RegisteredTerminal, panelId: string): Promise<void> {

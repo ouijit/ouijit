@@ -5,6 +5,7 @@ import { App, Launch } from './App';
 import { connectToOuid, useLaunchStore } from './stores/launchStore';
 import { initIcons } from './utils/icons';
 import { initChat } from './components/chat/chatActions';
+import { listenForAutomations } from './stores/automationStore';
 import { openTerminalLink } from './links/terminalLink';
 import { initThemeSync, initTheme } from './theme/themeManager';
 import { useAppStore } from './stores/appStore';
@@ -29,6 +30,7 @@ void connectToOuid().then(() => initTheme());
 initIcons();
 trackWindowFocus();
 initChat();
+listenForAutomations();
 installNavigationHistory();
 setTerminalLinkOpener(openTerminalLink);
 

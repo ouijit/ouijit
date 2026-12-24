@@ -160,25 +160,7 @@ export async function reorderTaskWithHooks(
 
 /** A stored task plus its resolved worktree, in the shape the renderer takes. */
 function toTaskWithWorkspace(task: TaskMetadata, worktree: WorktreeInfo | undefined): TaskWithWorkspace {
-  return {
-    taskNumber: task.taskNumber,
-    name: task.name,
-    status: task.status,
-    branch: task.branch,
-    worktreePath: worktree?.path || task.worktreePath,
-    createdAt: task.createdAt,
-    closedAt: task.closedAt,
-    mergeTarget: task.mergeTarget,
-    prompt: task.prompt,
-    order: task.order,
-    parentTaskNumber: task.parentTaskNumber,
-    githubPrNumber: task.githubPrNumber,
-    githubIssueNumber: task.githubIssueNumber,
-    linearIssueId: task.linearIssueId,
-    linearIssueIdentifier: task.linearIssueIdentifier,
-    suggestedBranch: task.suggestedBranch,
-    surface: task.surface,
-  };
+  return { ...task, worktreePath: worktree?.path || task.worktreePath };
 }
 
 /**

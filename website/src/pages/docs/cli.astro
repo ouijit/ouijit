@@ -281,15 +281,73 @@ ouijit chat send pty_abc123 "also update the docs"
 ouijit chat send pty_abc123 --interrupt "stop, the tests are already fixed"
 ouijit chat interrupt pty_abc123</code></pre>
   <p>
-    A chat hears about the tasks and chats it follows, and nothing else. Starting one, opening a chat on it or messaging
+    A chat hears about the tasks, chats and automations it follows, and nothing else. Starting one, opening a chat on it or messaging
     it follows it, until it is done or someone else does one of those, you included. A message to the chat that follows
     the sender, or opened it, or to one of Chat's conversations, is a report back and follows nothing.
   </p>
   <pre class="glass-bevel"><code>ouijit chat follow 12 --project ~/code/app     # chats only
 ouijit chat follow pty_abc123                 # a chat with no task, by its id
 ouijit chat unfollow 12 --project ~/code/app
+ouijit chat unfollow meza-pr-sentinel         # an automation, by its id
 ouijit chat following                         # what this conversation follows
 ouijit chat restore home-1f2e                 # a Chat conversation back from the trash</code></pre>
+
+  <h2 id="automations">Automations</h2>
+  <p>
+    An automation is a command, standing instructions, or both, plus triggers: schedules, Ouijit events, and an
+    endpoint anything can call. Each trigger wakes a short, fresh run. With instructions, an agent reads its notes, does
+    the work, rewrites its notes and ends. A command alone runs with no agent at all. Runs are ordinary agent sessions, on the host or in the sandbox by the project's default, and
+    keep going while the app is closed. Without <code>--project</code> an automation stands on its own.
+  </p>
+  <pre class="glass-bevel"><code>ouijit automation create "Watch CI on main" --project . --every 5m --instructions - &lt; ci.md
+ouijit automation create "Review handoff" --project . --on task-moved --in app --to in_review --instructions -
+ouijit automation create "Disk space" --every 1h --run 'df -h / | tail -1'
+ouijit automation create "Fix red main" --project . --every 5m --run 'gh run list -b main -s failure -L 1 --json databaseId --jq ".[]"' --instructions -
+ouijit automation create "Morning brief" --at "weekdays 8:00" --agent codex --instructions -
+ouijit automation create "File inbox" --endpoint --url --keep-running 'fswatch ~/Inbox | while read f; do ouijit automation trigger file-inbox --payload "$f" --id "$f"; done' --instructions -
+ouijit automation create "Review PRs" --project . --on pr-changed --change review-requested --trial --instructions -
+ouijit automation list                        # state, next and last runs; --standalone, --machine &lt;name&gt;
+ouijit automation get review-handoff          # definition, triggers in words, notes
+ouijit automation edit review-handoff --time-limit 30
+ouijit automation run review-handoff          # run now
+ouijit automation pause review-handoff
+ouijit automation resume review-handoff       # clears Degraded and Failed
+ouijit automation dismiss review-handoff      # takes an unseen Degraded or Failed out of Inbox
+ouijit automation logs review-handoff --deliveries
+ouijit automation trigger file-inbox --payload - --id evt_1QhT8aKx   # → {status: accepted|duplicate|capped|refused|paused}
+ouijit automation secret file-inbox --rotate  # the URL's bearer secret, shown once
+ouijit automation delete review-handoff</code></pre>
+  <p>
+    Events are <code>task-moved</code> (<code>--to</code> a column), <code>turn-ended</code>, <code>asked</code>,
+    <code>hook-failed</code> (<code>--hook</code>) and <code>pr-changed</code> (<code>--change</code>, <code>--mine</code>),
+    each in a project given with <code>--in</code>, or any. A call's <code>--id</code> makes a repeat within 24 hours a
+    duplicate; an automation accepts 30 deliveries an hour unless <code>--cap</code> says otherwise. A payload reaches the
+    run as untrusted data, never as instructions. With <code>--url</code> the endpoint also answers at
+    <code>http://127.0.0.1:7591/automations/&lt;id&gt;</code> with a bearer secret; <code>--listen tailnet</code> opens it
+    to the tailnet.
+  </p>
+  <p>
+    A <code>--run</code> command runs first, with <code>sh -c</code> in the same place and sandbox, any payload in
+    <code>$OUIJIT_PAYLOAD</code> and what woke it in <code>$OUIJIT_WOKE</code>. Alone, it is Done on exit 0, its line
+    the last line of its output, and Failed otherwise. With instructions, the agent wakes only when the command exits 0
+    having printed something, and reads what it printed; with nothing printed the run is Done, "Nothing to do".
+    <code>edit --run ""</code> removes the command.
+  </p>
+  <p>
+    Each delivery and run in <code>automation logs</code> names its <code>caller</code>: the terminal or chat a call
+    or event came from, or the automation run, or kept command, that made it. A schedule, the URL and the app name no
+    one. A task an automation run creates or starts says so in <code>createdByRun</code> and
+    <code>startedByRun</code>.
+  </p>
+  <p>
+    Ouijit doesn't deliver what a run finds. The instructions say where its results go, using what already exists:
+    a task card, a draft review comment, a pull request, <code>ouijit chat send</code> to Chat, or another tool. A
+    run ends Done, shown by the first line of the agent's last message, or Failed. Inbox shows an automation only while
+    a run waits on your answer to an approval, which answering clears, or once it turns Degraded or Failed, which
+    <code>dismiss</code>, opening its page or Dismiss on its row clears until it next fails. Sleep is never a failure: the time limit counts only
+    awake time, no run starts while the machine sleeps or in a dark wake, and a run cut off by sleep ends
+    Interrupted. So does one cut off by Ouijit restarting or updating.
+  </p>
 
   <h2 id="scripts">Scripts</h2>
   <p>

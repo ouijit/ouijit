@@ -86,6 +86,7 @@ function liveChats(): LiveChat[] {
   const now = Date.now();
   return chatHost
     .list()
+    .filter((info) => info.role !== 'automation')
     .filter((info) => info.status !== 'exited' || now - (endedAt.get(info.id) ?? -Infinity) < DOWN_GRACE_MS)
     .map((info) => ({ id: info.id, midTurn: holdsRestart(info) }));
 }

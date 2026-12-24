@@ -108,9 +108,9 @@ export class ChatHost {
     }
   }
 
-  /** Every running chat but Chat's, and these cards' stored ones, without their transcripts. */
+  /** Every running card's chat, and these cards' stored ones, without their transcripts. */
   cardSessions(cardIds: string[]): CardSession[] {
-    const live = this.list().filter((info) => info.role !== 'home');
+    const live = this.list().filter((info) => info.role === 'card');
     const stopped = cardIds.flatMap((id) => {
       const row = this.sessions.has(id) ? undefined : storedRow(id);
       return row ? [storedInfo(row)] : [];

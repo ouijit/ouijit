@@ -1,7 +1,7 @@
 import { openAgentLogin } from '../machines/machineActions';
 import { machineHostOf } from '../../stores/machineStore';
 import { useUnavailable } from '../machines/machineState';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { readTranscript, useChatStore } from '../../stores/chatStore';
 import { useProjectStore } from '../../stores/projectStore';
 import { terminalInstances } from '../terminal/terminalRegistry';
@@ -112,9 +112,22 @@ async function restart(info: ChatSessionInfo): Promise<void> {
 }
 
 /** `page` sits on the window's own background, as the board does; `card` is the surface inside a terminal card. */
-export function ChatView({ cardId, surface = 'card' }: { cardId: string; surface?: 'card' | 'page' }) {
+export function ChatView({
+  cardId,
+  surface = 'card',
+  readOnly = false,
+  header,
+}: {
+  cardId: string;
+  surface?: 'card' | 'page';
+  /** An automation's run: read, and its requests answered, but nothing sent to it. */
+  readOnly?: boolean;
+  header?: ReactNode;
+}) {
   const session = useSession(cardId);
-  useLayoutEffect(() => void wakeDormantChat(cardId), [cardId]);
+  useLayoutEffect(() => {
+    if (!readOnly) void wakeDormantChat(cardId);
+  }, [cardId, readOnly]);
   const nodes = session?.nodes;
   const lastSent = nodes?.findLast((node) => node.kind === 'user_message' && !node.wake)?.id;
   const root = useRef<HTMLDivElement>(null);
@@ -185,14 +198,24 @@ export function ChatView({ cardId, surface = 'card' }: { cardId: string; surface
     () => ({
       cardId,
       children,
-      canEdit: Boolean(info?.capabilities.rewind && info.status === 'idle'),
+      canEdit: Boolean(!readOnly && info?.capabilities.rewind && info.status === 'idle'),
       inBar: bar.shown,
       atBottom,
       leaveBottom,
       onEdit: (node) => useChatStore.getState().startEdit(cardId, node),
       editingFrom: editing?.messageId,
     }),
-    [cardId, children, info?.capabilities.rewind, info?.status, bar.shown, atBottom, leaveBottom, editing?.messageId],
+    [
+      cardId,
+      children,
+      readOnly,
+      info?.capabilities.rewind,
+      info?.status,
+      bar.shown,
+      atBottom,
+      leaveBottom,
+      editing?.messageId,
+    ],
   );
 
   if (!session || !info) {
@@ -217,6 +240,7 @@ export function ChatView({ cardId, surface = 'card' }: { cardId: string; surface
           ref={content}
           className={`mx-auto max-w-[52rem] min-w-0 px-6 pt-14 pb-12 flex flex-col gap-3 ${stale ? 'opacity-55' : ''}`}
         >
+          {header}
           {surface === 'card' && top.length === 0 && !['starting', 'error', 'exited'].includes(info.status) && (
             <div className="text-sm text-text-tertiary">{CHAT_AGENT_LABELS[info.agent]} is ready.</div>
           )}
@@ -232,7 +256,7 @@ export function ChatView({ cardId, surface = 'card' }: { cardId: string; surface
               hidden={hidden}
             />
           </ChatSessionContext.Provider>
-          <StatusLine info={info} cardId={cardId} quiet={surface === 'page'} />
+          {!readOnly && <StatusLine info={info} cardId={cardId} quiet={surface === 'page'} />}
         </div>
       </div>
       {surface === 'page' && (
@@ -243,9 +267,13 @@ export function ChatView({ cardId, surface = 'card' }: { cardId: string; surface
       )}
       <div className="relative mx-auto w-full max-w-[52rem]">
         <JumpToLatest away={away} onJump={toBottom} root={root} />
-        <ManagedTasks conversation={cardId} />
-        <WaitingArea at={cardId} />
-        <ChatComposer cardId={cardId} info={info} focusRef={setFocus} />
+        {!readOnly && (
+          <>
+            <ManagedTasks conversation={cardId} />
+            <WaitingArea at={cardId} />
+            <ChatComposer cardId={cardId} info={info} focusRef={setFocus} />
+          </>
+        )}
       </div>
     </div>
   );

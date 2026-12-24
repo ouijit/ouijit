@@ -20,6 +20,7 @@ import {
   saveScript,
   deleteScript,
   getTaskByNumber,
+  setTaskRun,
   getGlobalSetting,
   getReviewDraft,
   findLinearDraft,
@@ -42,6 +43,7 @@ import {
   CHAT_HOOK_TYPES,
   isChatHookType,
   taskOpeningKey,
+  automationKey,
   parseTaskOpening,
   parseChatSettings,
   taskChatAgent,
@@ -134,6 +136,7 @@ import {
   carryOnHint,
   chatSubject,
   follow,
+  followSubject,
   following,
   quietMove,
   reportsTo,
@@ -178,6 +181,18 @@ import {
   type SandboxPlacement,
   type SandboxSpec,
 } from '../sandbox/types';
+import * as automationApi from '../automations/api';
+import { callerOf } from '../automations/caller';
+import { apiCaller } from '../apiCaller';
+import {
+  AutomationError,
+  deleteAutomation,
+  listAutomations,
+  requireDefinition,
+  rotateSecret,
+  seeAutomation,
+  viewOf,
+} from '../automations/service';
 import { resolveSandbox } from '../sandbox/resolve';
 import { sandboxCliAccessFor } from '../sandbox/cliAccess';
 import { isCaptureMode } from '../capture/captureMode';
@@ -475,6 +490,24 @@ function parseWakes(value: unknown): Partial<Record<WakeEvent, boolean>> | undef
  */
 function hostOnly(r: Pick<ParsedRequest, 'auth'>): void {
   if (r.auth.sandboxed) throw new HttpError(403, 'Forbidden');
+}
+
+/** A body only the host may send. */
+function hostOwned(r: Pick<ParsedRequest, 'auth' | 'body'>): Record<string, unknown> {
+  hostOnly(r);
+  return r.body;
+}
+
+/** A payload of 256 KB, escaped into JSON, with room for the rest of the body. */
+const MAX_TRIGGER_BYTES = 2 * 1024 * 1024;
+
+async function automationCall<T>(fn: () => T | Promise<T>): Promise<T> {
+  try {
+    return await fn();
+  } catch (error) {
+    if (error instanceof AutomationError) throw new HttpError(error.status, error.message);
+    throw error;
+  }
 }
 
 /** Why an agent asks, in a line or two: anything longer is cut. */
@@ -2058,8 +2091,8 @@ const routes: Route[] = [
     'PUT',
     'following/chats/:id',
     async (r) => {
-      const subject = await chatSubject(r.segments[2]);
-      if (!subject) throw new HttpError(404, `No chat ${r.segments[2]}`);
+      const subject = await followSubject(r.segments[2]);
+      if (!subject) throw new HttpError(404, `No chat or automation ${r.segments[2]}`);
       follow(chatCaller(r), subject);
       return { success: true };
     },
@@ -2071,7 +2104,7 @@ const routes: Route[] = [
     'following/chats/:id',
     async (r) => {
       chatCaller(r);
-      unfollow((await chatSubject(r.segments[2]).catch(() => null)) ?? r.segments[2]);
+      unfollow((await followSubject(r.segments[2]).catch(() => null)) ?? r.segments[2]);
       return { success: true };
     },
     true,
@@ -2135,6 +2168,103 @@ const routes: Route[] = [
     MAX_ICON_REQUEST_BYTES,
   ),
   route('DELETE', 'projects/icon', (r) => projectIconChange(clearProjectIcon(requireProject(r.query))), true),
+
+  // ── Automations ──────────────────────────────────────────────────
+  // A standalone automation on another machine is named by ?machine=ssh://<host>/, which runApi forwards.
+  route(
+    'GET',
+    'automations',
+    (r) =>
+      automationCall(() =>
+        listAutomations({
+          ...(r.query.get('project') && { project: r.query.get('project')! }),
+          standalone: r.query.has('standalone'),
+        }),
+      ),
+    false,
+    READ,
+  ),
+  route(
+    'POST',
+    'automations',
+    (r) =>
+      automationCall(async () => {
+        const created = await automationApi.create(hostOwned(r), callerOf(r.auth.ptyId));
+        if (r.auth.ptyId && chatHost.isLive(r.auth.ptyId)) follow(r.auth.ptyId, automationKey(created.id));
+        return created;
+      }),
+    true,
+  ),
+  route('GET', 'automations/:id', (r) => automationCall(() => viewOf(requireDefinition(r.segments[1]))), false, READ),
+  route('PATCH', 'automations/:id', (r) => automationCall(() => automationApi.edit(r.segments[1], hostOwned(r))), true),
+  route(
+    'DELETE',
+    'automations/:id',
+    (r) =>
+      automationCall(async () => {
+        hostOnly(r);
+        const deleted = await deleteAutomation(r.segments[1]);
+        unfollow(automationKey(r.segments[1]));
+        return deleted;
+      }),
+    true,
+  ),
+  route(
+    'POST',
+    'automations/:id/create',
+    (r) => automationCall(() => (hostOnly(r), automationApi.confirm(r.segments[1], r.body))),
+    true,
+  ),
+  route(
+    'POST',
+    'automations/:id/pause',
+    (r) => automationCall(() => (hostOnly(r), automationApi.pause(r.segments[1]))),
+    true,
+  ),
+  route('POST', 'automations/:id/dismiss', (r) => automationCall(() => seeAutomation(r.segments[1])), true),
+  route(
+    'POST',
+    'automations/:id/resume',
+    (r) => automationCall(() => (hostOnly(r), automationApi.resume(r.segments[1]))),
+    true,
+  ),
+  route(
+    'POST',
+    'automations/:id/run',
+    (r) =>
+      automationCall(
+        () => (
+          hostOnly(r),
+          automationApi.runNow(
+            r.segments[1],
+            typeof r.body.text === 'string' ? r.body.text : undefined,
+            callerOf(r.auth.ptyId),
+          )
+        ),
+      ),
+    true,
+  ),
+  route(
+    'POST',
+    'automations/:id/trigger',
+    (r) => automationCall(() => automationApi.trigger(r.segments[1], r.body, 'cli', undefined, callerOf(r.auth.ptyId))),
+    true,
+    READ,
+    MAX_TRIGGER_BYTES,
+  ),
+  route(
+    'GET',
+    'automations/:id/logs',
+    (r) => automationCall(() => automationApi.logs(r.segments[1], r.query)),
+    false,
+    READ,
+  ),
+  route(
+    'POST',
+    'automations/:id/secret',
+    (r) => automationCall(() => (hostOnly(r), rotateSecret(r.segments[1]))),
+    true,
+  ),
 
   // ── Scripts ──────────────────────────────────────────────────────
   route('GET', 'scripts', (r) => {
@@ -2778,16 +2908,19 @@ export async function runApi(
   }
 
   try {
-    let result = await matched.route.handler({
-      method,
-      segments,
-      query: call.query,
-      body,
-      auth: caller,
-    });
+    let result = await apiCaller.run(caller.ptyId, () =>
+      matched.route.handler({
+        method,
+        segments,
+        query: call.query,
+        body,
+        auth: caller,
+      }),
+    );
     if (caller.scope === 'host' && LISTED_ACROSS_MACHINES.has(`${method} ${apiPath}`)) {
       result = [...(result as unknown[]), ...(await listAcrossMachines({ ...call, query: [...call.query] }))];
     }
+    recordRunOnTask(call, caller, result);
     // One a chat starts, its chats start in that chat's mode.
     const started = startedTask(call, result);
     if (started && caller.ptyId && chatHost.isLive(caller.ptyId)) chatHost.openedBy(taskSubject(started), caller.ptyId);
@@ -2935,6 +3068,21 @@ function startedTask(call: ApiCall, result: unknown): TaskRef | null {
   return { projectPath: call.query.get('project') ?? '', taskNumber: started.task.taskNumber };
 }
 
+/** A task an automation run's agent or command creates or starts records that run. */
+function recordRunOnTask(call: ApiCall, caller: SandboxCaller, result: unknown): void {
+  const { method, segments } = call;
+  const creating = method === 'POST' && segments[0] === 'tasks' && (segments.length === 1 || segments[1] === 'start');
+  const starting = isTaskStartRoute(method, segments);
+  if (!creating && !starting) return;
+  const done = result as { success?: boolean; task?: { taskNumber?: number } } | null;
+  if (!done?.success || typeof done.task?.taskNumber !== 'number') return;
+  const run = callerOf(caller.ptyId)?.run;
+  if (!run) return;
+  const project = call.query.get('project') ?? '';
+  if (creating) setTaskRun(project, done.task.taskNumber, 'created', run);
+  if (starting) setTaskRun(project, done.task.taskNumber, 'started', run);
+}
+
 /** A task a caller starts, or a chat it opens or messages, it follows, on whichever machine that is. */
 async function followWhatItSetGoing(call: ApiCall, caller: SandboxCaller, result: unknown): Promise<void> {
   const { method, segments } = call;
@@ -2956,4 +3104,4 @@ async function followWhatItSetGoing(call: ApiCall, caller: SandboxCaller, result
 const KEPT_HERE = new Set(['following', 'ask']);
 
 /** Listings a call from here answers for every machine, as the window shows them. */
-const LISTED_ACROSS_MACHINES = new Set(['GET terminals', 'GET chats', 'GET projects']);
+const LISTED_ACROSS_MACHINES = new Set(['GET terminals', 'GET chats', 'GET projects', 'GET automations']);
