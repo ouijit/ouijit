@@ -127,6 +127,24 @@ const noUnusedDefaults = rule(
   },
 );
 
+/** no-unused-vars passes over type parameters and imports inside `declare global` and `declare module`. */
+const noUnusedAmbient = rule(
+  (text) => /\bdeclare (global|module|namespace)\b/.test(text),
+  (context) => ({
+    'Program:exit'() {
+      for (const { variables } of context.sourceCode.scopeManager.scopes)
+        for (const { name, defs, references } of variables) {
+          const [def] = defs;
+          if (references.length > 0 || /^_/.test(name)) continue;
+          if (def?.type !== 'ImportBinding' && def?.node.type !== 'TSTypeParameter') continue;
+          let { parent } = def.node;
+          while (parent && parent.type !== 'TSModuleDeclaration') parent = parent.parent;
+          if (parent) context.report({ node: def.node, message: `'${name}' is never used` });
+        }
+    },
+  }),
+);
+
 const HOOK_WITH_DEPS = /^use(\w*Effect|Callback|Memo|ImperativeHandle)$/;
 const CAST = /^TS(As|Satisfies|NonNull)Expression$/;
 
@@ -236,6 +254,7 @@ export default {
     'no-duplicate-imports': noDuplicateImports,
     'no-unused-defaults': noUnusedDefaults,
     'no-type-only-values': noTypeOnlyValues,
+    'no-unused-ambient': noUnusedAmbient,
     'plain-dependencies': plainDependencies,
     'no-duplicate-signed-enum-values': noDuplicateSignedEnumValues,
     'no-optional-array-call': noOptionalArrayCall,

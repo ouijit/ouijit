@@ -38,6 +38,7 @@
     "ouijit/no-duplicate-imports": "error",
     "ouijit/no-unused-defaults": "error",
     "ouijit/no-type-only-values": "error",
+    "ouijit/no-unused-ambient": "error",
     "ouijit/plain-dependencies": "warn",
     "ouijit/no-duplicate-signed-enum-values": "error",
     "ouijit/no-optional-array-call": "error",

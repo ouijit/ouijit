@@ -32,7 +32,7 @@ run(
   { GOGC: 'off', GOMEMLIMIT: '4GiB' },
 );
 run('lint', process.execPath, ['node_modules/oxlint/bin/oxlint', 'src']);
-run('format', process.execPath, ['node_modules/oxfmt/bin/oxfmt', '--check', 'src']);
+run('format', process.execPath, ['node_modules/oxfmt/bin/oxfmt', '--list-different', 'src']);
 
 const loops = cycles(importGraph(path.join(ROOT, 'src')));
 report(
