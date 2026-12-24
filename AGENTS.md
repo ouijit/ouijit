@@ -46,6 +46,17 @@ Not that:
 Delete a comment rather than rewrite a weak one. Shortening a comment that
 should not exist still leaves a comment that should not exist.
 
+## Checks
+
+- `npm run check` — types, lint, import cycles and formatting. Under 2s once its
+  caches are warm; `node scripts/check.mjs --fresh` ignores them.
+- `npm run test:changed` — the tests that import what you have changed and not
+  committed. For one file, `npx vitest run <path>` is faster still.
+- `npm run gate` — `check`, `docs:check` and all of vitest at once. Run it once,
+  when the work is done; `test:changed` cannot see a test that reads a changed
+  file rather than importing it.
+- `npm run test:e2e` — on its own, when a change reaches a real window.
+
 ## Tests
 
 Few and comprehensive beats many and narrow. One test that walks a behaviour
@@ -80,6 +91,11 @@ left after the others fail.
 Assert on behaviour, not on the shape it is stored in. A test that reads the
 persisted JSON or a private key format fails when those change and passes when
 the behaviour breaks.
+
+A fake CLI is written with `writeFakeExecutable` (`src/__tests__/fakeExecutable.ts`)
+and takes its paths from the environment or `$0`. macOS checks every new
+executable file on its first run, one at a time across the machine, so a fresh
+one per test is slow, and times out while other tasks are testing too.
 
 Imports go at the top of the file, above `vi.mock` and `vi.hoisted` — vitest
 hoists those itself, so nothing has to move to accommodate them.

@@ -17,13 +17,14 @@
  *      reference, so a new command cannot ship undocumented; an agent will
  *      not use a command it was never told about.
  *
- * Usage: node scripts/docs-check.mjs   (requires dist-cli to be built)
+ * Usage: node scripts/docs-check.mjs
  */
 
-import { execFileSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { Command } from 'commander';
+import { build } from 'esbuild';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const readme = fs.readFileSync(path.join(REPO_ROOT, 'README.md'), 'utf8');
@@ -33,6 +34,34 @@ const docsPages = fs
   .filter((f) => f.endsWith('.astro'))
   .sort()
   .map((f) => ({ name: `${DOCS_DIR}/${f}`, text: fs.readFileSync(path.join(REPO_ROOT, DOCS_DIR, f), 'utf8') }));
+
+/**
+ * The CLI's command tree. The CLI parses its arguments as it loads, so it is
+ * loaded with that step replaced by handing the tree over.
+ */
+async function loadCli() {
+  const outfile = path.join(REPO_ROOT, 'node_modules', '.cache', 'docs-check', `cli-${process.pid}.mjs`);
+  let program = null;
+  Command.prototype.parseAsync = async function () {
+    program = this;
+    return this;
+  };
+  try {
+    await build({
+      entryPoints: [path.join(REPO_ROOT, 'src', 'cli', 'index.ts')],
+      outfile,
+      bundle: true,
+      platform: 'node',
+      format: 'esm',
+      external: ['commander'],
+      logLevel: 'warning',
+    });
+    await import(pathToFileURL(outfile).href);
+  } finally {
+    fs.rmSync(outfile, { force: true });
+  }
+  return program;
+}
 
 const failures = [];
 const fail = (msg) => failures.push(msg);
@@ -153,9 +182,9 @@ for (const wrapper of wrappers) {
 
 // 4. Every `ouijit` command in README and docs-page code fences exists in the
 //    CLI, and (5) every CLI command appears in the docs pages.
-const cliPath = path.join(REPO_ROOT, 'dist-cli', 'ouijit.js');
-if (!fs.existsSync(cliPath)) {
-  fail('dist-cli/ouijit.js not built — run `npm run build:cli` first.');
+const cli = await loadCli();
+if (!cli) {
+  fail('src/cli/index.ts no longer parses its command line with parseAsync — this check is not running.');
 } else {
   const decodeEntities = (s) => s.replaceAll('&amp;', '&').replaceAll('&lt;', '<').replaceAll('&gt;', '>');
   const fencesOf = (astro) =>
@@ -163,22 +192,18 @@ if (!fs.existsSync(cliPath)) {
       decodeEntities(m[1].replace(/^\{`/, '').replace(/`\}$/, '')),
     );
 
-  const helpCache = new Map();
-  // Commander prints subcommands as "  name|alias <args>  description"; each
-  // entry here is the alias set for one command.
+  // Each entry is one command's names, as its help lists them.
   const commandsOf = (groupPath) => {
-    const key = groupPath.join(' ');
-    if (!helpCache.has(key)) {
-      let help = '';
-      try {
-        help = execFileSync('node', [cliPath, ...groupPath, '--help'], { encoding: 'utf8' });
-      } catch {}
-      const aliasSets = [...(help.match(/Commands:\n([\s\S]*?)(?:\n\n|$)/)?.[1] ?? '').matchAll(/^ {2}(\S+)/gm)]
-        .map((m) => m[1].split('|'))
-        .filter((names) => !names.includes('help'));
-      helpCache.set(key, aliasSets);
+    let command = cli;
+    for (const name of groupPath) {
+      command = command?.commands.find((c) => c.name() === name || c.aliases().includes(name));
     }
-    return helpCache.get(key);
+    if (!command) return [];
+    return command
+      .createHelp()
+      .visibleCommands(command)
+      .filter((c) => c.name() !== 'help')
+      .map((c) => [c.name(), ...c.aliases()]);
   };
   const isCommand = (groupPath, name) => commandsOf(groupPath).some((names) => names.includes(name));
 
