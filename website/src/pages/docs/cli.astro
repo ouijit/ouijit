@@ -299,24 +299,24 @@ ouijit chat restore home-1f2e                 # a Chat conversation back from th
     the work, rewrites its notes and ends. A command alone runs with no agent at all. Runs are ordinary agent sessions, on the host or in the sandbox by the project's default, and
     keep going while the app is closed. Without <code>--project</code> an automation stands on its own.
   </p>
-  <pre class="glass-bevel"><code>ouijit automation create "Watch CI on main" --project . --every 5m --instructions - &lt; ci.md
-ouijit automation create "Review handoff" --project . --on task-moved --in app --to in_review --instructions -
+  <pre class="glass-bevel"><code>ouijit automation create "Fix CI" --project . --every 5m --instructions - &lt; ci.md
+ouijit automation create "Review finished tasks" --project . --on task-moved --in app --to in_review --instructions -
 ouijit automation create "Disk space" --every 1h --run 'df -h / | tail -1'
-ouijit automation create "Fix red main" --project . --every 5m --run 'gh run list -b main -s failure -L 1 --json databaseId --jq ".[]"' --instructions -
-ouijit automation create "Morning brief" --at "weekdays 8:00" --agent codex --instructions -
+ouijit automation create "Fix failing pull requests" --project . --every 15m --run 'gh pr list -A @me -S status:failure --json number --jq ".[]"' --instructions -
+ouijit automation create "Fix Dependabot alerts" --at "weekdays 8:00" --agent codex --instructions -
 ouijit automation create "File inbox" --endpoint --url --keep-running 'fswatch ~/Inbox | while read f; do ouijit automation trigger file-inbox --payload "$f" --id "$f"; done' --instructions -
 ouijit automation create "Review PRs" --project . --on pr-changed --change review-requested --trial --instructions -
-ouijit automation list                        # state, next and last runs; --standalone, --machine &lt;name&gt;
-ouijit automation get review-handoff          # definition, triggers in words, notes
-ouijit automation edit review-handoff --time-limit 30
-ouijit automation run review-handoff          # run now
-ouijit automation pause review-handoff
-ouijit automation resume review-handoff       # clears Degraded and Failed
-ouijit automation dismiss review-handoff      # takes an unseen Degraded or Failed out of Inbox
-ouijit automation logs review-handoff --deliveries
+ouijit automation list                          # state, next and last runs; --standalone, --machine &lt;name&gt;
+ouijit automation get fix-dependabot-alerts     # definition, triggers in words, notes
+ouijit automation edit fix-dependabot-alerts --time-limit 30
+ouijit automation run fix-dependabot-alerts     # run now
+ouijit automation pause fix-dependabot-alerts
+ouijit automation resume fix-dependabot-alerts  # clears Degraded and Failed
+ouijit automation dismiss fix-dependabot-alerts # takes an unseen Degraded or Failed out of Inbox
+ouijit automation logs fix-dependabot-alerts --deliveries
 ouijit automation trigger file-inbox --payload - --id evt_1QhT8aKx   # → {`{status: accepted|duplicate|capped|refused|paused}`}
-ouijit automation secret file-inbox --rotate  # the URL's bearer secret, shown once
-ouijit automation delete review-handoff</code></pre>
+ouijit automation secret file-inbox --rotate    # the URL's bearer secret, shown once
+ouijit automation delete fix-dependabot-alerts</code></pre>
   <p>
     Events are <code>task-moved</code> (<code>--to</code> a column), <code>turn-ended</code>, <code>asked</code>,
     <code>hook-failed</code> (<code>--hook</code>) and <code>pr-changed</code> (<code>--change</code>, <code>--mine</code>),

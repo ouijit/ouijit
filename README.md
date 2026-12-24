@@ -6,7 +6,7 @@
 
 <br><br>
 
-Ouijit is a task and terminal manager for running Claude Code, Codex, Pi and OpenCode in parallel. Each task gets its own git worktree and opens as a chat or a terminal, where hooks start the agent on the task's prompt. A main chat runs the board across your projects, and the `ouijit` CLI lets any agent create tasks, move cards, steer other agents and open panels beside itself. Diffs, pull requests and issues are reviewed in the same window, and a note on a diff line goes to the agent working in that worktree. Agents can run sandboxed, and they keep working after you quit the app, on your computer or on others over SSH.
+Ouijit is a task and terminal manager for running Claude Code, Codex, Pi and OpenCode in parallel. Each task gets its own git worktree and opens as a chat or a terminal, where hooks start the agent on the task's prompt. A main chat starts and follows tasks across your projects, and the `ouijit` CLI lets any agent start tasks, steer other agents and show you a plan or a page as it works. Diffs, pull requests and issues are reviewed in the same window, and a note on a diff line goes to the agent working in that worktree. Agents can run sandboxed, and they keep working after you quit the app, on your computer or on others over SSH.
 
 Download the latest release:
 
@@ -47,7 +47,7 @@ Tasks live on a kanban board. Dragging a card between To Do, In Progress, In Rev
 
 ## Terminals and panels
 
-Terminals sit in a stack. The sidebar lists them by project, machine or tag, and its Inbox shows only what is waiting on you. Panels attach as tabs: a runner for the dev server or any script, a shell, a browser, and markdown files with Mermaid diagrams, so a plan opens beside the agent working from it. Shells outside any task sit in the sidebar beside the tasks.
+Terminals sit in a stack. See only what is waiting on you, or everything by project, machine or tag. Panels attach as tabs: a runner for the dev server or any script, a shell, a browser, and markdown files with Mermaid diagrams, so a plan opens beside the agent working from it. Shells outside any task sit in the sidebar beside the tasks.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="website/public/assets/screenshots/preview-dark.png">
@@ -80,8 +80,8 @@ ouijit hook set start --name "Agent" --command 'claude "$OUIJIT_TASK_DESCRIPTION
 ouijit pr draft add 116 --file src/api.ts --line 88 --body "throws when the token is missing"
 # "switch to dracula"
 ouijit theme use dracula
-# "every morning, tell me what broke overnight"
-ouijit automation create "Morning brief" --at "weekdays 8:00" --instructions "Say what broke overnight, and make a card for each"
+# "fix my pull requests when their checks fail"
+ouijit automation create "Fix failing pull requests" --project . --every 15m --instructions "Fix my open pull requests whose checks fail"
 # "show me everything that's running"
 ouijit panel open overview
 # "open your plan next to you"
@@ -129,7 +129,7 @@ Run agents with their permission checks off without handing them your machine. E
 
 ## Automations
 
-Give an agent a job that repeats, such as checking CI on main every five minutes, and it keeps at it while Ouijit is closed. An automation runs on a schedule, when something happens on the board or to a pull request, or when something outside calls it. Put a command in front and the agent wakes only when there is something to do. Ask a chat for one, and it drafts the automation and tries it before you create it.
+Give an agent a job that repeats, such as checking CI on main every five minutes, and it keeps at it while Ouijit is closed. An automation runs on a schedule, when a task moves or a pull request changes, or when something outside calls it. Put a command in front and the agent wakes only when there is something to do. Ask a chat for one, and it drafts the automation and tries it before you create it.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="website/public/assets/screenshots/automation-dark.png">
@@ -140,7 +140,7 @@ Give an agent a job that repeats, such as checking CI on main every five minutes
 
 Quit Ouijit and your agents keep working. Open it again and everything is as you left it, with whatever they did meanwhile, and an update doesn't end a terminal. After a reboot or a crash, terminals and chats come back in their worktrees, with the agent resumed where it can be. Ouijit can also keep your computer awake while agents work.
 
-To keep going with your laptop shut, add another Mac or a Linux box under Settings → Machines. If you can reach it over SSH, its projects, tasks, terminals and chats sit in the same sidebar as yours. Ouijit shows what it will install there before it does, and needs neither `sudo` nor Node.
+To keep going with your laptop shut, add another Mac or a Linux box under Settings → Machines. If you can reach it over SSH, you can run tasks there just as you do on your own computer. Ouijit shows what it will install there before it does, and needs neither `sudo` nor Node.
 
 ## Themes
 

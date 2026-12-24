@@ -61,7 +61,7 @@ export const DOC_PAGES: DocPage[] = [
     slug: 'terminals',
     label: 'Terminals',
     href: '/docs/terminals/',
-    description: 'The sidebar, the terminal card stack, keyboard shortcuts, tags, and sessions that outlive the app.',
+    description: 'Move between agents, see which ones need you, and keep them working after you quit.',
     group: 'Using the app',
   },
   {
@@ -75,7 +75,7 @@ export const DOC_PAGES: DocPage[] = [
     slug: 'panels',
     label: 'Panels',
     href: '/docs/panels/',
-    description: 'Runner, shell, browser, markdown, and Overview panels attached to a terminal or chat as tabs.',
+    description: 'Keep a plan, the dev server, a shell, a browser, or a live map of your work open beside an agent.',
     group: 'Using the app',
   },
   {
