@@ -678,6 +678,11 @@ export class OuijitTerminal implements RegisteredTerminal {
       return null;
     }
 
+    if (this.disposed) {
+      window.api.pty.kill(result.ptyId);
+      return null;
+    }
+
     this.bind(result.ptyId);
     // Suppress resize while layout settles to avoid SIGWINCH → zsh % artifacts
     this.suppressResizeDuring(500);

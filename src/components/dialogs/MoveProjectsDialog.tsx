@@ -42,7 +42,8 @@ export function MoveProjectsDialog({ newFolder, projects, onClose }: MoveProject
     {
       action: 'forget',
       label: 'Forget them',
-      description: 'Projects are removed from Ouijit. The folders and files stay on disk.',
+      description:
+        'Projects are removed from Ouijit with their tasks and chats, ending any open terminals, chats and running scripts. The folders and files stay on disk.',
     },
     {
       action: 'keep',

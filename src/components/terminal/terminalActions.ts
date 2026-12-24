@@ -398,6 +398,10 @@ export function closeProjectTerminal(ptyId: string): void {
   }
 }
 
+export function closeProjectTerminals(projectPath: string): void {
+  for (const ptyId of useTerminalStore.getState().terminalsByProject[projectPath] ?? []) closeProjectTerminal(ptyId);
+}
+
 // ── Reconnect to an orphaned PTY ─────────────────────────────────────
 
 export async function reconnectTerminal(

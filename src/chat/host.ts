@@ -14,7 +14,7 @@ import { resolveSandbox } from '../sandbox/resolve';
 import { revokeToken } from '../apiAuth';
 import { removeUntouchedProjectProfile } from '../sandbox/nono/profile';
 import { homeChatDir } from './homeChatDir';
-import { taskKey } from './preferences';
+import { taskKey, taskOfKey } from './preferences';
 import { spawnAgentProcess, type DriverProbe, type DriverSession } from '../agents';
 import { generateTitle, titlePrompt } from './title';
 import { getDriver } from './drivers';
@@ -339,6 +339,15 @@ export class ChatHost {
   /** What `chat` opens or starts under `key`, a chat's id or a task's `taskKey`, starts in its mode. */
   openedBy(key: string, chat: string): void {
     this.openers.set(key, chat);
+  }
+
+  /** Stops a project's chats and forgets who started its tasks, whose numbers a project added back reuses. */
+  async endProject(projectPath: string): Promise<void> {
+    const chats = this.list().filter((info) => info.projectPath === projectPath);
+    await Promise.all(chats.map((info) => this.stop(info.id)));
+    for (const key of this.openers.keys()) {
+      if (taskOfKey(key)?.projectPath === projectPath) this.openers.delete(key);
+    }
   }
 
   /**

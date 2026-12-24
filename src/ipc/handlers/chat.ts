@@ -4,6 +4,7 @@ import * as path from 'node:path';
 import { BrowserWindow, shell } from 'electron';
 import { typedHandle, typedPush } from '../helpers';
 import { chatHost } from '../../chat/host';
+import { requireTask } from '../../sessions';
 import { getDriver } from '../../chat/drivers';
 import { readImageDataUrl } from '../../markdownImages';
 import {
@@ -42,7 +43,10 @@ export function registerChatHandlers(mainWindow: BrowserWindow): void {
 
   typedHandle('chat:probe', (agent) => getDriver(agent).probe());
   // Only Chat's own module makes one of its conversations: the role is what grants its reach.
-  typedHandle('chat:start', ({ role: _role, ...options }) => chatHost.start(options));
+  typedHandle('chat:start', async ({ role: _role, ...options }) => {
+    await requireTask(options.projectPath, options.taskId);
+    return chatHost.start(options);
+  });
   typedHandle('chat:snapshot', (id) => chatHost.snapshot(id));
   typedHandle('chat:list-live', () => chatHost.list());
   typedHandle('chat:since', (id, seq) => chatHost.since(id, seq));
@@ -79,7 +83,11 @@ export function registerChatHandlers(mainWindow: BrowserWindow): void {
   });
   typedHandle('chat:stopBackground', (id, taskId) => chatHost.stopBackground(id, taskId));
   typedHandle('chat:backgroundOutput', (id, taskId) => chatHost.backgroundOutput(id, taskId));
-  typedHandle('chat:fork', (id) => chatHost.fork(id));
+  typedHandle('chat:fork', async (id) => {
+    const info = chatHost.snapshot(id)?.info;
+    await requireTask(info?.projectPath, info?.taskId);
+    return chatHost.fork(id);
+  });
   typedHandle('chat:stop', (id) => chatHost.stop(id));
   typedHandle('chat:unfollow', (subject) => unfollow(subject));
   typedHandle('chat:trash', (id) => chatHost.trashProjectChat(id));
