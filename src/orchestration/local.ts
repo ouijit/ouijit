@@ -9,7 +9,7 @@ import { getHookStatus } from '../hookStatus';
 import { getActiveSessions } from '../ptyManager';
 import { listAutomations, requireDefinition, viewOf } from '../automations/service';
 import { emptyPart } from './patch';
-import { chainOf, pullRequestOf } from '../github/prChain';
+import { chainOf, pullRequestsOf } from '../github/prChain';
 import type {
   OrchAutomation,
   OrchChat,
@@ -192,6 +192,7 @@ async function tasks(): Promise<OrchTask[]> {
           mergeTarget: task.mergeTarget ?? null,
           parentNumber: task.parentTaskNumber ?? null,
           pr: task.githubPrNumber ?? null,
+          prs: task.githubPrNumbers ?? [],
           issue: task.linearIssueIdentifier ?? (task.githubIssueNumber ? `#${task.githubIssueNumber}` : null),
           byAutomation: automationOfRun(task.startedByRun ?? task.createdByRun),
         })),
@@ -276,10 +277,10 @@ export async function buildLocalPart(
   const shown = new Map<string, OrchPr>();
   for (const task of part.tasks) {
     const prs = prsOf(task.projectPath);
-    const own = pullRequestOf(task, prs);
-    if (!own || !prs) continue;
-    task.pr = own.number;
-    for (const pr of chainOf(own, prs, trunkOf(task.projectPath))) {
+    if (!prs) continue;
+    const own = pullRequestsOf({ prs: task.prs ?? [], branch: task.branch }, prs);
+    task.pr ??= own[0]?.number ?? null;
+    for (const pr of own.flatMap((start) => chainOf(start, prs, trunkOf(task.projectPath)))) {
       const shape = prOf(task.projectPath, pr);
       shown.set(shape.key, shape);
     }

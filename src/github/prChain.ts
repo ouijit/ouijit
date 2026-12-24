@@ -16,6 +16,16 @@ export function pullRequestOf(
   return open.find((pr) => !pr.fromFork) ?? open[0] ?? merged.find((pr) => !pr.fromFork) ?? merged[0];
 }
 
+/** Every pull request the task is linked to, else the one it stands for by its branch. */
+export function pullRequestsOf(
+  task: { prs: number[]; branch: string | null },
+  prs: PullRequestSummary[],
+): PullRequestSummary[] {
+  if (task.prs.length) return task.prs.flatMap((number) => prs.find((pr) => pr.number === number) ?? []);
+  const own = pullRequestOf({ pr: null, branch: task.branch }, prs);
+  return own ? [own] : [];
+}
+
 const stackable = (pr: PullRequestSummary) => pr.state === 'open' && !pr.fromFork;
 
 /**

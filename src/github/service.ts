@@ -16,7 +16,8 @@ import { getCachedHealth, refreshHealth, currentHealth } from '../healthCheck';
 import {
   getTaskByNumber,
   getProjectTasks,
-  setTaskGithubPr,
+  addTaskGithubPr,
+  removeTaskGithubPr,
   claimTaskGithubPr,
   setTaskGithubIssue,
   getReviewDraft,
@@ -43,7 +44,7 @@ import { prSubjectKey } from '../lens/subjectKeys';
 import type { LensFile, LensSubject } from '../lens/lensPrompt';
 import { GithubError, MIN_GH_VERSION, probeGh, probeGhAuth } from './client';
 import { reviewSubmitProblem } from './reviewRules';
-import { chainOf, pullRequestOf } from './prChain';
+import { chainOf, pullRequestsOf } from './prChain';
 import { describeError } from '../utils/describeError';
 import {
   fetchInbox,
@@ -281,12 +282,12 @@ const LOOKUPS_PER_QUERY = 20;
 
 /**
  * The pull requests of these tasks and of the stacks they sit in, and the repository's default branch. Each task
- * asks for the pull request from its branch, or by its linked number, and those built on its branch; then each
+ * asks for its linked pull requests, or else the one from its branch, and those built on its branch; then each
  * round asks for whatever a known one is built on, down to the default branch.
  */
 export async function getTaskPullRequests(
   projectPath: string,
-  tasks: { pr: number | null; branch: string | null }[],
+  tasks: { prs: number[]; branch: string | null }[],
 ): Promise<{ prs: PullRequestSummary[]; trunk?: string }> {
   const identity = await requireIdentity(projectPath);
   const found = new Map<number, PullRequestSummary>();
@@ -300,14 +301,14 @@ export async function getTaskPullRequests(
     const head = (h: string) => h !== trunk && !asked.heads.has(h) && asked.heads.add(h) && ask.push({ head: h });
     const base = (b: string) => b !== trunk && !asked.bases.has(b) && asked.bases.add(b) && ask.push({ base: b });
     for (const task of tasks) {
-      const own = pullRequestOf(task, known);
-      if (!own) {
-        if (task.pr) number(task.pr);
-        else if (task.branch) head(task.branch);
+      const own = pullRequestsOf(task, known);
+      task.prs.forEach(number);
+      if (!own.length) {
+        if (!task.prs.length && task.branch) head(task.branch);
         if (task.branch) base(task.branch);
         continue;
       }
-      for (const pr of chainOf(own, known, trunk)) {
+      for (const pr of own.flatMap((start) => chainOf(start, known, trunk))) {
         if (pr.state !== 'open' || pr.fromFork) continue;
         base(pr.headRefName);
         if (known.some((under) => under.state === 'open' && under.headRefName === pr.baseRefName)) continue;
@@ -436,19 +437,16 @@ export async function getIssue(projectPath: string, number: number): Promise<Iss
 // ── Task linking ─────────────────────────────────────────────────────
 
 /**
- * Attach a PR to a task. Relinking prunes the refs fetched for the previous one,
- * so a long-lived project doesn't accumulate a set per PR ever reviewed.
+ * Prunes the refs fetched for the pull request, so a long-lived project doesn't
+ * accumulate a set per PR ever reviewed.
  */
-export async function linkTaskToPr(
+export async function unlinkTaskFromPr(
   projectPath: string,
   taskNumber: number,
   prNumber: number,
 ): Promise<{ success: boolean; error?: string }> {
-  const previous = (await getTaskByNumber(projectPath, taskNumber))?.githubPrNumber;
-  const result = await setTaskGithubPr(projectPath, taskNumber, prNumber);
-  if (result.success && previous != null && previous !== prNumber) {
-    await prunePrRefs(projectPath, previous);
-  }
+  const result = await removeTaskGithubPr(projectPath, taskNumber, prNumber);
+  if (result.success) await prunePrRefs(projectPath, prNumber);
   return result;
 }
 
@@ -915,7 +913,7 @@ export async function createPullRequestForTask(
       head: task.branch,
       draft: options.draft,
     });
-    if (result.number != null) await setTaskGithubPr(projectPath, taskNumber, result.number);
+    if (result.number != null) await addTaskGithubPr(projectPath, taskNumber, result.number);
     return { success: true, url: result.url, prNumber: result.number ?? undefined };
   } catch (error) {
     return { success: false, error: describeError(error) };

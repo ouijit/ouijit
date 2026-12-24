@@ -585,13 +585,16 @@ Linear comments go through ouijit pr draft and ouijit linear draft, and the user
 sends them.
 
 ## Pull Requests
-A task made from a pull request carries its number:
-ouijit task current | jq .githubPrNumber
+A task carries the numbers of its linked pull requests, and the first on its own:
+ouijit task current | jq .githubPrNumbers     # → [12, 14]
+ouijit task current | jq .githubPrNumber      # → 12
+If your task opens more than one pull request, link each with ouijit pr link.
 
 ouijit pr list                                # → open PRs, grouped review/yours/others, with total and truncated
 ouijit pr list --state merged --limit 200     # --state open|closed|merged|all (closed includes merged); --limit up to 1000, default 50
 ouijit pr view <number>                       # → one PR with threads, timeline, checks
-ouijit pr link <number> --task <n>            # link a PR to a task
+ouijit pr link <number> --task <n>            # link a PR to a task, beside any it already has
+ouijit pr unlink <number> --task <n>          # take one off
 
 ### Review comments (staged locally, sent by the user)
 ouijit pr draft list <number>
@@ -705,7 +708,7 @@ A sandboxed terminal reaches Ouijit in its own project, at that project's CLI ac
   its worktree, an overview, and script, shell and browser panels as above. A chat also follows, unfollows and lists what it
   follows, for tasks and chats in its own project. Automations: list, get, logs and trigger.
 - Own task: also task set-status, set-name and set-description on its own
-  task, pr link and issue link to it, and task create for a to-do card.
+  task, pr link, pr unlink and issue link on it, and task create for a to-do card.
   session read, tags and panels reach every sandboxed session on its task. A hook that
   runs on the host waits for the user even with --run-hook, and --hook-command
   and --sandbox are refused.

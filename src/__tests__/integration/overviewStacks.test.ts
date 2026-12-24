@@ -3,7 +3,15 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { _resetCacheForTesting, addProject, createTask, setGlobalSetting, setTaskStatus } from '../../db';
+import {
+  _resetCacheForTesting,
+  addProject,
+  addTaskGithubPr,
+  createTask,
+  removeTaskGithubPr,
+  setGlobalSetting,
+  setTaskStatus,
+} from '../../db';
 import { experimentalStorageKey } from '../../experimentalFlags';
 import { MERGE_QUEUE_SCHEMA_QUERY } from '../../github/queries';
 import {
@@ -258,5 +266,37 @@ describe("the Overview's stacks", () => {
     const calls = ghGraphql.mock.calls.length;
     expect((await draw()).get(3)).toHaveLength(2);
     expect(ghGraphql.mock.calls.length).toBe(calls);
+  });
+
+  test('every pull request linked to a task draws solid under it, each with its own stack, from the first read, and a link taken off leaves', async () => {
+    const day = '2026-12-07T00:00:00Z';
+    repo.push(
+      { number: 9100, head: 'side-fix', base: 'main', state: 'OPEN', updatedAt: day },
+      { number: 9101, head: 'side-fix-docs', base: 'side-fix', state: 'OPEN', updatedAt: day },
+      { number: 9200, head: 'shipped', base: 'main', state: 'MERGED', updatedAt: day },
+    );
+    await createTask(project, 1, 'Opened several', {
+      status: 'in_progress',
+      branch: 'eng-8975',
+      githubPrNumber: 8975,
+    });
+    await addTaskGithubPr(project, 1, 8977);
+    await addTaskGithubPr(project, 1, 9100);
+    await addTaskGithubPr(project, 1, 9200);
+    const stack = [
+      { pr: 8977, solid: true },
+      { pr: 8976, solid: false },
+      { pr: 8975, solid: true },
+    ];
+    const side = [
+      { pr: 9101, solid: false },
+      { pr: 9100, solid: true },
+    ];
+    const drawn = [...stack, ...side, { pr: 9200, solid: true }];
+    expect((await looks(1, 2)).drawn).toEqual([drawn, drawn]);
+
+    await removeTaskGithubPr(project, 1, 9100);
+    const left = [...stack, { pr: 9200, solid: true }];
+    expect((await looks(1, 1)).drawn).toEqual([left]);
   });
 });

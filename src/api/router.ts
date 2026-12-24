@@ -19,6 +19,7 @@ import {
   getScripts,
   saveScript,
   deleteScript,
+  addTaskGithubPr,
   getTaskByNumber,
   setTaskRun,
   getGlobalSetting,
@@ -79,7 +80,7 @@ import {
   getIssue as getGithubIssue,
   listIssues as listGithubIssues,
   getPullRequest as getGithubPullRequest,
-  linkTaskToPr as linkGithubTaskToPr,
+  unlinkTaskFromPr,
   linkTaskToIssue as linkGithubTaskToIssue,
   listDrafts,
   saveDraft,
@@ -2396,8 +2397,22 @@ const routes: Route[] = [
       const num = prNumber(r);
       const taskNumber = r.body.taskNumber;
       if (typeof taskNumber !== 'number') throw new HttpError(400, 'Missing taskNumber in body');
-      const result = await linkGithubTaskToPr(project, taskNumber, num);
+      const result = await addTaskGithubPr(project, taskNumber, num);
       if (!result.success) throw new HttpError(400, result.error ?? 'Failed to link');
+      return { success: true, taskNumber, prNumber: num };
+    },
+    true,
+    OWN_TASK,
+  ),
+
+  route(
+    'DELETE',
+    'pulls/:pr/link/:number',
+    async (r) => {
+      const num = prNumber(r);
+      const taskNumber = requireInt(r.segments[3], 'Task number');
+      const result = await unlinkTaskFromPr(requireProject(r.query), taskNumber, num);
+      if (!result.success) throw new HttpError(400, result.error ?? 'Failed to unlink');
       return { success: true, taskNumber, prNumber: num };
     },
     true,
