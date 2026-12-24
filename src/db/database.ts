@@ -25,8 +25,8 @@ import { up as migration021 } from './migrations/021-trash';
 import { up as migration022 } from './migrations/022-drop-chat-task-owners';
 import { up as migration023 } from './migrations/023-task-surface';
 import { up as migration024 } from './migrations/024-diff-folds';
-import { up as migration025 } from './migrations/025-untie-project-order';
-import { up as migration026 } from './migrations/026-project-icon-image';
+import { up as migration025 } from './migrations/025-project-icon-image';
+import { up as migration026 } from './migrations/026-untie-project-order';
 
 const migrations = [
   { version: 1, up: migration001 },
