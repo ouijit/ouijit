@@ -676,6 +676,10 @@ export interface NodeContext {
   editingFrom?: string;
   /** Background tasks the bar is showing, whose endings wait until it lets them go. */
   inBar?: ReadonlySet<string>;
+  /** Whether the chat is at its latest, following what arrives, rather than scrolled up. */
+  atBottom: () => boolean;
+  /** Stops the chat following what arrives, bringing what the `opened` button showed into view. */
+  leaveBottom: (opened?: Element) => void;
 }
 
 export const ChatNodeView = memo(function ChatNodeView({

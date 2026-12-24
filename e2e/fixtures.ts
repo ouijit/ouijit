@@ -172,15 +172,35 @@ export async function endStandin(home: string): Promise<void> {
 
 let agentEnv: { PATH: string; ZDOTDIR: string } | undefined;
 
+/**
+ * A home of the app's own under its user data. Launching writes `~/.config/Ouijit`,
+ * whose launchers the installed app's terminals run.
+ */
+function homeEnv(userDataDir: string): Record<string, string> {
+  // Recording runs the real agent, whose sign-in is in the real home.
+  if (process.env.RECORD_E2E_CHAT === '1') return {};
+  const home = path.join(userDataDir, 'home');
+  const env = {
+    HOME: home,
+    XDG_CONFIG_HOME: path.join(home, '.config'),
+    XDG_DATA_HOME: path.join(home, '.local', 'share'),
+    XDG_STATE_HOME: path.join(home, '.local', 'state'),
+    XDG_CACHE_HOME: path.join(home, '.cache'),
+  };
+  for (const dir of Object.values(env)) fs.mkdirSync(dir, { recursive: true });
+  return env;
+}
+
 export function launchApp(userDataDir: string, env: Record<string, string> = {}): Promise<ElectronApplication> {
   agentEnv ??= stubAgentEnv();
   // A relaunch into the same userData would otherwise find the last run's token.
   fs.rmSync(apiCredentialsPath(userDataDir), { force: true });
   return _electron.launch({
-    args: [path.resolve(__dirname, '..', '.vite-e2e', 'build', 'main.cjs'), '--no-sandbox'],
+    args: [path.resolve(__dirname, '..', '.vite-e2e', 'build', 'main.cjs'), '--no-sandbox', '--use-mock-keychain'],
     env: {
       ...process.env,
       ...agentEnv,
+      ...homeEnv(userDataDir),
       OUIJIT_TEST_USER_DATA: userDataDir,
       OUIJIT_E2E: '1',
       OUIJIT_E2E_OWNER: String(process.pid),
@@ -259,6 +279,7 @@ export function cliFor(userDataDir: string): Cli {
           cwd: os.tmpdir(),
           env: {
             ...env,
+            ...homeEnv(userDataDir),
             OUIJIT_API_URL: api.url,
             OUIJIT_API_TOKEN: api.token,
             OUIJIT_E2E_NODE: process.execPath,

@@ -61,7 +61,6 @@ export interface RegisteredTerminal {
   resync(): Promise<void>;
   panels: TerminalPanel[];
   activePanelId: string | null;
-  panelSplitRatio: number;
   panelFullWidth: boolean;
   diffPanelOpen: boolean;
   runnerChildren: Map<string, RegisteredTerminal>;

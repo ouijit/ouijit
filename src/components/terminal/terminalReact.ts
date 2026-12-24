@@ -140,12 +140,6 @@ function setupTerminalAppHotkeys(terminal: XTerminal, writeToPty: (data: string)
       if (event.shiftKey && (key === 'arrowleft' || key === 'arrowright')) {
         return false;
       }
-
-      // App hotkeys that should pass through to hotkeys-js
-      const appHotkeys = ['n', 't', 'b', 'i', 'p', 'd', 's', 'w', 'k', '1', '2', '3', '4', '5', '6', '7', '8', '9'];
-      if (appHotkeys.includes(key)) {
-        return false;
-      }
     }
 
     return true;
@@ -474,7 +468,6 @@ export class OuijitTerminal implements RegisteredTerminal {
   /** Shared across the active panel area: the active panel renders full-width
    *  or split alongside the xterm. */
   panelFullWidth = false;
-  panelSplitRatio = 0.5;
   runnerChildren = new Map<string, OuijitTerminal>();
   /** Guards against double-spawn per runner panel. */
   runnerSpawning = new Set<string>();
@@ -724,6 +717,11 @@ export class OuijitTerminal implements RegisteredTerminal {
     if (!result.success || !result.ptyId) {
       this.xterm.writeln(`\x1b[31mFailed to start terminal: ${result.error || 'Unknown error'}\x1b[0m`);
       this.xterm.writeln(`\x1b[90mThis card will close in 10 seconds.\x1b[0m`);
+      return null;
+    }
+
+    if (this.disposed) {
+      window.api.pty.kill(result.ptyId);
       return null;
     }
 

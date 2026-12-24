@@ -110,7 +110,6 @@ export async function applyInitialUiState(term: OuijitTerminal, ui: CardLayout):
   const ai = ui.activePanelIndex;
   activeId = ai != null && ai >= 0 && ai < panels.length ? panels[ai].id : null;
   if (ui.panelFullWidth != null) term.panelFullWidth = ui.panelFullWidth;
-  if (ui.panelSplitRatio != null) term.panelSplitRatio = ui.panelSplitRatio;
 
   term.setTags(ui.tags ?? []);
 
@@ -251,6 +250,7 @@ export async function addProjectTerminal(
   const sandbox = useSandbox ? requested : undefined;
 
   const term = new OuijitTerminal({
+    ptyId: options?.ptyId,
     projectPath,
     command: startCommand,
     label,
@@ -379,6 +379,10 @@ export function closeProjectTerminal(ptyId: string): void {
     useCanvasStore.getState().removeNode(projectPath, ptyId);
     persistCanvas(projectPath);
   }
+}
+
+export function closeProjectTerminals(projectPath: string): void {
+  for (const ptyId of useTerminalStore.getState().terminalsByProject[projectPath] ?? []) closeProjectTerminal(ptyId);
 }
 
 // ── Reconnect to an orphaned PTY ─────────────────────────────────────

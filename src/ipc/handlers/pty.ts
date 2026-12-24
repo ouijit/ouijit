@@ -10,6 +10,7 @@ import {
 } from '../../ptyManager';
 import { resolveSandbox } from '../../sandbox/resolve';
 import { chatHost } from '../../chat/host';
+import { requireTask } from '../../sessions';
 
 export function registerPtyHandlers(): void {
   typedHandle('pty:spawn', async ({ sandbox, ...options }) => {
@@ -17,6 +18,7 @@ export function registerPtyHandlers(): void {
       projectPath: options.projectPath || options.cwd,
       placement: sandbox ?? 'none',
     });
+    await requireTask(options.projectPath, options.taskId);
     return await spawnPty(options, spec);
   });
 

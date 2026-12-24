@@ -165,7 +165,11 @@ export function ChatView({
     return true;
   }, [cardId, hidden, pageFrom]);
   const loaded = Boolean(session);
-  const { ref, content, onScroll, away, toBottom, atBottom } = useStickToBottom(loaded, lastSent, showEarlier);
+  const { ref, content, onScroll, away, toBottom, atBottom, leaveBottom } = useStickToBottom(
+    loaded,
+    lastSent,
+    showEarlier,
+  );
   useLayoutEffect(() => {
     if (!loaded) return;
     // At the bottom it moves on with the conversation, so one left open for hours stays as quick to draw.
@@ -196,10 +200,22 @@ export function ChatView({
       children,
       canEdit: Boolean(!readOnly && info?.capabilities.rewind && info.status === 'idle'),
       inBar: bar.shown,
+      atBottom,
+      leaveBottom,
       onEdit: (node) => useChatStore.getState().startEdit(cardId, node),
       editingFrom: editing?.messageId,
     }),
-    [cardId, children, readOnly, info?.capabilities.rewind, info?.status, bar.shown, editing?.messageId],
+    [
+      cardId,
+      children,
+      readOnly,
+      info?.capabilities.rewind,
+      info?.status,
+      bar.shown,
+      atBottom,
+      leaveBottom,
+      editing?.messageId,
+    ],
   );
 
   if (!session || !info) {

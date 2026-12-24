@@ -1,9 +1,12 @@
-import { describe, test, expect, beforeEach, vi } from 'vitest';
+import { describe, test, expect, beforeEach, onTestFinished, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor, act, within } from '@testing-library/react';
 
 import { ChatView } from '../../components/chat/ChatView';
+import { ChatSettingsSection } from '../../components/chat/ChatSettingsSection';
+import { applyChatSettings } from '../../components/chat/chatActions';
 import { useChatStore, listenForChatEvents } from '../../stores/chatStore';
 import { useHomeChatStore } from '../../stores/homeChatStore';
+import { useShortcutStore } from '../../stores/shortcutStore';
 import {
   NO_CAPABILITIES,
   applyChatEvent,
@@ -167,9 +170,81 @@ const NODES: ChatNode[] = [
 
 beforeEach(async () => {
   useChatStore.setState({ sessions: {}, setup: {}, drafts: {} });
+  useHomeChatStore.setState(useHomeChatStore.getInitialState());
+  vi.mocked(window.api.globalSettings.get).mockResolvedValue(undefined);
+  vi.mocked(window.api.globalSettings.set).mockResolvedValue({ success: true });
 });
 
 describe('chat view', () => {
+  test('the send key chosen in settings decides what Enter does, and Shift+Enter always adds a line', async () => {
+    const stored = new Map<string, string>();
+    vi.mocked(window.api.globalSettings.get).mockImplementation(async (key) => stored.get(key));
+    vi.mocked(window.api.globalSettings.set).mockImplementation(async (key, value) => {
+      stored.set(key, value);
+      return { success: true };
+    });
+    // jsdom has no execCommand; this is what the browser does with the one the composer uses.
+    document.execCommand = (_command, _ui, text) => {
+      const field = document.activeElement as HTMLTextAreaElement;
+      fireEvent.change(field, { target: { value: field.value + text } });
+      return true;
+    };
+    onTestFinished(() => void Reflect.deleteProperty(document, 'execCommand'));
+    fakeHost(INFO, []);
+    useChatStore.getState().adopt(await window.api.chat.snapshot(ID)!);
+    useHomeChatStore.setState({ enabled: true });
+    render(
+      <>
+        <ChatSettingsSection />
+        <ChatView cardId={ID} />
+      </>,
+    );
+    const composer = screen.getByLabelText('Message') as HTMLTextAreaElement;
+    const press = (value: string, keys: object = {}) => {
+      vi.mocked(window.api.chat.prompt).mockClear();
+      composer.focus();
+      fireEvent.change(composer, { target: { value } });
+      // False when the composer took the key, true when it was left to the textarea.
+      return fireEvent.keyDown(composer, { key: 'Enter', ...keys });
+    };
+    const expectSent = (text: string) =>
+      waitFor(() =>
+        expect(window.api.chat.prompt).toHaveBeenCalledWith(ID, { text, attachments: [], typed: true }, 'auto'),
+      );
+    const expectLineAdded = (text: string) => {
+      expect(composer.value).toBe(`${text}\n`);
+      expect(window.api.chat.prompt).not.toHaveBeenCalled();
+    };
+    const shiftNeverSends = () => {
+      expect(press('one', { shiftKey: true })).toBe(true);
+      expect(window.api.chat.prompt).not.toHaveBeenCalled();
+      press('two', { shiftKey: true, ctrlKey: true });
+      expectLineAdded('two');
+    };
+
+    shiftNeverSends();
+    press('plain');
+    await expectSent('plain');
+    press('with the modifier', { ctrlKey: true });
+    await expectSent('with the modifier');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Choose what sends a message' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Ctrl Enter' }));
+    expect(screen.getByText('Enter adds a line.')).toBeTruthy();
+
+    shiftNeverSends();
+    expect(press('plain')).toBe(true);
+    expect(window.api.chat.prompt).not.toHaveBeenCalled();
+    press('with the modifier', { ctrlKey: true });
+    await expectSent('with the modifier');
+    press('/comp');
+    await expectSent('/compact');
+
+    useHomeChatStore.setState({ sendKey: 'enter' });
+    await applyChatSettings();
+    expect(useHomeChatStore.getState().sendKey).toBe('mod-enter');
+  });
+
   test('renders the transcript, answers an approval, and sends what is typed — commands included', async () => {
     const host = fakeHost(INFO, NODES);
     listenForChatEvents();
@@ -319,7 +394,22 @@ describe('chat view', () => {
     expect(screen.queryByRole('listbox')).toBeNull();
     expect(window.api.chat.interrupt).toHaveBeenCalledTimes(interrupts);
     fireEvent.change(composer, { target: { value: '' } });
+    // Escape stops the agent until another key is set to, and then only that one does.
+    act(() => useShortcutStore.getState().assign('stop-agent', 'Ctrl+Escape'));
+    fireEvent.keyDown(composer, { key: 'Escape' });
+    expect(window.api.chat.interrupt).toHaveBeenCalledTimes(interrupts);
+    fireEvent.keyDown(composer, { key: 'Escape', ctrlKey: true });
+    expect(window.api.chat.interrupt).toHaveBeenCalledTimes(interrupts + 1);
+    // It stops even where the composer has its own use for the key.
+    act(() => useShortcutStore.getState().assign('stop-agent', 'Ctrl+Alt+ArrowUp'));
+    fireEvent.keyDown(composer, { key: 'ArrowUp', ctrlKey: true, altKey: true });
+    expect(window.api.chat.interrupt).toHaveBeenCalledTimes(interrupts + 2);
+    expect((composer as HTMLTextAreaElement).value).toBe('');
+    act(() => useShortcutStore.getState().reset('stop-agent'));
+    fireEvent.keyDown(composer, { key: 'Escape' });
+    expect(window.api.chat.interrupt).toHaveBeenCalledTimes(interrupts + 3);
     fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
+    expect(window.api.chat.interrupt).toHaveBeenCalledTimes(interrupts + 4);
     expect(window.api.chat.interrupt).toHaveBeenCalledWith(ID);
 
     // An attached image shows as itself, in the composer; another file is its name.
@@ -637,6 +727,184 @@ describe('a long fold', () => {
       expect(shown().style.maskImage).toBe('');
     } finally {
       tall.mockRestore();
+    }
+  });
+});
+
+describe('a fold opened while the agent works', () => {
+  test('shows the newest steps and follows them until the reader scrolls up, with earlier ones a screenful at a time', async () => {
+    const steps: ChatNode[] = [];
+    const step = (n: number): ChatNode => ({
+      id: `s${n}`,
+      kind: 'tool_call',
+      parentId: null,
+      createdAt: 0,
+      tool: 'command',
+      name: 'Bash',
+      title: `Step ${n}`,
+      input: {},
+      command: `echo ${n}`,
+      output: '',
+      files: [],
+      status: 'completed',
+    });
+    const show = (status: ChatSessionInfo['status'], extra: ChatNode[] = []) =>
+      act(() =>
+        useChatStore.getState().adopt({ info: { ...INFO, status }, nodes: [NODES[0], ...steps, ...extra], seq: 0 }),
+      );
+    // jsdom has no layout: each step is as tall as this says, and the chat is far taller than its screen.
+    let stepHeight = 100;
+    let chatHeight = 5000;
+    const height = vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      return this.parentElement?.classList.contains('justify-end') ? steps.length * stepHeight : chatHeight;
+    });
+    const screenHeight = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(500);
+    const drawnHeight = vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(500);
+    // Every button sits just above the bottom of the 500px screen.
+    const rect = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      return this.tagName === 'BUTTON' ? new DOMRect(0, 420, 400, 20) : new DOMRect(0, 0, 400, 500);
+    });
+    const observers = new Set<ResizeObserverCallback>();
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(private callback: ResizeObserverCallback) {
+          observers.add(callback);
+        }
+        observe() {}
+        disconnect() {
+          observers.delete(this.callback);
+        }
+      },
+    );
+    const resized = () => act(() => observers.forEach((callback) => callback([], {} as ResizeObserver)));
+    const arrive = (count: number) => {
+      for (let n = 0; n < count; n++) steps.push(step(steps.length + 1));
+      show('running');
+      resized();
+    };
+    const nextFrame = () => act(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
+    const line = () => screen.getByRole('status', { name: 'Working' }).querySelector('button')!;
+    const box = () =>
+      screen.getByRole('button', { name: /^Step 1\b/ }).closest<HTMLElement>('.overflow-hidden.flex-col')!;
+    const hiddenAbove = () => parseFloat((box().firstElementChild as HTMLElement).style.marginTop) * -1;
+    const earlier = () => screen.queryByRole('button', { name: 'Show earlier' });
+    try {
+      arrive(15);
+      const { container } = render(<ChatView cardId={ID} />);
+      const scroller = container.querySelector<HTMLElement>('.chat-scrollable')!;
+      const scrollUp = () => {
+        fireEvent.wheel(scroller, { deltaY: -120 });
+        scroller.scrollTop = 3000;
+        fireEvent.scroll(scroller);
+      };
+
+      // Following, it stays one screenful tall with its end in view, whatever arrives.
+      fireEvent.click(line());
+      expect(earlier()).toBeTruthy();
+      expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull();
+      arrive(5);
+      expect(box().style.maxHeight).toBe('480px');
+
+      // Scrolled up, what they were reading stays where it was: 2000px less a screenful is still above it.
+      scrollUp();
+      arrive(5);
+      expect(box().style.maxHeight).toBe('');
+      expect(hiddenAbove()).toBe(2000 - 480);
+      arrive(5);
+      expect(hiddenAbove()).toBe(2000 - 480);
+
+      fireEvent.click(earlier()!);
+      expect(hiddenAbove()).toBe(2000 - 960);
+      for (let n = 0; n < 3; n++) fireEvent.click(earlier()!);
+      expect(earlier()).toBeNull();
+      expect(box().style.maskImage).toBe('');
+
+      // Steps that get shorter, as in a wider chat, leave the newest in view rather than nothing.
+      fireEvent.click(line());
+      fireEvent.click(line());
+      arrive(0);
+      expect(hiddenAbove()).toBe(3000 - 480);
+      stepHeight = 50;
+      resized();
+      expect(hiddenAbove()).toBe(1500 - 480);
+      stepHeight = 100;
+      resized();
+
+      // A little shorter, as when a command's running output goes, moves nothing.
+      scrollUp();
+      stepHeight = 97;
+      const heldBefore = hiddenAbove();
+      resized();
+      expect(hiddenAbove()).toBe(heldBefore);
+      stepHeight = 100;
+      resized();
+
+      // Opened again at the bottom it follows again, until a step in it is opened.
+      fireEvent.click(line());
+      fireEvent.click(screen.getByRole('button', { name: /^Jump to/ }));
+      fireEvent.click(line());
+      expect(box().style.maxHeight).toBe('480px');
+      // How far the chat moves as a button shows `by` more below itself and then a step arrives.
+      const opens = async (button: HTMLElement, by: number) => {
+        const at = scroller.scrollTop;
+        fireEvent.click(button);
+        chatHeight += by;
+        resized();
+        await nextFrame();
+        chatHeight += 100;
+        resized();
+        return scroller.scrollTop - at;
+      };
+      const last = () => screen.getByRole('button', { name: /^Step 30\b/ });
+      const toBottom = () => {
+        scroller.scrollTop = chatHeight - 500;
+        fireEvent.scroll(scroller);
+      };
+      // What it opened is brought up into view, and further ones too, but never past the button itself.
+      toBottom();
+      expect(await opens(last(), 300)).toBe(300 - 60);
+      expect(await opens(last(), 200)).toBe(200 - 60);
+      expect(await opens(last(), 900)).toBe(420);
+      expect(hiddenAbove()).toBe(3000 - 480);
+
+      // Asked for from the bottom, earlier steps show where the reader is rather than off the top.
+      toBottom();
+      expect(await opens(earlier()!, 480)).toBe(0);
+      expect(hiddenAbove()).toBe(3000 - 960);
+
+      // Too little opened to leave the bottom, the chat still follows what comes next.
+      toBottom();
+      expect(await opens(last(), 20)).toBeGreaterThan(0);
+
+      // The turn ending moves nothing, even on a line still following; opened after it, the fold starts at the first step.
+      const reply: ChatNode = {
+        id: 'done',
+        kind: 'assistant_message',
+        parentId: null,
+        createdAt: 0,
+        text: 'All done.',
+        status: 'completed',
+      };
+      fireEvent.click(line());
+      fireEvent.click(line());
+      show('idle', [reply]);
+      expect(box().style.maxHeight).toBe('480px');
+      const finished = () => screen.getByRole('button', { name: /^Ran 30 commands/ });
+      fireEvent.click(finished());
+      fireEvent.click(finished());
+      expect(earlier()).toBeNull();
+      expect(screen.getByRole('button', { name: 'Show more' })).toBeTruthy();
+    } finally {
+      height.mockRestore();
+      screenHeight.mockRestore();
+      drawnHeight.mockRestore();
+      rect.mockRestore();
+      vi.unstubAllGlobals();
     }
   });
 });

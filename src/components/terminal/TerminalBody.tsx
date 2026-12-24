@@ -1,6 +1,7 @@
 import { NewTabPage } from './NewTabPanel';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useTerminalStore } from '../../stores/terminalStore';
+import { clampPanelSplit, PANEL_SPLIT_DEFAULT, useUIStore } from '../../stores/uiStore';
 import { useShallow } from 'zustand/react/shallow';
 import { XTermContainer } from './XTermContainer';
 import { ChatView } from '../chat/ChatView';
@@ -28,6 +29,16 @@ interface TerminalBodyProps {
    * bar names the conversation in place of a pane header.
    */
   page?: boolean;
+}
+
+const MIN_SIDE_WIDTH = 200;
+/** A click can carry a pixel or two of movement. */
+const DRAG_THRESHOLD = 3;
+
+/** In CSS, so a narrow row bends what is drawn and never the saved split. */
+function sideWidth(share: number): string {
+  const min = `min(${MIN_SIDE_WIDTH}px, 50%)`;
+  return `clamp(${min}, ${share * 100}%, 100% - ${min})`;
 }
 
 const EMPTY_PANELS: TerminalPanel[] = [];
@@ -73,7 +84,7 @@ export function TerminalBody({ ptyId, projectPath, page }: TerminalBodyProps) {
   const panelRef = useRef<HTMLDivElement>(null);
   const rowRef = useRef<HTMLDivElement>(null);
   const handleRef = useRef<HTMLDivElement>(null);
-  const [splitRatio, setSplitRatio] = useState(instance?.panelSplitRatio ?? 0.5);
+  const panelSplit = useUIStore((s) => s.panelSplit);
   const [dragging, setDragging] = useState(false);
 
   // Only animate the width when the SAME panel toggles between full-width and
@@ -103,7 +114,6 @@ export function TerminalBody({ ptyId, projectPath, page }: TerminalBodyProps) {
     });
   }, [ptyId, activePanelId, diffPanelOpen, panelFullWidth, split]);
 
-  // Resize-handle drag: adjust the shared split ratio.
   useEffect(() => {
     if (!split) return;
     const handle = handleRef.current;
@@ -111,23 +121,32 @@ export function TerminalBody({ ptyId, projectPath, page }: TerminalBodyProps) {
     const panel = panelRef.current;
     if (!handle || !row || !panel || !instance) return;
 
-    const xtermEl = row.querySelector<HTMLElement>('[data-card-main]');
+    const main = row.querySelector<HTMLElement>('[data-card-main]');
+    if (!main) return;
     let endDrag: (() => void) | null = null;
+    let startX = 0;
+    let dragged: number | null = null;
 
     const follow = (clientX: number) => {
-      const rect = row.getBoundingClientRect();
-      const totalWidth = rect.width - handle.offsetWidth;
-      const ratio = Math.max(0.15, Math.min(0.85, 1 - (clientX - rect.left) / totalWidth));
-      instance.panelSplitRatio = ratio;
-      panel.style.flexBasis = `${ratio * 100}%`;
-      if (xtermEl) xtermEl.style.flexBasis = `${(1 - ratio) * 100}%`;
+      if (dragged === null && Math.abs(clientX - startX) < DRAG_THRESHOLD) return;
+      const width = main.offsetWidth + handle.offsetWidth + panel.offsetWidth;
+      // The canvas zooms its cards, which scales the rect but not the widths.
+      const zoom = row.getBoundingClientRect().width / row.offsetWidth;
+      const min = Math.min(MIN_SIDE_WIDTH / width, 0.5);
+      const drawn = (share: number) => Math.max(min, Math.min(1 - min, clampPanelSplit(share)));
+      const saved = useUIStore.getState().panelSplit;
+      const start = drawn(saved);
+      const next = drawn(start - (clientX - startX) / zoom / width);
+      // Held at a narrow row's limit, the divider has not moved from the saved split.
+      // Within two pixels, since the widths summed above are each rounded.
+      dragged = Math.abs(next - start) * width < 2 ? saved : next;
+      main.style.flexBasis = sideWidth(1 - dragged);
+      panel.style.flexBasis = sideWidth(dragged);
     };
     const settle = () => {
       endDrag = null;
       setDragging(false);
-      setSplitRatio(instance.panelSplitRatio ?? 0.5);
-      panel.style.transition = '';
-      if (xtermEl) xtermEl.style.transition = '';
+      if (dragged !== null) useUIStore.getState().setPanelSplit(dragged);
       requestAnimationFrame(() => {
         instance.fit();
         const ap = instance.getActivePanel();
@@ -137,9 +156,9 @@ export function TerminalBody({ ptyId, projectPath, page }: TerminalBodyProps) {
     const onMouseDown = (e: MouseEvent) => {
       if (e.button !== 0) return;
       e.preventDefault();
+      startX = e.clientX;
+      dragged = null;
       setDragging(true);
-      panel.style.transition = 'none';
-      if (xtermEl) xtermEl.style.transition = 'none';
       endDrag = dragColumns(follow, settle);
     };
 
@@ -156,9 +175,9 @@ export function TerminalBody({ ptyId, projectPath, page }: TerminalBodyProps) {
   // back from the right. flex-shrink lets basis:100% fit without margin overflow.
   // The xterm stays mounted at basis 0 when hidden so the toggle has a frame to
   // animate from. When there is no panel at all, the xterm grows to fill.
-  const xtermBasis = !split ? '0%' : `${(1 - splitRatio) * 100}%`;
-  const panelBasis = split ? `${splitRatio * 100}%` : '100%';
-  const transition = animate ? 'flex-basis 0.25s ease' : 'none';
+  const xtermBasis = !split ? '0%' : sideWidth(1 - panelSplit);
+  const panelBasis = split ? sideWidth(panelSplit) : '100%';
+  const transition = animate && !dragging ? 'flex-basis 0.25s ease' : 'none';
 
   return (
     <div className="relative flex flex-col flex-1 min-h-0 overflow-hidden">
@@ -206,6 +225,12 @@ export function TerminalBody({ ptyId, projectPath, page }: TerminalBodyProps) {
                 : "pane-seam relative w-px shrink-0 after:content-[''] after:absolute after:z-[1] after:top-0 after:bottom-0 after:-left-2 after:-right-2"
             }
             style={{ cursor: 'col-resize' }}
+            title="Resize the panel — double-click to reset"
+            onDoubleClick={(event) => {
+              // The canvas zooms to a card that is double-clicked.
+              event.stopPropagation();
+              useUIStore.getState().setPanelSplit(PANEL_SPLIT_DEFAULT);
+            }}
           />
         )}
         {slotMounted && (
@@ -224,7 +249,7 @@ export function TerminalBody({ ptyId, projectPath, page }: TerminalBodyProps) {
               background: 'var(--color-terminal-bg)',
               ...(page && { boxShadow: 'var(--shadow-panel)' }),
               ...(dragging ? { pointerEvents: 'none' } : {}),
-              ...(!slotOpen && { ...HIDDEN_SLOT, width: `${splitRatio * 100}%` }),
+              ...(!slotOpen && { ...HIDDEN_SLOT, width: sideWidth(panelSplit) }),
             }}
           >
             {diffPanelOpen ? (
