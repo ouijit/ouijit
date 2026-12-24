@@ -48,14 +48,18 @@ should not exist still leaves a comment that should not exist.
 
 ## Checks
 
-- `npm run check` — types, lint, import cycles and formatting. Under 2s once its
-  caches are warm; `node scripts/check.mjs --fresh` ignores them.
+- `npm run check` — types, lint, import cycles and formatting. The first run
+  leaves a process for this worktree that answers the next ones in about 0.2s
+  and ends after ten minutes unused; `npm run check -- --stop` ends it sooner,
+  and `-- --fresh` checks everything without it.
 - `npm run test:changed` — the tests that import what you have changed and not
   committed. For one file, `npx vitest run <path>` is faster still.
 - `npm run gate` — `check`, `docs:check` and all of vitest at once. Run it once,
   when the work is done; `test:changed` cannot see a test that reads a changed
   file rather than importing it.
-- `npm run test:e2e` — on its own, when a change reaches a real window.
+- `npm run test:e2e` — on its own, when a change reaches a real window. Nothing
+  it launches shows on the screen. The packaged smokes do show a Dock icon, and
+  on a Mac they refuse to run without `OUIJIT_DOCK_ICON=1`.
 
 ## Tests
 
