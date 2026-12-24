@@ -102,6 +102,9 @@ function editsBetween(before, after, name) {
 /** Code run as a page or the app goes away, after the last chance to record it. */
 const RUNS_LAST = /beforeunload|pagehide|process\.(on|once)\("exit"/;
 
+/** The comment the bundler puts above each module. */
+const MODULE = /^\/\/ (src|node_modules|\\0).*$/gm;
+
 function findEdits(before, afterFile) {
   const { status, stdout } = spawnSync(
     'git',
@@ -113,13 +116,13 @@ function findEdits(before, afterFile) {
   const lineStarts = [0];
   for (let at = text.indexOf('\n'); at !== -1; at = text.indexOf('\n', at + 1)) lineStarts.push(at + 1);
   const startOf = (line) => lineStarts[line - 1] ?? text.length;
+  const modules = [0, ...[...text.matchAll(MODULE)].map(({ index }) => index), text.length];
   return [...stdout.matchAll(/^@@ -(\d+)(?:,(\d+))? \+/gm)].map(([, first, count = '1']) => {
     // Lines only added are placed after line `first`.
     const line = Number(count) === 0 ? Number(first) + 1 : Number(first);
     const start = startOf(line);
-    const moduleStart = Math.max(0, text.lastIndexOf('//#region ', start));
-    const moduleEnd = text.indexOf('//#endregion', start);
-    const module = text.slice(moduleStart, moduleEnd === -1 ? undefined : moduleEnd);
+    const next = modules.findIndex((at) => at > start);
+    const module = text.slice(modules[next - 1], modules.at(next));
     return { start, end: startOf(line + Number(count)), always: RUNS_LAST.test(module) };
   });
 }

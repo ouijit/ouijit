@@ -31,6 +31,9 @@ const outputs = [
   `${outRoot}/build/cli/ouijit.js`,
 ];
 
+// So that editing a comment leaves the build, and every pass on it, as it was.
+const comments = false;
+
 const parts = {
   cli: () => import('../scripts/build-cli.mjs'),
   main: async () => {
@@ -46,6 +49,7 @@ const parts = {
         },
         rolldownOptions: {
           external: [...external, 'node-pty', 'koffi'],
+          output: { comments },
         },
         minify: false,
         copyPublicDir: false,
@@ -90,6 +94,7 @@ const parts = {
         // The same names from one build to the next, for affected/passes.mjs to compare.
         rolldownOptions: {
           output: {
+            comments,
             entryFileNames: 'assets/[name].js',
             chunkFileNames: 'assets/[name].js',
             assetFileNames: 'assets/[name][extname]',
