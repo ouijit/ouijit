@@ -15,53 +15,14 @@ import { TEMPLATE_REPO } from './templateRepo';
 
 const execFileAsync = promisify(execFile);
 
-const POLL_MS = [10, 10, 20, 20, 40];
-
-/**
- * `expect`, asking again sooner: Playwright waits 100, 250, 500, then 1000ms
- * between tries, which is most of what a wait for the app costs.
- */
+/** `expect`, polling sooner: Playwright waits 100, 250, 500, then 1000ms between tries. */
 export const expect = new Proxy(baseExpect, {
-  apply: (target, self, [actual, ...rest]: [unknown, ...unknown[]]) => {
-    const matchers = Reflect.apply(target, self, [actual, ...rest]);
-    return isLocator(actual) ? sooner(matchers) : matchers;
-  },
   get: (target, name) =>
     name === 'poll'
       ? (actual: () => unknown, options?: { timeout?: number; intervals?: number[] }) =>
-          target.poll(actual, { intervals: POLL_MS, ...options })
+          target.poll(actual, { intervals: [10, 10, 20, 20, 40], ...options })
       : Reflect.get(target, name),
-}) as typeof baseExpect;
-
-const isLocator = (value: unknown): value is Locator =>
-  typeof value === 'object' && value !== null && '_selector' in value;
-
-type Matcher = (...args: unknown[]) => Promise<void>;
-
-function sooner(matchers: object): object {
-  return new Proxy(matchers, {
-    get: (target, name) => {
-      const member = Reflect.get(target, name) as unknown;
-      if (name === 'not') return sooner(member as object);
-      if (typeof member !== 'function') return member;
-      const matcher = member as Matcher;
-      return async (...args: unknown[]) => {
-        const last = args.at(-1);
-        const options = typeof last === 'object' && last !== null && 'timeout' in last ? last : null;
-        const expected = options ? args.slice(0, -1) : args;
-        const deadline = Date.now() + ((options?.timeout as number | undefined) ?? 5_000);
-        while (Date.now() < deadline - 250) {
-          try {
-            return await matcher(...expected, { timeout: 1 });
-          } catch {
-            await new Promise((resolve) => setTimeout(resolve, 10));
-          }
-        }
-        return matcher(...expected, { timeout: Math.max(1, deadline - Date.now()) });
-      };
-    },
-  });
-}
+});
 
 const runDir = process.env.OUIJIT_E2E_RUN_DIR ?? os.tmpdir();
 
