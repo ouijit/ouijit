@@ -25,8 +25,8 @@ describe('seedCaptureFixture', () => {
   test('seeds a project with tasks across all four columns', () => {
     const db = _initTestDatabase();
 
-    const projectPath = path.join(tempRoot, 'horizon');
-    const result = seedCaptureFixture(db, { projectPath, projectName: 'horizon' });
+    const projectPath = path.join(tempRoot, 'ouijit');
+    const result = seedCaptureFixture(db, { projectPath, projectName: 'ouijit' });
 
     expect(result.projectPath).toBe(projectPath);
     expect(fs.existsSync(path.join(result.projectPath, '.git'))).toBe(true);
@@ -34,7 +34,7 @@ describe('seedCaptureFixture', () => {
     const projects = new ProjectRepo(db).getAll();
     expect(projects).toHaveLength(1);
     expect(projects[0].path).toBe(result.projectPath);
-    expect(projects[0].name).toBe('horizon');
+    expect(projects[0].name).toBe('ouijit');
 
     const tasks = new TaskRepo(db).getAllForProject(result.projectPath);
     const statuses = new Set(tasks.map((t) => t.status));
@@ -44,8 +44,8 @@ describe('seedCaptureFixture', () => {
   test('seeds hooks and scripts', () => {
     const db = _initTestDatabase();
 
-    const projectPath = path.join(tempRoot, 'horizon');
-    const { projectPath: seeded } = seedCaptureFixture(db, { projectPath, projectName: 'horizon' });
+    const projectPath = path.join(tempRoot, 'ouijit');
+    const { projectPath: seeded } = seedCaptureFixture(db, { projectPath, projectName: 'ouijit' });
 
     const hooks = new HookRepo(db).getForProject(seeded);
     expect(hooks.length).toBeGreaterThanOrEqual(3);
@@ -60,10 +60,10 @@ describe('seedCaptureFixture', () => {
   test('creates worktrees on the task branches, with the diff and lens scenes staged', () => {
     const db = _initTestDatabase();
 
-    const projectPath = path.join(tempRoot, 'horizon');
-    seedCaptureFixture(db, { projectPath, projectName: 'horizon' });
+    const projectPath = path.join(tempRoot, 'ouijit');
+    seedCaptureFixture(db, { projectPath, projectName: 'ouijit' });
 
-    const worktree = path.join(tempRoot, 'horizon-worktrees', 'T-1');
+    const worktree = path.join(tempRoot, 'ouijit-worktrees', 'T-1');
     const branch = execFileSync('git', ['branch', '--show-current'], { cwd: worktree, encoding: 'utf8' });
     expect(branch.trim()).toBe('rework-onboarding-flow-124');
 
@@ -72,20 +72,20 @@ describe('seedCaptureFixture', () => {
     expect(status).toContain('?? src/onboarding/IntroCard.tsx');
 
     // The paths the lens scene's groups name, and the two hunks it splits
-    // Dashboard.tsx across. A rename here empties a group rather than failing
+    // ProjectPage.tsx across. A rename here empties a group rather than failing
     // anything, so the shot would come out with a heading over nothing.
-    const lensTree = path.join(tempRoot, 'horizon-worktrees', 'T-2');
+    const lensTree = path.join(tempRoot, 'ouijit-worktrees', 'T-2');
     // `-uall` because that is what the panel lists: without it git collapses a
     // wholly untracked directory to the directory, and two of the parts name
     // files inside one.
     const lensStatus = execFileSync('git', ['status', '--porcelain', '-uall'], { cwd: lensTree, encoding: 'utf8' });
-    expect(lensStatus).toContain(' M src/dashboard/Dashboard.tsx');
+    expect(lensStatus).toContain(' M src/project/ProjectPage.tsx');
     expect(lensStatus).toContain('?? src/api/activity.ts');
-    expect(lensStatus).toContain('?? src/dashboard/ActivityFeed.tsx');
-    expect(lensStatus).toContain('?? src/dashboard/activity.css');
+    expect(lensStatus).toContain('?? src/project/ActivityFeed.tsx');
+    expect(lensStatus).toContain('?? src/project/activity.css');
     expect(lensStatus).toContain('?? src/api/__tests__/activity.test.ts');
 
-    const hunks = execFileSync('git', ['diff', '--unified=3', '--', 'src/dashboard/Dashboard.tsx'], {
+    const hunks = execFileSync('git', ['diff', '--unified=3', '--', 'src/project/ProjectPage.tsx'], {
       cwd: lensTree,
       encoding: 'utf8',
     })

@@ -1,0 +1,81 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Hook runs · Ouijit</title>
+<style>
+  * { margin: 0; box-sizing: border-box; }
+  ::-webkit-scrollbar { display: none; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+    background: #0e0f12; color: #dddee3; min-height: 100vh; font-size: 13px; line-height: 16px;
+    -webkit-font-smoothing: antialiased;
+  }
+  header {
+    display: flex; align-items: center; gap: 12px;
+    padding: 10px 20px; border-bottom: 1px solid #ffffff0f;
+  }
+  .mark {
+    width: 20px; height: 20px; border-radius: 5px; background: #2a2c33;
+    color: #e6e7eb; font-size: 11px; font-weight: 700;
+    display: grid; place-items: center;
+  }
+  .crumb { color: #83858e; }
+  .crumb b { color: #dddee3; font-weight: 550; }
+  main { padding: 22px 20px; }
+  .head { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
+  h1 { font-size: 18px; font-weight: 600; letter-spacing: -0.01em; }
+  .count { color: #6d6f78; font-size: 13px; }
+  .bar { display: flex; align-items: center; gap: 6px; margin-bottom: 12px; }
+  .chip {
+    padding: 4px 9px; border-radius: 6px; border: 1px solid #ffffff14; background: #131418;
+    color: #b9bbc2; font-size: 12px; white-space: nowrap;
+  }
+  .chip span { color: #6d6f78; }
+  table { width: 100%; border-collapse: collapse; }
+  th {
+    text-align: left; font-weight: 500; font-size: 11.5px; color: #6d6f78;
+    padding: 7px 8px; border-bottom: 1px solid #ffffff0f; white-space: nowrap;
+  }
+  td { padding: 9px 8px; border-bottom: 1px solid #ffffff0a; white-space: nowrap; }
+  .num { text-align: right; font-variant-numeric: tabular-nums; }
+  .id { color: #9a9ca4; font-variant-numeric: tabular-nums; }
+  .run { font-family: ui-monospace, Menlo, monospace; font-size: 12px; color: #b9bbc2; }
+  .muted { color: #83858e; }
+  .pill { font-size: 11px; font-weight: 550; padding: 2px 7px; border-radius: 99px; }
+  .ok { background: #3fb9501f; color: #7dd68a; }
+  .now { background: #ffffff0f; color: #b9bbc2; }
+  .bad { background: #f0525214; color: #f08a8a; }
+</style>
+</head>
+<body>
+  <header>
+    <div class="mark">O</div>
+    <span class="crumb">ouijit / <b>Hook runs</b></span>
+  </header>
+  <main>
+    <div class="head"><h1>Hook runs</h1><span class="count">64</span></div>
+    <div class="bar">
+      <span class="chip"><span>Hook</span> Any</span>
+      <span class="chip"><span>Ran</span> Last 7 days</span>
+    </div>
+    <table>
+      <thead><tr><th>Task</th><th>Hook</th><th>Command</th><th>Ran</th><th>Result</th><th class="num">Took</th></tr></thead>
+      <tbody>
+        <tr><td class="id">T-15</td><td>Start</td><td class="run">npm install</td><td class="muted">Just now</td><td><span class="pill now">Running</span></td><td class="num">4s</td></tr>
+        <tr><td class="id">T-13</td><td>Review</td><td class="run">npm run check</td><td class="muted">2m ago</td><td><span class="pill ok">Exit 0</span></td><td class="num">41s</td></tr>
+        <tr><td class="id">T-14</td><td>Start</td><td class="run">npm install</td><td class="muted">6m ago</td><td><span class="pill ok">Exit 0</span></td><td class="num">18s</td></tr>
+        <tr><td class="id">T-13</td><td>Start</td><td class="run">npm install</td><td class="muted">6m ago</td><td><span class="pill ok">Exit 0</span></td><td class="num">19s</td></tr>
+        <tr><td class="id">T-9</td><td>Review</td><td class="run">npm run check</td><td class="muted">1h ago</td><td><span class="pill bad">Exit 1</span></td><td class="num">37s</td></tr>
+        <tr><td class="id">T-9</td><td>Start</td><td class="run">npm install</td><td class="muted">2h ago</td><td><span class="pill ok">Exit 0</span></td><td class="num">22s</td></tr>
+        <tr><td class="id">T-8</td><td>Review</td><td class="run">npm run check</td><td class="muted">3h ago</td><td><span class="pill ok">Exit 0</span></td><td class="num">44s</td></tr>
+        <tr><td class="id">T-4</td><td>Start</td><td class="run">npm install</td><td class="muted">5h ago</td><td><span class="pill ok">Exit 0</span></td><td class="num">17s</td></tr>
+        <tr><td class="id">T-12</td><td>Done</td><td class="run">npm run clean</td><td class="muted">Yesterday</td><td><span class="pill ok">Exit 0</span></td><td class="num">2s</td></tr>
+        <tr><td class="id">T-12</td><td>Review</td><td class="run">npm run check</td><td class="muted">Yesterday</td><td><span class="pill ok">Exit 0</span></td><td class="num">43s</td></tr>
+        <tr><td class="id">T-11</td><td>Done</td><td class="run">npm run clean</td><td class="muted">Yesterday</td><td><span class="pill ok">Exit 0</span></td><td class="num">2s</td></tr>
+        <tr><td class="id">T-10</td><td>Review</td><td class="run">npm run check</td><td class="muted">Yesterday</td><td><span class="pill bad">Exit 1</span></td><td class="num">35s</td></tr>
+      </tbody>
+    </table>
+  </main>
+</body>
+</html>

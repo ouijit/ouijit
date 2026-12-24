@@ -15,6 +15,8 @@
  *                            to renew the frame; needs Screen Recording permission
  *   OUIJIT_CAPTURE_SCENES=chat,diff  capture only these scenes, in both themes, and no theme composite
  *   OUIJIT_CAPTURE_OUT_DIR=/tmp/shots  write there instead of the website's screenshots
+ *   OUIJIT_CAPTURE_SCALE=3  capture at this scale, not 2, as `<file>-<theme>@3x.png`. The run does
+ *                           this itself for the hero's scenes, which large screens draw past 2x.
  *
  * Usage: npm run capture
  */
@@ -47,6 +49,8 @@ if (process.platform !== 'darwin') {
 
 const KEEP = process.env.OUIJIT_CAPTURE_KEEP === '1';
 const NATIVE = process.env.OUIJIT_CAPTURE_NATIVE === '1';
+const SCALE = Number(process.env.OUIJIT_CAPTURE_SCALE ?? 2);
+const HERO_SCALE = 3;
 
 const tempRoot = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-capture-')));
 const userDataDir = path.join(tempRoot, 'userData');
@@ -63,7 +67,7 @@ for (const dir of [userDataDir, ...Object.values(HOME_ENV)]) fs.mkdirSync(dir, {
 
 const captureToken = randomBytes(32).toString('hex');
 
-const PROJECT_NAME = 'horizon';
+const PROJECT_NAME = 'ouijit';
 // The app shortens /Users/<name> to ~, and this one is nobody's home.
 const codePath = '/Users/Shared/Code';
 if (fs.existsSync(codePath)) {
@@ -78,7 +82,7 @@ const worktreesPath = path.join(codePath, `${PROJECT_NAME}-worktrees`);
 // wraps and tears.
 const CLAUDE_RULE = '\x1b[38;5;240m' + '─'.repeat(52) + '\x1b[0m\r\n';
 const CLAUDE_SCREEN = [
-  '\x1b[38;5;245m>\x1b[0m \x1b[38;5;252mSplit the onboarding wizard into a stepper with\r\n',
+  '\x1b[38;5;245m>\x1b[0m \x1b[38;5;252mSplit first-run setup into a stepper with\r\n',
   '  saved progress, and move the welcome copy into a\r\n',
   '  reusable intro component so the marketing site\r\n',
   '  can embed it too.\x1b[0m\r\n',
@@ -109,7 +113,7 @@ const VITE_SCREEN = [
   '  \x1b[38;5;108m➜\x1b[0m  \x1b[1mNetwork\x1b[0m: use --host to expose\r\n',
   '  \x1b[38;5;108m➜\x1b[0m  press \x1b[1mh + enter\x1b[0m to show help\r\n\r\n',
   '\x1b[38;5;244m11:52:18 AM\x1b[0m [vite] hmr update \x1b[38;5;108m/src/onboarding/Stepper.tsx\x1b[0m\r\n',
-  '\x1b[38;5;244m11:52:19 AM\x1b[0m [vite] page reload \x1b[38;5;108msrc/routes/dashboard.tsx\x1b[0m\r\n',
+  '\x1b[38;5;244m11:52:19 AM\x1b[0m [vite] page reload \x1b[38;5;108msrc/project/ProjectPage.tsx\x1b[0m\r\n',
 ].join('');
 
 // What the preview scene's webview shows — the onboarding stepper the seeded
@@ -118,7 +122,7 @@ const PREVIEW_PAGE = `<!doctype html>
 <html>
 <head>
 <meta charset="utf-8">
-<title>Workspace · horizon</title>
+<title>Set up Ouijit</title>
 <style>
   * { margin: 0; box-sizing: border-box; }
   ::-webkit-scrollbar { display: none; }
@@ -138,13 +142,6 @@ const PREVIEW_PAGE = `<!doctype html>
   }
   .crumb { color: #83858e; }
   .crumb b { color: #dddee3; font-weight: 550; }
-  .spacer { flex: 1; }
-  .avatars { display: flex; }
-  .avatar {
-    width: 22px; height: 22px; border-radius: 50%; margin-left: -6px;
-    border: 2px solid #0e0f12; background: #3b4252; color: #d5d8e0;
-    font-size: 9px; font-weight: 600; display: grid; place-items: center;
-  }
   main { max-width: 560px; margin: 0 auto; padding: 40px 24px 24px; }
   .step { font-size: 12px; color: #83858e; margin-bottom: 6px; }
   .bar { height: 2px; background: #24262c; border-radius: 1px; margin-bottom: 28px; }
@@ -156,12 +153,6 @@ const PREVIEW_PAGE = `<!doctype html>
   input, .select {
     width: 100%; padding: 8px 10px; border-radius: 7px; font-size: 14px;
     border: 1px solid #ffffff1a; background: #131418; color: #dddee3;
-  }
-  .url { display: flex; align-items: center; }
-  .url input { border-radius: 7px 0 0 7px; border-right: none; text-align: right; padding-right: 2px; width: 40%; }
-  .url .suffix {
-    flex: 1; padding: 8px 10px 8px 2px; border: 1px solid #ffffff1a; border-left: none;
-    border-radius: 0 7px 7px 0; background: #131418; color: #6d6f78;
   }
   .select { display: flex; justify-content: space-between; color: #dddee3; }
   .select span:last-child { color: #6d6f78; }
@@ -184,33 +175,31 @@ const PREVIEW_PAGE = `<!doctype html>
 </head>
 <body>
   <header>
-    <div class="mark">h</div>
-    <span class="crumb">horizon / <b>Getting started</b></span>
-    <div class="spacer"></div>
-    <div class="avatars"><div class="avatar">MK</div><div class="avatar">JT</div><div class="avatar">+3</div></div>
+    <div class="mark">O</div>
+    <span class="crumb">Ouijit / <b>Getting started</b></span>
   </header>
   <main>
-    <div class="step">Step 2 of 3 · Workspace</div>
+    <div class="step">Step 2 of 3 · Project</div>
     <div class="bar"><i></i></div>
-    <h1>Set up your workspace</h1>
-    <div class="sub">This is where your team's projects and docs live. You can rename it any time.</div>
+    <h1>Add your first project</h1>
+    <div class="sub">A project is a git repository on this computer. Each task in it gets a worktree of its own.</div>
     <div class="field">
-      <label for="name">Workspace name</label>
-      <input id="name" value="Horizon HQ">
+      <label for="folder">Folder</label>
+      <input id="folder" value="~/Code/ouijit">
     </div>
     <div class="field">
-      <label for="slug">Workspace URL</label>
-      <div class="url"><input id="slug" value="horizon-hq"><span class="suffix">.usehorizon.app</span></div>
-      <div class="hint">Lowercase letters, numbers, and dashes only.</div>
+      <label>New worktrees</label>
+      <div class="select"><span>Quick start</span><span>⌄</span></div>
+      <div class="hint">Copies ignored files like .env, so a task is ready to run.</div>
     </div>
     <div class="field">
-      <label>Data region</label>
-      <div class="select"><span>United States (us-east)</span><span>⌄</span></div>
+      <label>Branch from</label>
+      <div class="select"><span>main</span><span>⌄</span></div>
     </div>
     <div class="row">
       <div>
-        <label>Allow email domain sign-up</label>
-        <p>Anyone with an @horizon.dev address can join without an invite.</p>
+        <label>Run tasks in the sandbox</label>
+        <p>An agent can change files only in its own worktree.</p>
       </div>
       <div class="toggle"><i></i></div>
     </div>
@@ -219,14 +208,13 @@ const PREVIEW_PAGE = `<!doctype html>
       <button class="continue">Continue</button>
     </div>
   </main>
-  <footer>You can change these later in Settings → Workspace.</footer>
+  <footer>You can change these later in Project Settings.</footer>
 </body>
 </html>
 `;
 
-// The invoices page as the three invoice tasks leave it: the export button and
-// a checkbox column, two rows picked. The task-ask scene opens it beside a chat.
-const INVOICES_PAGE = fs.readFileSync(path.join(__dirname, 'invoicesPage.html'), 'utf8');
+// What the hook history task is building. The task-ask scene opens it beside its chat.
+const HOOK_RUNS_PAGE = fs.readFileSync(path.join(__dirname, 'hookRunsPage.html'), 'utf8');
 
 /** Narrower than CLAUDE_RULE: the lens scene gives this terminal a third of
  *  the split, 38 columns. */
@@ -235,7 +223,7 @@ const FEED_RULE = '\x1b[38;5;240m' + '─'.repeat(36) + '\x1b[0m\r\n';
 // Wrapped to the rule's width for the same reason.
 const FEED_SCREEN = [
   '\x1b[38;5;245m>\x1b[0m \x1b[38;5;252mAdd an activity feed to the\r\n',
-  '  dashboard, polling the events\r\n',
+  '  project page, polling the events\r\n',
   '  table so it keeps up.\x1b[0m\r\n',
   '\r\n',
   "\x1b[38;5;252m⏺\x1b[0m I'll add the query first, then\r\n",
@@ -244,7 +232,7 @@ const FEED_SCREEN = [
   '\x1b[38;5;114m⏺\x1b[0m \x1b[1mWrite(src/api/activity.ts)\x1b[0m\r\n',
   '\x1b[38;5;244m  ⎿  Wrote 16 lines\x1b[0m\r\n',
   '\r\n',
-  '\x1b[38;5;114m⏺\x1b[0m \x1b[1mEdit(src/dashboard/Dashboard.tsx)\x1b[0m\r\n',
+  '\x1b[38;5;114m⏺\x1b[0m \x1b[1mEdit(src/project/ProjectPage.tsx)\x1b[0m\r\n',
   '\x1b[38;5;244m  ⎿  Updated with 11 additions\x1b[0m\r\n',
   '\r\n',
   '\x1b[38;5;204m✳\x1b[0m Simmering… \x1b[38;5;244m(1m 12s · ↓ 5.4k tokens)\x1b[0m\r\n',
@@ -259,7 +247,7 @@ function startPreviewServer(port) {
   return new Promise((resolve) => {
     const server = http.createServer((req, res) => {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-      res.end(req.url?.startsWith('/invoices') ? INVOICES_PAGE : PREVIEW_PAGE);
+      res.end(req.url?.startsWith('/hook-runs') ? HOOK_RUNS_PAGE : PREVIEW_PAGE);
     });
     // The preferred port matches the seeded vite screen's printed URL; when
     // something real is already listening there, any free port still works.
@@ -269,12 +257,12 @@ function startPreviewServer(port) {
 }
 
 const SANDBOX_SCREEN = [
-  '\x1b[38;5;75m╭─ horizon\x1b[0m \x1b[2m(sandbox)\x1b[0m \x1b[38;5;75m──────────────────────────────╮\x1b[0m\r\n',
-  '\x1b[38;5;75m│\x1b[0m sandbox:~/horizon$ npm run check\r\n',
+  '\x1b[38;5;75m╭─ ouijit\x1b[0m \x1b[2m(sandbox)\x1b[0m \x1b[38;5;75m───────────────────────────────╮\x1b[0m\r\n',
+  '\x1b[38;5;75m│\x1b[0m sandbox:~/ouijit$ npm run check\r\n',
   '\x1b[38;5;75m│\x1b[0m \x1b[38;5;108m✓\x1b[0m tsc --noEmit\r\n',
   '\x1b[38;5;75m│\x1b[0m \x1b[38;5;108m✓\x1b[0m eslint src/\r\n',
   '\x1b[38;5;75m│\x1b[0m \x1b[38;5;108m✓\x1b[0m prettier --check src/\r\n',
-  '\x1b[38;5;75m│\x1b[0m sandbox:~/horizon$ \x1b[5m▋\x1b[0m\r\n',
+  '\x1b[38;5;75m│\x1b[0m sandbox:~/ouijit$ \x1b[5m▋\x1b[0m\r\n',
   '\x1b[38;5;75m╰──────────────────────────────────────────────╯\x1b[0m\r\n',
 ].join('');
 
@@ -309,30 +297,30 @@ function buildTerminalSeeds() {
     {
       ptyId: 'capture-pty-2',
       taskId: 2,
-      label: 'Add activity feed to dashboard',
+      label: 'Add activity feed to projects',
       summary: 'Wiring the activity feed stream',
       status: 'thinking',
-      worktreeBranch: 'dashboard-activity-feed-120',
+      worktreeBranch: 'project-activity-feed-120',
       worktreePath: path.join(worktreesPath, 'T-2'),
       content: FEED_SCREEN,
     },
     {
       ptyId: 'capture-pty-3',
       taskId: 3,
-      label: 'Polish invitation email template',
-      summary: 'Invite email copy tightened',
+      label: 'Tighten the update notice copy',
+      summary: 'Update notice down to one line',
       status: 'ready',
-      worktreeBranch: 'invite-email-polish-119',
+      worktreeBranch: 'update-notice-copy-119',
       worktreePath: path.join(worktreesPath, 'T-3'),
       content: CLAUDE_SCREEN,
     },
     {
       ptyId: 'capture-pty-4',
       taskId: 4,
-      label: 'Refine CTA button hover states',
-      summary: 'Aligning hover states with design tokens',
+      label: 'Refine toolbar hover states',
+      summary: 'Aligning hover states with theme tokens',
       status: 'thinking',
-      worktreeBranch: 'cta-hover-states-121',
+      worktreeBranch: 'toolbar-hover-states-121',
       worktreePath: path.join(worktreesPath, 'T-4'),
       sandboxProvider: 'nono',
       content: SANDBOX_SCREEN,
@@ -438,132 +426,138 @@ function cardChatSeed(taskId, label, branch, { status, nodes, contextTokens, unr
 function buildChatSeed() {
   const { at, tool, say, user } = transcript(Date.now() - 7 * 60_000);
   const nodes = [
-    user('u1', 0, 'Add an activity feed to the dashboard. Poll the events table so it keeps up.'),
+    user('u1', 0, 'Add an activity feed to the project page. Poll the events table so it keeps up.'),
     {
       id: 'r1',
       kind: 'reasoning',
       parentId: null,
       createdAt: at(2),
       endedAt: at(11),
-      text: 'The dashboard reads from the api layer, so the query belongs there.',
+      text: 'The project page reads from the api layer, so the query belongs there.',
       status: 'completed',
     },
-    tool('t1', 12, 'read', 'Read the dashboard layout'),
+    tool('t1', 12, 'read', 'Read the project page'),
     tool('t2', 18, 'search', 'Find where events are stored'),
-    say('s1', 25, "I'll add the query first, then the component, then wire it into the dashboard."),
+    say('s1', 25, "I'll add the query first, then the component, then wire it into the project page."),
     tool('t3', 31, 'edit', 'Add the activity query', { files: [{ path: 'src/api/activity.ts', change: 'add' }] }),
     tool('t4', 58, 'edit', 'Add the feed component', {
-      files: [{ path: 'src/dashboard/ActivityFeed.tsx', change: 'add' }],
+      files: [{ path: 'src/project/ActivityFeed.tsx', change: 'add' }],
     }),
-    tool('t5', 96, 'edit', 'Wire the feed into the dashboard', {
-      files: [{ path: 'src/dashboard/Dashboard.tsx', change: 'modify' }],
+    tool('t5', 96, 'edit', 'Wire the feed into the project page', {
+      files: [{ path: 'src/project/ProjectPage.tsx', change: 'modify' }],
     }),
     tool('t6', 130, 'command', 'Run the tests', { command: 'npm test', output: '14 passing', exitCode: 0 }),
     say(
       's2',
       214,
-      'The feed is on the dashboard and refreshes every five seconds.\n\n' +
+      'The feed is on the project page and refreshes every five seconds.\n\n' +
         '- **src/api/activity.ts** reads the newest 50 events\n' +
         '- **ActivityFeed.tsx** lists them, newest first\n\n' +
-        'The tests pass. Should it stop polling while the tab is hidden?',
+        'The tests pass. Should it stop polling while the window is hidden?',
     ),
-    user('u2', 300, 'Yes, pause it while the tab is hidden.'),
+    user('u2', 300, 'Yes, pause it while the window is hidden.'),
     tool('t7', 309, 'read', 'Read the polling hook'),
-    tool('t8', 318, 'edit', 'Pause polling while the tab is hidden', {
+    tool('t8', 318, 'edit', 'Pause polling while the window is hidden', {
       status: 'running',
-      files: [{ path: 'src/dashboard/Dashboard.tsx', change: 'modify' }],
+      files: [{ path: 'src/project/ProjectPage.tsx', change: 'modify' }],
     }),
   ];
-  return cardChatSeed(2, 'Add activity feed to dashboard', 'dashboard-activity-feed-120', {
+  return cardChatSeed(2, 'Add activity feed to projects', 'project-activity-feed-120', {
     status: 'running',
     nodes,
     contextTokens: 41_000,
   });
 }
 
-// Tasks 13 to 15 in seedData.json: what Chat split the invoices work into.
-const INVOICE_TASKS = {
-  csv: { taskId: 13, label: 'Add CSV export to invoices table', branch: 'invoices-csv-export-126' },
-  rows: { taskId: 14, label: 'Add per-row selection to invoices', branch: 'invoices-row-selection-127' },
-  webhooks: { taskId: 15, label: 'Refactor billing webhook router', branch: 'billing-webhook-router-128' },
+// Tasks 13 to 15 in seedData.json: what Chat split the review work into.
+const REVIEW_TASKS = {
+  copy: { taskId: 13, label: 'Copy diff notes as Markdown', branch: 'copy-diff-notes-126' },
+  select: { taskId: 14, label: 'Select several diff notes at once', branch: 'select-diff-notes-127' },
+  hooks: { taskId: 15, label: 'Keep a history of hook runs', branch: 'hook-run-history-128' },
 };
 
-function invoiceChat(key, options) {
-  const { taskId, label, branch } = INVOICE_TASKS[key];
+function reviewChat(key, options) {
+  const { taskId, label, branch } = REVIEW_TASKS[key];
   return cardChatSeed(taskId, label, branch, options);
 }
 
-function csvExportChat() {
+function copyNotesChat() {
   const { tool, say, user } = transcript(Date.now() - 5 * 60_000);
-  return invoiceChat('csv', {
+  return reviewChat('copy', {
     status: 'idle',
     unread: true,
     contextTokens: 38_000,
     nodes: [
-      user('u1', 0, 'Export the invoices table as CSV, with the filters that are applied.'),
-      tool('t1', 4, 'read', 'Read the invoices table'),
-      tool('t2', 11, 'edit', 'Add the CSV writer', { files: [{ path: 'src/invoices/exportCsv.ts', change: 'add' }] }),
-      tool('t3', 40, 'edit', 'Add Export to the toolbar', {
-        files: [{ path: 'src/invoices/InvoicesToolbar.tsx', change: 'modify' }],
+      user('u1', 0, 'Copy the notes on a diff as Markdown, each with its file and line.'),
+      tool('t1', 4, 'read', 'Read the diff notes list'),
+      tool('t2', 11, 'edit', 'Write notes as Markdown', {
+        files: [{ path: 'src/components/diff/notesMarkdown.ts', change: 'add' }],
       }),
-      tool('t4', 66, 'command', 'Run the invoices tests', {
-        command: 'npm test -- invoices',
+      tool('t3', 40, 'edit', 'Add Copy to the notes bar', {
+        files: [{ path: 'src/components/diff/NotesBar.tsx', change: 'modify' }],
+      }),
+      tool('t4', 66, 'command', 'Run the diff notes tests', {
+        command: 'npm test -- diffNotes',
         output: '22 passing',
         exitCode: 0,
       }),
       say(
         's1',
         92,
-        'Export is in the invoices toolbar. It writes the rows the current filters show, with the column headers as they read on screen. The tests pass.',
+        'Copy is in the notes bar. It writes each note under its file, with its line number and the code it was left on. The tests pass.',
       ),
     ],
   });
 }
 
-function rowSelectionChat() {
+function selectNotesChat() {
   const { tool, user } = transcript(Date.now() - 5 * 60_000);
-  return invoiceChat('rows', {
+  return reviewChat('select', {
     status: 'running',
     contextTokens: 52_000,
     nodes: [
-      user('u1', 0, 'Let rows in the invoices table be selected one at a time, with a header checkbox for the page.'),
-      tool('t1', 5, 'read', 'Read the invoices table'),
+      user(
+        'u1',
+        0,
+        'Let the notes on a diff be selected one at a time, with a checkbox on each file for all of its notes.',
+      ),
+      tool('t1', 5, 'read', 'Read the diff notes list'),
       tool('t2', 14, 'edit', 'Add a checkbox column', {
-        files: [{ path: 'src/invoices/InvoicesTable.tsx', change: 'modify' }],
+        files: [{ path: 'src/components/diff/DiffNotes.tsx', change: 'modify' }],
       }),
-      tool('t3', 61, 'edit', 'Keep the selection across pages', {
-        files: [{ path: 'src/invoices/useSelection.ts', change: 'add' }],
+      tool('t3', 61, 'edit', 'Keep the selection across files', {
+        files: [{ path: 'src/components/diff/useNoteSelection.ts', change: 'add' }],
       }),
-      tool('t4', 120, 'command', 'Run the invoices tests', { command: 'npm test -- invoices', status: 'running' }),
+      tool('t4', 120, 'command', 'Run the diff notes tests', { command: 'npm test -- diffNotes', status: 'running' }),
     ],
   });
 }
 
 const MIGRATE_ASK = {
-  from: `capture-chat-${INVOICE_TASKS.webhooks.taskId}`,
+  from: `capture-chat-${REVIEW_TASKS.hooks.taskId}`,
   askId: 'capture-ask-1',
-  command: 'npm run db:migrate',
-  cwd: path.join(worktreesPath, `T-${INVOICE_TASKS.webhooks.taskId}`),
+  command: 'npm run db:seed',
+  cwd: path.join(worktreesPath, `T-${REVIEW_TASKS.hooks.taskId}`),
 };
 
-function webhookRouterChat({ asking }) {
+function hookHistoryChat({ asking }) {
   const { at, tool, say, user } = transcript(Date.now() - 5 * 60_000);
   const nodes = [
-    user('u1', 0, 'Route billing webhooks by event type, and record each delivery so a retry is not handled twice.'),
-    tool('t1', 6, 'read', 'Read the webhook handler'),
-    tool('t2', 13, 'search', 'Find where deliveries are logged'),
-    tool('t3', 25, 'edit', 'Split the router by event type', {
-      files: [{ path: 'src/billing/webhooks/router.ts', change: 'modify' }],
+    user('u1', 0, 'Record each hook run with its exit code, so a task shows what ran and when.'),
+    tool('t1', 6, 'read', 'Read the hook runner'),
+    tool('t2', 13, 'search', 'Find where hook output goes'),
+    tool('t3', 25, 'edit', 'Record each run as it ends', {
+      files: [{ path: 'src/hooks/hookRunner.ts', change: 'modify' }],
     }),
-    tool('t4', 71, 'edit', 'Add the deliveries migration', {
-      files: [{ path: 'migrations/0042_webhook_deliveries.sql', change: 'add' }],
+    tool('t4', 71, 'edit', 'Add the hook runs migration', {
+      files: [{ path: 'src/db/migrations/hook-runs.ts', change: 'add' }],
     }),
   ];
   if (!asking) {
     nodes.push(
-      tool('t5', 98, 'edit', 'Skip deliveries already handled', {
+      tool('t5', 98, 'edit', 'Show the runs on the task', {
         status: 'running',
-        files: [{ path: 'src/billing/webhooks/router.ts', change: 'modify' }],
+        files: [{ path: 'src/hooks/hookRunner.ts', change: 'modify' }],
       }),
     );
   } else {
@@ -571,10 +565,10 @@ function webhookRouterChat({ asking }) {
       say(
         's1',
         96,
-        'The router now records each delivery in a **webhook_deliveries** table and skips one it has already handled. The tests need that table, so the migration has to run first.',
+        'The runner now records each run in a **hook_runs** table, with its exit code and how long it took. The dev database doesn’t have that table yet, so the migration has to run first.',
       ),
       tool('t5', 101, 'command', 'Ask to run the migration', {
-        command: 'ouijit ask run --wait "npm run db:migrate"',
+        command: 'ouijit ask run --wait "npm run db:seed"',
         status: 'running',
       }),
       {
@@ -589,86 +583,77 @@ function webhookRouterChat({ asking }) {
       },
     );
   }
-  return invoiceChat('webhooks', { status: 'running', contextTokens: 47_000, nodes });
+  return reviewChat('hooks', { status: 'running', contextTokens: 47_000, nodes });
 }
 
-const INVOICES_PLAN = `# Invoices work
+const REVIEW_PLAN = `# Review work
 
-Three tasks in **horizon**, each on its own branch so they can be reviewed apart.
+Three tasks in **ouijit**, each on its own branch so they can be reviewed apart.
 
-1. **Add CSV export to invoices table.** An Export CSV button in the toolbar, writing the rows the current filters show.
-2. **Add per-row selection to invoices.** A checkbox column, and a header checkbox for the page.
-3. **Refactor billing webhook router.** Route by event type, and record each delivery so a retry is skipped.
+1. **Copy diff notes as Markdown.** A Copy button in the notes bar, writing each note with its file and line.
+2. **Select several diff notes at once.** A checkbox on each note, and one on the file for all of its notes.
+3. **Keep a history of hook runs.** Record each run with its exit code, and list them on the task.
 
 ## Why apart
 
-Export and selection both change \`InvoicesTable.tsx\`, but neither needs the other. Kept apart, export can ship while selection gets another pass, and whichever lands second rebases.
+Copying and selecting both change \`DiffNotes.tsx\`, but neither needs the other. Kept apart, copying can ship while selecting gets another pass, and whichever lands second rebases.
 
 ## What needs you
 
 - Review each task as it moves to In Review.
-- The webhook router needs \`npm run db:migrate\` before its tests pass. It will ask.
+- The hook history needs \`npm run db:seed\` before its tests pass. It will ask.
 `;
 
 /**
- * Chat's conversation that split the invoices work into tasks 13 to 15, and
+ * Chat's conversation that split the review work into tasks 13 to 15, and
  * heard back when the first finished its turn. It ends idle, the reply read.
  */
 function buildHomeChatSeed() {
   const { tool, say, user } = transcript(Date.now() - 6 * 60_000);
   const id = 'home-capture';
-  const project = '~/Code/horizon';
+  const project = '~/Code/ouijit';
   const create = (n, seconds, key, prompt) => {
-    const { label } = INVOICE_TASKS[key];
+    const { label } = REVIEW_TASKS[key];
     return tool(`c${n}`, seconds, 'command', `Create ${label}`, {
       command: `ouijit task create "${label}" --prompt "${prompt}" --project ${project}`,
-      output: `{"success":true,"task":{"taskNumber":${INVOICE_TASKS[key].taskId}}}`,
+      output: `{"success":true,"task":{"taskNumber":${REVIEW_TASKS[key].taskId}}}`,
       exitCode: 0,
     });
   };
   const start = (n, seconds, key) =>
-    tool(`s${n}`, seconds, 'command', `Start task ${INVOICE_TASKS[key].taskId}`, {
-      command: `ouijit task start ${INVOICE_TASKS[key].taskId} --run-hook --project ${project}`,
-      output: `{"success":true,"branch":"${INVOICE_TASKS[key].branch}"}`,
+    tool(`s${n}`, seconds, 'command', `Start task ${REVIEW_TASKS[key].taskId}`, {
+      command: `ouijit task start ${REVIEW_TASKS[key].taskId} --run-hook --project ${project}`,
+      output: `{"success":true,"branch":"${REVIEW_TASKS[key].branch}"}`,
       exitCode: 0,
     });
   const nodes = [
-    user(
-      'u1',
-      0,
-      'Split the invoices work into tasks and start them. Keep the CSV export apart from the row selection.',
-    ),
-    create(1, 3, 'csv', 'Export the invoices table as CSV, with the filters that are applied.'),
+    user('u1', 0, 'Split the review work into tasks and start them. Keep copying notes apart from selecting them.'),
+    create(1, 3, 'copy', 'Copy the notes on a diff as Markdown, each with its file and line.'),
     create(
       2,
       4,
-      'rows',
-      'Let rows in the invoices table be selected one at a time, with a header checkbox for the page.',
+      'select',
+      'Let the notes on a diff be selected one at a time, with a checkbox on each file for all of its notes.',
     ),
-    create(
-      3,
-      5,
-      'webhooks',
-      'Route billing webhooks by event type, and record each delivery so a retry is not handled twice.',
-    ),
-    start(4, 7, 'csv'),
-    start(5, 9, 'rows'),
-    start(6, 12, 'webhooks'),
+    create(3, 5, 'hooks', 'Record each hook run with its exit code, so a task shows what ran and when.'),
+    start(4, 7, 'copy'),
+    start(5, 9, 'select'),
+    start(6, 12, 'hooks'),
     say(
       'a1',
       14,
-      'Started three tasks, each on its own branch: **Add CSV export to invoices table**, **Add per-row selection to invoices** and **Refactor billing webhook router**. I’ll tell you when one needs you.',
+      'Started three tasks, each on its own branch: **Copy diff notes as Markdown**, **Select several diff notes at once** and **Keep a history of hook runs**. I’ll tell you when one needs you.',
     ),
-    user('w1', 260, `${INVOICE_TASKS.csv.label} (task 13 in horizon) finished its turn.`, {
+    user('w1', 260, `${REVIEW_TASKS.copy.label} (task 13 in ouijit) finished its turn.`, {
       wake: true,
-      notes: [{ kind: 'event', text: `${INVOICE_TASKS.csv.label} finished its turn` }],
+      notes: [{ kind: 'event', text: `${REVIEW_TASKS.copy.label} finished its turn` }],
     }),
-    say('a2', 266, 'The CSV export is done and in review. Row selection is still running its tests.'),
+    say('a2', 266, 'Copying notes is done and in review. Selecting them is still running its tests.'),
   ];
   return {
     info: chatInfo(id, {
       role: 'home',
-      label: 'Invoices work',
+      label: 'Review work',
       cwd: '',
       worktreePath: null,
       status: 'idle',
@@ -676,80 +661,77 @@ function buildHomeChatSeed() {
     }),
     nodes,
     others: [
-      { id: 'home-capture-2', title: 'Release notes for 2.4' },
+      { id: 'home-capture-2', title: 'Release notes' },
       { id: 'home-capture-3', title: 'Why CI is slow on main' },
     ],
-    following: Object.values(INVOICE_TASKS).map((task) => task.taskId),
-    plan: { filename: 'invoices-plan.md', markdown: INVOICES_PLAN },
+    following: Object.values(REVIEW_TASKS).map((task) => task.taskId),
+    plan: { filename: 'review-plan.md', markdown: REVIEW_PLAN },
   };
 }
 
 const RELEASE_CHAT = 'home-capture-release';
 
-/** The three project chats the release was handed to, with the tasks each one started. */
-const RELEASE_PROJECTS = [
+/** The project chats the release was handed to, with the tasks each one started. */
+const RELEASE_CHATS = [
   {
-    id: 'capture-project-horizon',
-    label: 'Invoices for 2.4',
-    project: PROJECT_NAME,
+    id: 'capture-project-review',
+    label: 'Diff notes and hooks',
     status: 'idle',
     minutes: 2,
     tasks: [
       {
         number: 13,
-        name: 'Add CSV export to invoices table',
-        branch: 'invoices-csv-export-126',
+        name: 'Copy diff notes as Markdown',
+        branch: 'copy-diff-notes-126',
         review: true,
-        pr: 214,
+        pr: 1214,
       },
       {
         number: 14,
-        name: 'Add per-row selection to invoices',
-        branch: 'invoices-row-selection-127',
-        step: 'Running the invoices tests',
+        name: 'Select several diff notes at once',
+        branch: 'select-diff-notes-127',
+        step: 'Running the diff notes tests',
       },
       {
         number: 15,
-        name: 'Refactor billing webhook router',
-        branch: 'billing-webhook-router-128',
+        name: 'Keep a history of hook runs',
+        branch: 'hook-run-history-128',
         status: 'needs-you',
       },
     ],
   },
   {
-    id: 'capture-project-relay',
-    label: 'Webhook retries',
-    project: 'relay',
+    id: 'capture-project-machines',
+    label: 'Machines',
     status: 'working',
-    step: 'Reviewing #88',
+    step: 'Reviewing #1208',
     tasks: [
       {
-        number: 41,
-        name: 'Retry failed deliveries',
-        branch: 'retry-failed-deliveries-41',
+        number: 17,
+        name: 'Reconnect after sleep',
+        branch: 'reconnect-after-sleep-129',
         review: true,
-        pr: 88,
+        pr: 1208,
       },
       {
-        number: 42,
-        name: 'Sign outgoing payloads',
-        branch: 'sign-outgoing-payloads-42',
-        step: 'Adding the signature header',
+        number: 18,
+        name: 'Show free space on a machine',
+        branch: 'machine-free-space-130',
+        step: 'Adding it to the sheet',
       },
     ],
   },
   {
-    id: 'capture-project-handbook',
-    label: '2.4 docs',
-    project: 'handbook',
+    id: 'capture-project-docs',
+    label: 'Docs',
     status: 'idle',
     minutes: 6,
     tasks: [
       {
-        number: 17,
-        name: 'Document CSV export',
-        branch: 'document-csv-export-17',
-        step: 'Writing the export guide',
+        number: 19,
+        name: 'Document copying notes',
+        branch: 'document-copying-notes-131',
+        step: 'Writing the diff guide',
       },
     ],
   },
@@ -757,29 +739,29 @@ const RELEASE_PROJECTS = [
 
 function buildReleaseChat() {
   const { tool, say, user } = transcript(Date.now() - 24 * 60_000);
-  const open = ({ id, label, project }, seconds) =>
+  const open = ({ id, label }, seconds) =>
     tool(`o-${id}`, seconds, 'command', `Open ${label}`, {
-      command: `ouijit chat open --project ~/Code/${project} --prompt -`,
+      command: `ouijit chat open --project ~/Code/${PROJECT_NAME} --prompt -`,
       exitCode: 0,
     });
   const wake = (id, seconds, text) => user(id, seconds, text, { wake: true, notes: [{ kind: 'event', text }] });
   const nodes = [
-    user('u1', 0, 'Get 2.4 ready: invoices in horizon, webhook retries in relay, and the docs for both.'),
-    ...RELEASE_PROJECTS.map((project, i) => open(project, 4 + i * 3)),
-    say('a1', 16, 'Each part has its own chat now, in **horizon**, **relay** and **handbook**. I’ll follow all three.'),
-    wake('w1', 1080, 'Invoices for 2.4 finished its turn'),
-    tool('t1', 1084, 'command', 'Read pull request 214', {
-      command: 'gh pr view 214',
+    user('u1', 0, 'Get the next release ready: diff notes, hooks, machines and the docs.'),
+    ...RELEASE_CHATS.map((chat, i) => open(chat, 4 + i * 3)),
+    say('a1', 16, 'Each part has its own chat now. I’ll follow all three.'),
+    wake('w1', 1080, 'Diff notes and hooks finished its turn'),
+    tool('t1', 1084, 'command', 'Read pull request 1214', {
+      command: 'gh pr view 1214',
       exitCode: 0,
     }),
     tool('t2', 1088, 'command', 'Check its tests', {
-      command: 'gh pr checks 214',
+      command: 'gh pr checks 1214',
       exitCode: 0,
     }),
     say(
       'a2',
       1096,
-      'CSV export is ready for you to review in #214. Row selection is still running its tests, and the webhook router needs you to approve a migration.',
+      'Copying notes is ready for you to review in #1214. Selecting them is still running its tests, and the hook history needs you to approve a migration.',
     ),
     user('u2', 1290, 'Anything from last night?'),
     tool('t3', 1294, 'command', 'Read last night’s automation runs', {
@@ -795,7 +777,7 @@ function buildReleaseChat() {
   return {
     info: chatInfo(RELEASE_CHAT, {
       role: 'home',
-      label: 'Release 2.4',
+      label: 'Next release',
       cwd: '',
       worktreePath: null,
       status: 'idle',
@@ -813,19 +795,18 @@ function buildReleaseChat() {
 /** The project chats and their tasks' chats, for the sidebar's rows. */
 function releaseChatSeeds() {
   const { user, say } = transcript(Date.now() - 23 * 60_000);
-  return RELEASE_PROJECTS.flatMap(({ id, label, project, status, tasks }) => {
-    const cwd = path.join(codePath, project);
+  return RELEASE_CHATS.flatMap(({ id, label, status, tasks }) => {
     const seed = (ptyId, name, taskId, state, worktreePath, branch) => ({
       ptyId,
       taskId,
-      projectPath: cwd,
+      projectPath,
       label: name,
       worktreePath,
       worktreeBranch: branch,
       nodes: [user('u1', 0, name), say('a1', 30, 'On it.')],
       info: chatInfo(ptyId, {
         label: name,
-        cwd: worktreePath ?? cwd,
+        cwd: worktreePath ?? projectPath,
         worktreePath: worktreePath ?? null,
         taskId,
         status: state,
@@ -839,7 +820,7 @@ function releaseChatSeeds() {
           task.name,
           task.number,
           task.step ? 'running' : task.status ? 'awaiting' : 'idle',
-          path.join(codePath, `${project}-worktrees`, `T-${task.number}`),
+          path.join(worktreesPath, `T-${task.number}`),
           task.branch,
         ),
       ),
@@ -851,8 +832,8 @@ function releaseChatSeeds() {
 function buildOverviewSeed() {
   const now = Date.now();
   const minutesAgo = (minutes) => now - minutes * 60_000;
-  const nextFive = Math.ceil(now / 300_000) * 300_000;
-  const projectAt = (project) => path.join(codePath, project);
+  // Far enough off that no scene is drawn with the run already due.
+  const nextRun = now + 4.5 * 60_000;
   const chat = (fields) => ({
     kind: 'chat',
     role: 'card',
@@ -870,11 +851,11 @@ function buildOverviewSeed() {
     activeAt: minutesAgo(1),
     ...fields,
   });
-  const automation = (id, name, project, fields) => ({
+  const automation = (id, name, inProject, fields) => ({
     key: `automation:${id}`,
     id,
     name,
-    projectPath: project && projectAt(project),
+    projectPath: inProject ? projectPath : null,
     folder: path.join(userDataDir, 'automations', id),
     state: 'active',
     next: null,
@@ -886,9 +867,9 @@ function buildOverviewSeed() {
     agent: 'claude',
     ...fields,
   });
-  const pr = (project, number, title, head, fields) => ({
-    key: `${projectAt(project)}#pr${number}`,
-    projectPath: projectAt(project),
+  const pr = (number, title, head, fields) => ({
+    key: `${projectPath}#pr${number}`,
+    projectPath,
     number,
     title,
     state: 'open',
@@ -900,10 +881,10 @@ function buildOverviewSeed() {
     files: 5,
     checks: 'success',
     review: null,
-    url: `https://github.com/acme/${project}/pull/${number}`,
+    url: `https://github.com/ouijit/ouijit/pull/${number}`,
     ...fields,
   });
-  const taskSubject = (project, number) => `${projectAt(project)}#${number}`;
+  const taskSubject = (number) => `${projectPath}#${number}`;
   const part = {
     host: 'local',
     name: 'This Mac',
@@ -913,14 +894,14 @@ function buildOverviewSeed() {
       chat({
         id: RELEASE_CHAT,
         role: 'home',
-        label: 'Release 2.4',
+        label: 'Next release',
         context: 15,
       }),
-      ...RELEASE_PROJECTS.flatMap(({ id, label, project, status, step, minutes, tasks }) => [
+      ...RELEASE_CHATS.flatMap(({ id, label, status, step, minutes, tasks }) => [
         chat({
           id,
           label,
-          projectPath: projectAt(project),
+          projectPath,
           status,
           step: step ?? null,
           activeAt: minutesAgo(minutes ?? 0),
@@ -929,7 +910,7 @@ function buildOverviewSeed() {
           chat({
             id: `capture-chat-${task.number}`,
             label: task.name,
-            projectPath: projectAt(project),
+            projectPath,
             taskNumber: task.number,
             status: task.status ?? (task.step ? 'working' : 'idle'),
             step: task.step ?? null,
@@ -939,10 +920,10 @@ function buildOverviewSeed() {
         ),
       ]),
     ],
-    tasks: RELEASE_PROJECTS.flatMap(({ project, tasks }) =>
+    tasks: RELEASE_CHATS.flatMap(({ tasks }) =>
       tasks.map((task) => ({
-        key: taskSubject(project, task.number),
-        projectPath: projectAt(project),
+        key: taskSubject(task.number),
+        projectPath,
         number: task.number,
         name: task.name,
         status: task.review ? 'in_review' : 'in_progress',
@@ -955,34 +936,34 @@ function buildOverviewSeed() {
       })),
     ),
     automations: [
-      automation('fix-red-main', 'Fix red main', PROJECT_NAME, {
-        next: nextFive,
+      automation('fix-red-main', 'Fix red main', true, {
+        next: nextRun,
       }),
-      automation('morning-brief', 'Morning brief', null, {
+      automation('morning-brief', 'Morning brief', false, {
         next: now + 14 * 3_600_000,
       }),
-      automation('review-handoff', 'Review handoff', PROJECT_NAME, {
-        triggers: ['A task in horizon moves to In review'],
+      automation('review-handoff', 'Review handoff', true, {
+        triggers: ['A task in ouijit moves to In review'],
       }),
-      automation('watch-ci-on-main', 'Watch CI on main', PROJECT_NAME, {
-        next: nextFive,
+      automation('watch-ci-on-main', 'Watch CI on main', true, {
+        next: nextRun,
         triggers: ['Every 5 minutes'],
         lastSummary: 'main is green: 412 tests pass',
       }),
     ],
     prs: [
-      pr(PROJECT_NAME, 214, 'CSV export for invoices', 'invoices-csv-export-126'),
-      pr('relay', 88, 'Retry failed deliveries', 'retry-failed-deliveries-41', {
+      pr(1214, 'Copy diff notes as Markdown', 'copy-diff-notes-126'),
+      pr(1208, 'Reconnect after sleep', 'reconnect-after-sleep-129', {
         additions: 94,
         deletions: 31,
         files: 4,
         checks: 'pending',
       }),
     ],
-    follows: RELEASE_PROJECTS.flatMap(({ id, project, tasks }) => [
+    follows: RELEASE_CHATS.flatMap(({ id, tasks }) => [
       { subject: id, chat: RELEASE_CHAT },
       ...tasks.map((task) => ({
-        subject: taskSubject(project, task.number),
+        subject: taskSubject(task.number),
         chat: id,
       })),
     ]),
@@ -990,10 +971,10 @@ function buildOverviewSeed() {
   return {
     snapshot: { parts: [part] },
     following: {
-      [RELEASE_CHAT]: RELEASE_PROJECTS.map(({ id, label, project }) => ({
+      [RELEASE_CHAT]: RELEASE_CHATS.map(({ id, label }) => ({
         chat: id,
         label,
-        projectPath: projectAt(project),
+        projectPath,
       })),
     },
   };
@@ -1013,7 +994,7 @@ function buildIssuesSeed() {
     id: `issue-${identifier}`,
     identifier,
     title,
-    url: `https://linear.app/acme/issue/${identifier}`,
+    url: `https://linear.app/ouijit/issue/${identifier}`,
     createdAt: hoursAgo(296),
     updatedAt: hoursAgo(8),
     priority: 2,
@@ -1032,27 +1013,27 @@ function buildIssuesSeed() {
     author,
     createdAt: hoursAgo(344),
     updatedAt,
-    url: `https://github.com/acme/widgets/issues/${number}`,
+    url: `https://github.com/ouijit/ouijit/issues/${number}`,
   });
 
   return {
-    availability: { available: true, identity: { host: 'github.com', owner: 'acme', repo: 'widgets' } },
+    availability: { available: true, identity: { host: 'github.com', owner: 'ouijit', repo: 'ouijit' } },
     inbox: { viewer: 'mel', needsReview: [], mine: [], others: [], next: null, draftCounts: {}, linkedTasks: {} },
     githubIssues: {
-      assigned: [github(299, 'Terminal scroll jumps on resize', 'rowan', hoursAgo(30))],
+      assigned: [github(1199, 'Terminal scroll jumps on resize', 'rowan', hoursAgo(30))],
       open: [
-        github(291, 'Add a keyboard shortcut for the diff pane', 'jules', hoursAgo(50)),
-        github(287, 'Worktree list is slow on very large repos', 'ada', hoursAgo(79)),
+        github(1191, 'Add a keyboard shortcut for the diff pane', 'jules', hoursAgo(50)),
+        github(1187, 'Worktree list is slow on very large repos', 'ada', hoursAgo(79)),
       ],
       assignedNext: null,
       openNext: null,
     },
     linear: {
       connected: true,
-      viewer: { id: 'user-mel', name: 'Mel Ito', displayName: 'mel', workspaceId: 'ws', workspaceName: 'Acme' },
+      viewer: { id: 'user-mel', name: 'Mel Ito', displayName: 'mel', workspaceId: 'ws', workspaceName: 'Ouijit' },
       storage: 'keychain',
-      scope: { kind: 'repo-label', labelId: 'label-widgets', name: 'acme/widgets' },
-      repoLabels: [{ id: 'label-widgets', name: 'acme/widgets' }],
+      scope: { kind: 'repo-label', labelId: 'label-ouijit', name: 'ouijit/ouijit' },
+      repoLabels: [{ id: 'label-ouijit', name: 'ouijit/ouijit' }],
       teams: [{ id: 'team-eng', key: 'ENG', name: 'Engineering', triageEnabled: true }],
     },
     linearGroups: {
@@ -1071,7 +1052,7 @@ function buildIssuesSeed() {
       ],
       assigned: [linear('ENG-231', 'Stream events into the activity feed', { updatedAt: hoursAgo(5) })],
       cycle: [
-        linear('ENG-244', 'Tighten the invitation email copy', {
+        linear('ENG-244', 'Tighten the update notice copy', {
           assignee: person('Rowan Diaz', 'rowan'),
           priority: 3,
           priorityLabel: 'Medium',
@@ -1101,8 +1082,8 @@ const RELEASE_SCENE = {
 
 const SCENES = [
   // First, while only the chats these two show are open.
-  { ...RELEASE_SCENE, file: 'overview', sidebar: false, panelSplit: 0.67 },
-  { ...RELEASE_SCENE, file: 'overview-sidebar', panelSplit: 0.68, sidebarWidth: 220 },
+  { ...RELEASE_SCENE, hero: true, file: 'overview', sidebar: false, panelSplit: 0.67 },
+  { ...RELEASE_SCENE, hero: true, file: 'overview-sidebar', panelSplit: 0.68, sidebarWidth: 220 },
   {
     scene: 'automation',
     file: 'automation',
@@ -1136,7 +1117,7 @@ const SCENES = [
     },
     settleMs: 2500,
   },
-  // Six files over two named parts, one of them Dashboard.tsx twice: what the
+  // Six files over two named parts, one of them ProjectPage.tsx twice: what the
   // flat file list cannot say. The test file is left out of the groups on
   // purpose, so the trailing part a lens claimed nothing of is in the shot.
   {
@@ -1150,20 +1131,20 @@ const SCENES = [
       instruction: 'Lead with what could break in production, then the code that only shapes what it looks like.',
       worktreePath: path.join(worktreesPath, 'T-2'),
       base: 'main',
-      branch: 'dashboard-activity-feed-120',
+      branch: 'project-activity-feed-120',
       groups: [
         {
           title: 'Polling that outlives the page',
           summary: 'A five-second interval, and the unbounded query behind it.',
-          slices: [{ path: 'src/dashboard/Dashboard.tsx', ranges: [[13, 18]] }, { path: 'src/api/activity.ts' }],
+          slices: [{ path: 'src/project/ProjectPage.tsx', ranges: [[13, 18]] }, { path: 'src/api/activity.ts' }],
         },
         {
           title: 'The feed itself',
           summary: 'Rendering, once the events are in hand.',
           slices: [
-            { path: 'src/dashboard/ActivityFeed.tsx' },
-            { path: 'src/dashboard/Dashboard.tsx', ranges: [[28, 28]] },
-            { path: 'src/dashboard/activity.css' },
+            { path: 'src/project/ActivityFeed.tsx' },
+            { path: 'src/project/ProjectPage.tsx', ranges: [[28, 28]] },
+            { path: 'src/project/activity.css' },
           ],
         },
       ],
@@ -1185,7 +1166,7 @@ const SCENES = [
     needsProject: true,
     seeds: buildTerminalSeeds(),
     homeChat: buildHomeChatSeed(),
-    chatSeeds: [csvExportChat(), rowSelectionChat(), webhookRouterChat({ asking: false })],
+    chatSeeds: [copyNotesChat(), selectNotesChat(), hookHistoryChat({ asking: false })],
     settleMs: 2500,
   },
   {
@@ -1194,9 +1175,9 @@ const SCENES = [
     needsProject: true,
     seeds: buildTerminalSeeds(),
     homeChat: buildHomeChatSeed(),
-    chatSeeds: [webhookRouterChat({ asking: true }), csvExportChat(), rowSelectionChat()],
+    chatSeeds: [hookHistoryChat({ asking: true }), copyNotesChat(), selectNotesChat()],
     ask: MIGRATE_ASK,
-    previewPath: 'invoices',
+    previewPath: 'hook-runs',
     settleMs: 2500,
   },
   // Last: it turns the GitHub and Linear flags on, which every project page then shows.
@@ -1277,7 +1258,7 @@ async function main() {
       MAIN,
       '--no-sandbox',
       '--use-mock-keychain',
-      '--force-device-scale-factor=2',
+      `--force-device-scale-factor=${SCALE}`,
     ],
     {
       cwd: REPO_ROOT,
@@ -1383,7 +1364,7 @@ async function main() {
       if (scene.previewPath) payload.previewUrl = previewUrl + scene.previewPath;
 
       for (const theme of SCENE_THEMES) {
-        const file = `${scene.file}-${theme}.png`;
+        const file = `${scene.file}-${theme}${SCALE === 2 ? '' : `@${SCALE}x`}.png`;
         console.log(`→ ${file}`);
         await capture({ ...payload, theme }, path.join(OUT_DIR, file), scene.settleMs);
       }
@@ -1418,4 +1399,20 @@ async function main() {
   }
 }
 
-main();
+/** A window has one scale for its life, so the hero's larger captures are a run of their own. */
+function captureHeroScale() {
+  const only = process.env.OUIJIT_CAPTURE_SCENES?.split(',');
+  const scenes = SCENES.filter((scene) => scene.hero && (!only || only.includes(scene.file)));
+  if (NATIVE || KEEP || SCALE !== 2 || process.exitCode || scenes.length === 0) return;
+  const run = spawnSync(process.execPath, [__filename], {
+    stdio: 'inherit',
+    env: {
+      ...process.env,
+      OUIJIT_CAPTURE_SCALE: String(HERO_SCALE),
+      OUIJIT_CAPTURE_SCENES: scenes.map((scene) => scene.file).join(','),
+    },
+  });
+  process.exitCode = run.status ?? 1;
+}
+
+main().then(captureHeroScale);

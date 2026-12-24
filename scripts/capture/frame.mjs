@@ -82,21 +82,54 @@ function cut(dark, light) {
   return { overlay: { width, height, rgba: overlay }, page: { width, height, rgba: page } };
 }
 
-let kept = null;
+/** An image drawn larger, blending neighboring pixels. The overlay's colors are already multiplied by its alpha. */
+function enlarge({ width, height, rgba }, by) {
+  if (by === 1) return { width, height, rgba };
+  const out = { width: Math.round(width * by), height: Math.round(height * by) };
+  out.rgba = Buffer.alloc(out.width * out.height * 4);
+  for (let y = 0; y < out.height; y++) {
+    const sy = Math.min(height - 1, Math.max(0, (y + 0.5) / by - 0.5));
+    const y0 = Math.floor(sy);
+    const y1 = Math.min(height - 1, y0 + 1);
+    for (let x = 0; x < out.width; x++) {
+      const sx = Math.min(width - 1, Math.max(0, (x + 0.5) / by - 0.5));
+      const x0 = Math.floor(sx);
+      const x1 = Math.min(width - 1, x0 + 1);
+      for (let c = 0; c < 4; c++) {
+        const top = rgba[(y0 * width + x0) * 4 + c] * (1 - sx + x0) + rgba[(y0 * width + x1) * 4 + c] * (sx - x0);
+        const bottom = rgba[(y1 * width + x0) * 4 + c] * (1 - sx + x0) + rgba[(y1 * width + x1) * 4 + c] * (sx - x0);
+        out.rgba[(y * out.width + x) * 4 + c] = Math.round(top * (1 - sy + y0) + bottom * (sy - y0));
+      }
+    }
+  }
+  return out;
+}
 
-/** Puts the window around a shot of the page alone, as a PNG. */
+const kept = new Map();
+
+function frameAt(by) {
+  if (!kept.has(by)) {
+    const [overlay, page] = [OVERLAY, PAGE].map((file) => enlarge(decodePng(fs.readFileSync(file)), by));
+    kept.set(by, { overlay, page });
+  }
+  return kept.get(by);
+}
+
+/** Puts the window around a shot of the page alone, as a PNG. A shot at a larger scale gets the frame enlarged to it. */
 export function frameShot(png) {
   const shot = decodePng(png);
-  if (shot.width !== WIDTH || shot.height !== HEIGHT)
-    throw new Error(`the page is ${shot.width}×${shot.height}, not ${WIDTH}×${HEIGHT}`);
-  kept ??= { overlay: decodePng(fs.readFileSync(OVERLAY)), page: decodePng(fs.readFileSync(PAGE)) };
-  const { width, height } = kept.overlay;
-  const out = Buffer.from(kept.overlay.rgba);
-  for (let y = 0; y < HEIGHT; y++) {
-    for (let x = 0; x < WIDTH; x++) {
-      const at = ((y + TOP) * width + x + LEFT) * 4;
-      const from = (y * WIDTH + x) * 4;
-      const share = kept.page.rgba[at] / 255;
+  const by = shot.width / WIDTH;
+  if (by < 1 || shot.height !== HEIGHT * by)
+    throw new Error(`the page is ${shot.width}×${shot.height}, not ${WIDTH}×${HEIGHT} or larger in proportion`);
+  const { overlay, page } = frameAt(by);
+  const { width, height } = overlay;
+  const [left, top] = [LEFT * by, TOP * by];
+  const out = Buffer.from(overlay.rgba);
+  for (let y = 0; y < shot.height; y++) {
+    for (let x = 0; x < shot.width; x++) {
+      const at = ((y + top) * width + x + left) * 4;
+      const from = (y * shot.width + x) * 4;
+      const share = page.rgba[at] / 255;
       const alpha = out[at + 3] / 255;
       if (!alpha) continue;
       for (let c = 0; c < 3; c++)
