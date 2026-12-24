@@ -168,6 +168,12 @@ function useOpeners(ptyId: string, panelId: string) {
     dir: instance()?.worktreePath || instance()?.projectPath || '',
     openFile: (path: string) => instance()?.addPlanPanel(path, true, panelId),
     openUrl: (url: string) => instance()?.addBrowserPanel(url, { replacing: panelId }),
+    openOverview: () => {
+      const card = instance();
+      const open = card?.panels.find((p) => p.kind === 'overview');
+      if (open) card?.activatePanel(open.id);
+      else card?.addOverviewPanel(true, panelId);
+    },
     cancel: () => instance()?.closePanel(panelId),
   };
 }
@@ -177,13 +183,19 @@ function shellRow(query: string, open: () => void): Row | null {
   return { key: 'shell', icon: 'terminal', title: SHELL_LABEL, act: open };
 }
 
+function overviewRow(query: string, open: () => void): Row | null {
+  if (!matches(query, 'Overview')) return null;
+  return { key: 'overview', icon: 'tree-structure', title: 'Overview', act: open };
+}
+
 /** Chat's conversations open a shell where Chat runs, so no place is offered. */
 function FilesAndPages({ ptyId, panelId }: { ptyId: string; panelId: string }) {
   const query = useNewTabStore((s) => s.query[panelId] ?? '');
   const open = useOpeners(ptyId, panelId);
   const files = useFileGroup(open.dir, query, open.openFile);
   const shell = shellRow(query, () => void startShell(ptyId, undefined, { replacing: panelId }));
-  const groups = shell ? [{ rows: [shell] }, files] : [files];
+  const overview = overviewRow(query, open.openOverview);
+  const groups = [{ rows: [shell, overview].filter((row) => row !== null) }, files];
   return <List panelId={panelId} query={query} groups={withUrl(query, groups, open.openUrl)} onCancel={open.cancel} />;
 }
 
@@ -272,6 +284,8 @@ function ScriptsFilesAndPages({ ptyId, panelId }: { ptyId: string; panelId: stri
       ),
     });
   }
+  const overview = overviewRow(query, open.openOverview);
+  if (overview) groups.push({ rows: [overview] });
   groups.push(files);
 
   return (

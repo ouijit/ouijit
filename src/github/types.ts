@@ -77,6 +77,8 @@ export interface PullRequestSummary {
   authorAvatarUrl?: string;
   headRefName: string;
   baseRefName: string;
+  /** Its head branch lives in another repository, so a branch of the same name here is not it. */
+  fromFork: boolean;
   createdAt: string;
   updatedAt: string;
   url: string;
@@ -270,6 +272,8 @@ export interface PullRequestInbox {
   next: string | null;
   /** Every pull request in the listed states, fetched or not. */
   total: number;
+  /** The repository's default branch, which no stack of pull requests runs through. */
+  trunk?: string;
 }
 
 /** A locally-stored review comment that has not been submitted to GitHub yet. */

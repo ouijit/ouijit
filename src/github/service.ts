@@ -43,6 +43,7 @@ import { prSubjectKey } from '../lens/subjectKeys';
 import type { LensFile, LensSubject } from '../lens/lensPrompt';
 import { GithubError, MIN_GH_VERSION, probeGh, probeGhAuth } from './client';
 import { reviewSubmitProblem } from './reviewRules';
+import { chainOf, pullRequestOf } from './prChain';
 import { describeError } from '../utils/describeError';
 import {
   fetchInbox,
@@ -58,6 +59,7 @@ import {
   fetchRepo,
   findPullRequestForBranch,
   fetchOpenPullRequestBranches,
+  fetchPullRequestsByNumberOrBranch,
   submitReview,
   replyToReviewComment,
   addIssueComment,
@@ -270,6 +272,67 @@ export async function getInbox(
   }
 
   return { ...inbox, draftCounts, linkedTasks };
+}
+
+/** How many steps down or up a stack one read follows; deeper than any real stack. */
+const STACK_ROUNDS = 8;
+/** Lookups in one query, about ten tasks' worth; a round's queries run side by side. */
+const LOOKUPS_PER_QUERY = 20;
+
+/**
+ * The pull requests of these tasks and of the stacks they sit in, and the repository's default branch. Each task
+ * asks for the pull request from its branch, or by its linked number, and those built on its branch; then each
+ * round asks for whatever a known one is built on, down to the default branch.
+ */
+export async function getTaskPullRequests(
+  projectPath: string,
+  tasks: { pr: number | null; branch: string | null }[],
+): Promise<{ prs: PullRequestSummary[]; trunk?: string }> {
+  const identity = await requireIdentity(projectPath);
+  const found = new Map<number, PullRequestSummary>();
+  const asked = { numbers: new Set<number>(), heads: new Set<string>(), bases: new Set<string>() };
+  let trunk: string | undefined;
+  for (let round = 0; round < STACK_ROUNDS; round++) {
+    const known = [...found.values()];
+    const ask: Array<{ number: number } | { head: string } | { base: string }> = [];
+    const number = (n: number) =>
+      !found.has(n) && !asked.numbers.has(n) && asked.numbers.add(n) && ask.push({ number: n });
+    const head = (h: string) => h !== trunk && !asked.heads.has(h) && asked.heads.add(h) && ask.push({ head: h });
+    const base = (b: string) => b !== trunk && !asked.bases.has(b) && asked.bases.add(b) && ask.push({ base: b });
+    for (const task of tasks) {
+      const own = pullRequestOf(task, known);
+      if (!own) {
+        if (task.pr) number(task.pr);
+        else if (task.branch) head(task.branch);
+        if (task.branch) base(task.branch);
+        continue;
+      }
+      for (const pr of chainOf(own, known, trunk)) {
+        if (pr.state !== 'open' || pr.fromFork) continue;
+        base(pr.headRefName);
+        if (known.some((under) => under.state === 'open' && under.headRefName === pr.baseRefName)) continue;
+        head(pr.baseRefName);
+        base(pr.baseRefName);
+      }
+    }
+    if (!ask.length) break;
+    const queries = [];
+    for (let i = 0; i < ask.length; i += LOOKUPS_PER_QUERY) {
+      const part = ask.slice(i, i + LOOKUPS_PER_QUERY);
+      queries.push(
+        fetchPullRequestsByNumberOrBranch(identity, {
+          numbers: part.flatMap((a) => ('number' in a ? [a.number] : [])),
+          heads: part.flatMap((a) => ('head' in a ? [a.head] : [])),
+          bases: part.flatMap((a) => ('base' in a ? [a.base] : [])),
+        }),
+      );
+    }
+    for (const answer of await Promise.all(queries)) {
+      trunk ??= answer.trunk;
+      for (const pr of answer.prs) found.set(pr.number, pr);
+    }
+  }
+  return { prs: [...found.values()], trunk };
 }
 
 export async function getPullRequest(projectPath: string, number: number): Promise<PullRequestDetail> {

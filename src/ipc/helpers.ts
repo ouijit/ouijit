@@ -12,6 +12,7 @@ export type PushListener = (channel: string, args: unknown[]) => void;
 const handlers = new Map<string, Handler>();
 const senders = new Map<string, Handler>();
 const listeners = new Set<PushListener>();
+const taps = new Set<PushListener>();
 
 export function typedHandle<C extends keyof IpcInvokeContract>(
   channel: C,
@@ -35,6 +36,13 @@ export function typedPush<C extends keyof IpcPushContract>(channel: C, ...args: 
 
 /** For the per-terminal channels, whose names are built at runtime. */
 export function pushRaw(channel: string, args: unknown[]): void {
+  for (const tap of taps) {
+    try {
+      tap(channel, args);
+    } catch {
+      // What ouid hears for itself never stops a push reaching its clients.
+    }
+  }
   for (const listener of listeners) {
     try {
       listener(channel, args);
@@ -47,6 +55,12 @@ export function pushRaw(channel: string, args: unknown[]): void {
 export function onPush(listener: PushListener): () => void {
   listeners.add(listener);
   return () => listeners.delete(listener);
+}
+
+/** Hears pushes inside ouid itself, without counting as a client that is listening. */
+export function tapPushes(tap: PushListener): () => void {
+  taps.add(tap);
+  return () => taps.delete(tap);
 }
 
 /** Whether anyone is listening, which a request that needs the app's window answers first. */
@@ -76,4 +90,5 @@ export function _resetIpcForTesting(): void {
   handlers.clear();
   senders.clear();
   listeners.clear();
+  taps.clear();
 }

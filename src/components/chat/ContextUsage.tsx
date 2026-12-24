@@ -41,32 +41,30 @@ export function ContextUsage({
           aria-label={`${percent}% of context used`}
           className={`${className} flex shrink-0 text-text-secondary`}
         >
-          <svg width={size} height={size} viewBox="0 0 16 16" className="shrink-0">
-            <circle
-              cx="8"
-              cy="8"
-              r={RING_RADIUS}
-              fill="none"
-              stroke="currentColor"
-              strokeOpacity="0.16"
-              strokeWidth="2"
-            />
-            <circle
-              cx="8"
-              cy="8"
-              r={RING_RADIUS}
-              fill="none"
-              stroke="currentColor"
-              strokeOpacity={share >= 0.9 ? 0.9 : 0.55}
-              strokeWidth="2"
-              strokeDasharray={`${share * RING_LENGTH} ${RING_LENGTH}`}
-              strokeLinecap="round"
-              transform="rotate(-90 8 8)"
-            />
-          </svg>
+          <ContextRing share={share} size={size} />
         </span>
       )}
     </Tooltip>
+  );
+}
+
+export function ContextRing({ share, size = 16 }: { share: number; size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" className="shrink-0">
+      <circle cx="8" cy="8" r={RING_RADIUS} fill="none" stroke="currentColor" strokeOpacity="0.16" strokeWidth="2" />
+      <circle
+        cx="8"
+        cy="8"
+        r={RING_RADIUS}
+        fill="none"
+        stroke="currentColor"
+        strokeOpacity={share >= 0.9 ? 0.9 : 0.55}
+        strokeWidth="2"
+        strokeDasharray={`${share * RING_LENGTH} ${RING_LENGTH}`}
+        strokeLinecap="round"
+        transform="rotate(-90 8 8)"
+      />
+    </svg>
   );
 }
 

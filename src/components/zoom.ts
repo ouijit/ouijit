@@ -1,5 +1,6 @@
 import { zoomTerminalFont } from './terminal/terminalReact';
 import type { ZoomDirection } from '../types';
+import { zoomOverviewAt } from '../stores/orchestrationStore';
 
 /**
  * A `<webview>` keeps keyboard focus when the window's own page is clicked, so
@@ -23,13 +24,14 @@ function zoomBrowserTab(tab: BrowserTab, direction: ZoomDirection, windowLevel: 
   else tab.setZoomLevel(tab.getZoomLevel() + (direction === 'in' ? 0.5 : -0.5));
 }
 
-/** Zoom goes to what has focus: a browser tab, a terminal, or else the whole window. */
+/** Zoom goes to what has focus: a browser tab, a terminal, an Overview, or else the whole window. */
 export function listenForZoom(): () => void {
   document.addEventListener('mousedown', releaseBrowserTabFocus, true);
   const off = window.api.onZoom((direction, windowLevel) => {
     const active = document.activeElement;
     if (active?.tagName === 'WEBVIEW') zoomBrowserTab(active as BrowserTab, direction, windowLevel);
     else if (active?.closest('.xterm')) zoomTerminalFont(direction);
+    else if (zoomOverviewAt(active, direction)) return;
     else void window.api.zoomWindow(direction);
   });
   return () => {
