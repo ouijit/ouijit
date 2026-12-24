@@ -1,4 +1,4 @@
-import { test, expect, createTestRepo, enterProject, openBoard } from './fixtures';
+import { test, expect, createTestRepo, enterProject, openBoard, shellReady } from './fixtures';
 import type { Page, Locator, ElectronApplication } from '@playwright/test';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -182,8 +182,7 @@ test('terminal reconnect after reload does not produce % artifacts', async ({ ap
   await expect(appPage.locator('.project-card--active')).toHaveCount(1, { timeout: 10_000 });
   await expect(appPage.locator('.terminal-xterm-container').first()).toBeAttached({ timeout: 5_000 });
 
-  // Wait for shell to initialize
-  await appPage.waitForTimeout(2_000);
+  await shellReady(appPage);
 
   // Type a marker command so we can identify terminal content
   await appPage.keyboard.type('echo RECONNECT_MARKER');

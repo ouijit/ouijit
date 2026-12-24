@@ -1,4 +1,4 @@
-import { test, expect, enterProject, type Cli } from './fixtures';
+import { test, expect, enterProject, shellReady, type Cli } from './fixtures';
 import type { Page } from '@playwright/test';
 import * as path from 'node:path';
 
@@ -39,6 +39,7 @@ test('clicking an ouijit:// link printed in a terminal opens what it names', asy
   await appPage.keyboard.press(`${modifier}+i`);
   await expect(appPage.locator('.project-card--active .xterm')).toBeVisible({ timeout: 10_000 });
   await expect.poll(async () => (await selection(appPage)).kind, { timeout: 10_000 }).toBe('terminal');
+  await shellReady(appPage);
 
   const link = `ouijit://${path.basename(testRepo.repoPath)}/board`;
   // The quotes keep the link out of the typed command line, so only the output matches.

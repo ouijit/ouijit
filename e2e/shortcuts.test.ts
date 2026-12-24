@@ -1,4 +1,4 @@
-import { test, expect, enterProject, launchApp, createTestRepo, openBoard } from './fixtures';
+import { test, expect, enterProject, launchApp, createTestRepo, openBoard, shellReady } from './fixtures';
 import type { ElectronApplication, Page } from '@playwright/test';
 import * as path from 'node:path';
 
@@ -46,6 +46,7 @@ async function focusTerminal(page: Page): Promise<void> {
 /** Runs `command` in the terminal in front, once its shell is there to take it. */
 async function runInTerminal(page: Page, command: string, printed: string): Promise<void> {
   await focusTerminal(page);
+  await shellReady(page);
   await page.keyboard.type(command);
   await page.keyboard.press('Enter');
   await expect(page.locator('.project-card--active .xterm-rows').first()).toContainText(printed, { timeout: 10_000 });

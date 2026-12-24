@@ -1,4 +1,4 @@
-import { test, expect, createTestRepo, enterProject, launchApp, openBoard } from './fixtures';
+import { test, expect, createTestRepo, enterProject, launchApp, openBoard, shellReady } from './fixtures';
 import type { ElectronApplication, Page } from '@playwright/test';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -151,6 +151,7 @@ test('an agent hook moves statusSince when the status changes, and repeated thin
   // The hook script reads these from the terminal's environment; the test posts as it would.
   const envFile = path.join(testRepo.repoPath, '.hook-env');
   await appPage.locator('.project-card--active .terminal-xterm-container').click();
+  await shellReady(appPage);
   await appPage.keyboard.type(`printf '%s\\n' "$OUIJIT_API_URL" "$OUIJIT_API_TOKEN" > '${envFile}'\n`);
   await expect.poll(() => fs.existsSync(envFile) && fs.readFileSync(envFile, 'utf8').split('\n').length > 2).toBe(true);
   const [url, token] = fs.readFileSync(envFile, 'utf8').split('\n');

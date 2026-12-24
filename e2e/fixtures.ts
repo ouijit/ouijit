@@ -43,6 +43,12 @@ export async function openBoard(appPage: Page, repoPath: string): Promise<void> 
   await expect(appPage.locator('.kanban-board')).toBeVisible({ timeout: 10_000 });
 }
 
+/** Waits for the shell in front to draw its prompt, which overwrites whatever was typed before it. */
+export async function shellReady(appPage: Page): Promise<void> {
+  const rows = appPage.locator('.project-card--active .xterm-rows').first();
+  await expect.poll(async () => (await rows.textContent())?.trim(), { timeout: 10_000 }).toMatch(/[$%#>]$/);
+}
+
 /** Registers a project and opens its board. */
 export async function enterProject(appPage: Page, repoPath: string): Promise<void> {
   await appPage.evaluate(async (rp: string) => {
