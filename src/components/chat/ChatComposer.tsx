@@ -10,10 +10,13 @@ import {
   type SandboxCliAccess,
 } from '../../sandbox/types';
 import { MenuPopover } from '../ui/Menu';
+import { Tooltip } from '../ui/Tooltip';
+import { MOD_LABEL, isModKey } from '../../utils/modKey';
 import { ContextUsage } from './ContextUsage';
 import { McpChip } from './McpServers';
 import { growToFit, useFitOnResize } from '../../hooks/useAutoResize';
 import { useChatStore } from '../../stores/chatStore';
+import { useHomeChatStore } from '../../stores/homeChatStore';
 import { useProjectStore } from '../../stores/projectStore';
 import { openAgentTerminal, sendChat } from './chatActions';
 import { CHAT_AGENT_LABELS } from '../../chat/preferences';
@@ -362,6 +365,7 @@ export function ChatComposer({
   const recent = useMemo(() => recentCommands(nodes ?? []), [nodes]);
   const setDraft = useChatStore((s) => s.setDraft);
   const editing = useChatStore((s) => s.editing[cardId]);
+  const sendKey = useHomeChatStore((s) => s.sendKey);
   const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
   const [commandIndex, setCommandIndex] = useState(0);
   const [terminalCommand, setTerminalCommand] = useState<string | null>(null);
@@ -482,9 +486,15 @@ export function ChatComposer({
         return;
       }
     }
-    if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
-      event.preventDefault();
-      void send();
+    if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+      if (!event.shiftKey && (sendKey === 'enter' || isModKey(event))) {
+        event.preventDefault();
+        void send();
+      } else if (event.metaKey || event.ctrlKey) {
+        // A textarea adds no line of its own for Enter with these held; execCommand keeps it undoable.
+        event.preventDefault();
+        document.execCommand('insertText', false, '\n');
+      }
     } else if (event.key === 'ArrowUp' && !draft && attachments.length === 0) {
       const last = nodes?.findLast(
         (node): node is UserMessageNode => node.kind === 'user_message' && !node.wake && node.parentId === null,
@@ -696,15 +706,24 @@ export function ChatComposer({
             <Icon name="stop" className="w-3.5 h-3.5" />
           </button>
         )}
-        <button
-          type="button"
-          aria-label="Send"
-          disabled={!ready || (!draft.trim() && attachments.length === 0)}
-          className="p-1.5 rounded-full bg-accent text-accent-ink disabled:opacity-30 transition-opacity duration-100"
-          onClick={() => void send()}
+        <Tooltip
+          text={
+            <>
+              Send <kbd className="ml-1 font-sans opacity-60">{sendKey === 'enter' ? '↵' : `${MOD_LABEL}↵`}</kbd>
+            </>
+          }
+          placement="top"
         >
-          <Icon name="arrow-up" className="w-3.5 h-3.5" />
-        </button>
+          <button
+            type="button"
+            aria-label="Send"
+            disabled={!ready || (!draft.trim() && attachments.length === 0)}
+            className="p-1.5 rounded-full bg-accent text-accent-ink disabled:opacity-30 transition-opacity duration-100"
+            onClick={() => void send()}
+          >
+            <Icon name="arrow-up" className="w-3.5 h-3.5" />
+          </button>
+        </Tooltip>
       </div>
     </div>
   );

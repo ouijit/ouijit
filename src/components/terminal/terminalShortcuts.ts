@@ -4,7 +4,6 @@ import { getProjectConfig, runnerPlace } from '../../stores/projectDataStore';
 import { isActiveSandbox } from '../../types';
 import { terminalInstances } from './terminalRegistry';
 import { closeProjectTerminal, startRunner, startShell } from './terminalActions';
-import { openShell } from '../navigation';
 import { refreshTerminalsGitStatus } from './terminalReact';
 import { getStackPositions } from './stackPositions';
 import { useShortcuts } from '../../hooks/useShortcuts';
@@ -18,7 +17,7 @@ export type ViewKeyHandler = (e: KeyboardEvent) => boolean | void;
 /** What the terminal shortcuts act on in the view on screen. */
 export interface TerminalView {
   stack: string;
-  shellPath: () => string | Promise<string>;
+  openTerminal: () => void;
   /** The terminal the shortcuts act on, when it isn't the stack's active one. */
   activeTerminal?: () => string | undefined;
   /** How ⌘1–9 bring a terminal forward, when it isn't by activating it. */
@@ -105,7 +104,7 @@ function selectPosition(view: TerminalView, position: number): void {
 /** The terminal shortcuts, and the git status upkeep for what is on screen. */
 export function useTerminalShortcuts(): void {
   useShortcuts({
-    'new-terminal': onView((view) => void Promise.resolve(view.shellPath()).then(openShell)),
+    'new-terminal': onView((view) => view.openTerminal()),
     shell: onActive((ptyId) => void openShellBeside(ptyId)),
     diff: onActive((ptyId) => terminalInstances.get(ptyId)?.toggleDiffPanel()),
     runner: onActive(toggleRunner),

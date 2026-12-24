@@ -34,7 +34,9 @@ import { Screenshot } from '../../components/site/Screenshot';
   <p>
     Each terminal runs your default shell in the task's worktree. A task's terminals stack, with the active one in
     front and the rest peeking out behind it. Click a background card to bring it forward. Cards stay in the
-    order you last used them, so the one you just left is directly behind the one in front. A shell is a card
+    order you last used them, so the one you just left is directly behind the one in front. The terminal
+    button at the top of the window opens another in the task in front, or in the project's own folder when no
+    task is. A shell is a card
     of its own. When an agent runs in a card, its status (thinking or idle) shows on the card even when it is
     behind others. See <a href="/docs/harnesses/">Supported agents</a>.
   </p>
@@ -46,7 +48,7 @@ import { Screenshot } from '../../components/site/Screenshot';
     </thead>
     <tbody>
       <tr><td><code>⌘K</code> / <code>Ctrl+K</code></td><td>Open the <a href="/docs/palette/">command palette</a></td></tr>
-      <tr><td><code>⌘I</code> / <code>Ctrl+I</code></td><td>New terminal in the project on screen</td></tr>
+      <tr><td><code>⌘I</code> / <code>Ctrl+I</code></td><td>New terminal in the task on screen, or in the project when no task is</td></tr>
       <tr><td><code>⌘W</code> / <code>Ctrl+W</code></td><td>Close terminal</td></tr>
       <tr><td><code>⌘1</code>-<code>⌘9</code> / <code>Ctrl+1</code>-<code>Ctrl+9</code></td><td>Select a card in the stack by position</td></tr>
       <tr><td><code>⌘T</code> / <code>Ctrl+T</code></td><td>Open the project's board</td></tr>
