@@ -14,7 +14,7 @@ import { cliFor, createTestRepo, endOuid, expect, launchApp, standinMachine } fr
 
 /** How long after ouid answers the app may take to be shown. */
 const SHOWN_WITHIN_MS = 1000;
-const AGENT_START_MS = 1500;
+const AGENT_START_MS = 3000;
 const SSH_LATENCY_MS = 150;
 
 function slowAgentCassettes(dir: string): string {
