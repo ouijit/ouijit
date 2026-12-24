@@ -3,10 +3,11 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { promisify } from 'node:util';
-import { OTHER_APP_FOLDER } from './appIdentity';
+import { APP_SLUG, OTHER_APP_FOLDER } from './appIdentity';
 import { getLogger } from './logger';
-import { getOuijitDir, getWrapperBinDir } from './ouijitDir';
+import { getWrapperBinDir } from './ouijitDir';
 import { protectedLast, withoutWrapperDir } from './protectedPaths';
+import { isPathInside } from './utils/pathSafety';
 
 const execFileAsync = promisify(execFile);
 const envLog = getLogger().scope('userEnv');
@@ -38,6 +39,7 @@ const MARK = '__OUIJIT_ENV__';
 // `env -0`, so a value with a newline in it is one value.
 const PRINT_ENV = `printf '${MARK}'; /usr/bin/env -0; printf '${MARK}'`;
 const TIMEOUT_MS = 10_000;
+const OTHER_APP_WRAPPER_DIR = getWrapperBinDir(OTHER_APP_FOLDER);
 
 /** What the app was launched with, before any shell was read into it. */
 const launchEnv: Record<string, string | undefined> = { ...process.env };
@@ -131,7 +133,7 @@ function apply(shell: Record<string, string>, loginPath: string | undefined): vo
   // given stays reachable after both.
   process.env.PATH = withoutWrapperDir(
     protectedLast(joinPath(loginPath, shell.PATH, launchEnv.PATH, bundled.join(path.delimiter))),
-    getWrapperBinDir(OTHER_APP_FOLDER),
+    OTHER_APP_WRAPPER_DIR,
   );
 }
 
@@ -162,22 +164,23 @@ function keepsLaunchEnv(): boolean {
   return process.platform === 'win32' || process.env.OUIJIT_E2E_STUB_AGENTS === '1';
 }
 
-/** What a terminal of either app exports for its session, under the same names in both. */
-const SESSION_KEYS = [
-  'OUIJIT_SESSION_ID',
-  'OUIJIT_API_URL',
-  'OUIJIT_API_TOKEN',
-  'OUIJIT_WRAPPER_DIR',
-  'OUIJIT_SHELL_INTEGRATION_DIR',
-  'OUIJIT_USER_DATA',
-  'OUIJIT_ZSH_ZDOTDIR',
-];
-
 function setLaunchEnv(key: string, value: string | undefined): void {
   for (const env of [process.env, launchEnv]) {
     if (value) env[key] = value;
     else delete env[key];
   }
+}
+
+/** A terminal of a stable Ouijit released before OUIJIT_APP existed is known by its wrapper dir. */
+function inOtherAppsSession(): boolean {
+  const app = launchEnv.OUIJIT_APP;
+  if (app) return app !== APP_SLUG;
+  return !!launchEnv.OUIJIT_WRAPPER_DIR && isPathInside(launchEnv.OUIJIT_WRAPPER_DIR, OTHER_APP_WRAPPER_DIR);
+}
+
+/** The agent relay `sshAgent.ts` gives sessions, at `<ouid dir>/agent.sock`. */
+function isOuidAgentRelay(socket: string | undefined): boolean {
+  return !!socket && path.basename(socket) === 'agent.sock' && path.basename(path.dirname(socket)) === 'ouid';
 }
 
 /**
@@ -187,13 +190,10 @@ function setLaunchEnv(key: string, value: string | undefined): void {
  * only its own dir, so between them the two would exec each other without end.
  */
 function leaveOtherAppsSession(): void {
-  const otherDir = getOuijitDir(OTHER_APP_FOLDER);
-  if (launchEnv.PATH) setLaunchEnv('PATH', withoutWrapperDir(launchEnv.PATH, getWrapperBinDir(OTHER_APP_FOLDER)));
-  const inOtherApp = (dir: string | undefined) => !!dir && !path.relative(otherDir, path.resolve(dir)).startsWith('..');
-  if (![launchEnv.OUIJIT_WRAPPER_DIR, launchEnv.OUIJIT_SHELL_INTEGRATION_DIR, launchEnv.ZDOTDIR].some(inOtherApp))
-    return;
-  if (inOtherApp(launchEnv.ZDOTDIR)) setLaunchEnv('ZDOTDIR', launchEnv.OUIJIT_ZSH_ZDOTDIR);
-  for (const key of SESSION_KEYS) setLaunchEnv(key, undefined);
+  if (launchEnv.PATH) setLaunchEnv('PATH', withoutWrapperDir(launchEnv.PATH, OTHER_APP_WRAPPER_DIR));
+  if (!inOtherAppsSession()) return;
+  for (const key of Object.keys(launchEnv)) if (key.startsWith('OUIJIT_')) setLaunchEnv(key, undefined);
+  if (isOuidAgentRelay(launchEnv.SSH_AUTH_SOCK)) setLaunchEnv('SSH_AUTH_SOCK', undefined);
 }
 
 /**

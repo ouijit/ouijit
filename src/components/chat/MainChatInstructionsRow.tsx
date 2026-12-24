@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { DEFAULT_HOME_CHAT_INSTRUCTIONS } from '../../chat/homeChatInstructions';
 import { FIELD, PRIMARY_BUTTON, ROW_ACTION } from '../scripts/sandboxStyles';
 import { QUIET_BUTTON } from '../scripts/LensList';
+import { PRODUCT_NAME } from '../../appIdentity';
 
 export function MainChatInstructionsRow({
   instructions,
@@ -19,9 +20,9 @@ export function MainChatInstructionsRow({
           <div className="text-sm text-text-primary">Instructions</div>
           <div className="text-xs text-text-tertiary mt-0.5">
             {editing
-              ? 'Read at the start of every conversation, after what Ouijit tells it about running work here.'
+              ? `Read at the start of every conversation, after what ${PRODUCT_NAME} tells it about running work here.`
               : instructions === DEFAULT_HOME_CHAT_INSTRUCTIONS
-                ? "Ouijit's default"
+                ? `${PRODUCT_NAME}'s default`
                 : 'Edited'}
           </div>
         </div>

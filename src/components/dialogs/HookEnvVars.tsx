@@ -1,5 +1,6 @@
 import { useState, useCallback } from 'react';
 import { HOOK_ENV_VARS } from '../../utils/hookEnvVars';
+import { PRODUCT_NAME } from '../../appIdentity';
 
 const ENV_VARS = HOOK_ENV_VARS.map((name) => `$${name}`);
 
@@ -20,7 +21,7 @@ export function HookEnvVars() {
     <details className="mt-3 text-xs text-text-secondary [&>summary]:cursor-default [&>summary]:select-none [&_ul]:mt-2 [&_ul]:mb-0 [&_ul]:pl-5 [&_li]:my-1">
       <summary>Environment variables</summary>
       <p className="mt-2 mb-0 text-text-tertiary leading-snug">
-        Ouijit sets these in the hook&apos;s shell. Reference one in your command, or click to copy.
+        {PRODUCT_NAME} sets these in the hook&apos;s shell. Reference one in your command, or click to copy.
       </p>
       <ul>
         {ENV_VARS.map((v) => (

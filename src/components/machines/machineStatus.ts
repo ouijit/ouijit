@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from '../../appIdentity';
 import { releaseOf } from '../../stores/machineStore';
 import type { MachineInfo } from '../../types';
 
@@ -29,7 +30,7 @@ export function machineState(machine: MachineInfo, place: 'row' | 'sheet'): stri
   if (machine.updatingTo) return `Updating to ${machine.updatingTo}`;
   switch (machine.status) {
     case 'connected': {
-      const version = machine.version ? `Ouijit ${releaseOf(machine.version)}` : null;
+      const version = machine.version ? `${PRODUCT_NAME} ${releaseOf(machine.version)}` : null;
       const row = place === 'row';
       const last = row ? plural(machine.projects, 'project') : machine.update ? null : machine.system;
       const caveats = row
@@ -40,19 +41,19 @@ export function machineState(machine: MachineInfo, place: 'row' | 'sheet'): stri
     case 'connecting':
       return 'Connecting…';
     case 'installing':
-      return machine.detail ?? 'Installing Ouijit…';
+      return machine.detail ?? `Installing ${PRODUCT_NAME}…`;
     case 'needs_login':
       return `Needs login · ${machine.detail ?? 'SSH needs you to log in'}`;
     case 'needs_install':
-      return "Not installed · Ouijit isn't installed there";
+      return `Not installed · ${PRODUCT_NAME} isn't installed there`;
     case 'needs_update':
       return machine.detail ?? 'Needs an update';
     case 'rebuilt':
-      return 'Not connected · a different Ouijit answered';
+      return `Not connected · a different ${PRODUCT_NAME} answered`;
     case 'unreachable':
       return ['Offline', machine.lastSeen ? `last seen ${ago(machine.lastSeen)}` : null].filter(Boolean).join(' · ');
     case 'unsupported':
-      return machine.detail ?? "Ouijit can't run there";
+      return machine.detail ?? `${PRODUCT_NAME} can't run there`;
     default:
       return ['Not connected', plural(machine.projects, 'project')].join(' · ');
   }

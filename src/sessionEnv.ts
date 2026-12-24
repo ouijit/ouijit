@@ -1,4 +1,5 @@
 import { getApiPort } from './apiPort';
+import { APP_SLUG } from './appIdentity';
 import { refreshUserEnv, sandboxedEnv } from './userEnv';
 import { getWrapperBinDir, getUserDataPath } from './paths';
 import { getShellIntegrationDir } from './shellIntegration';
@@ -34,6 +35,7 @@ export function ouijitSessionEnv(
 ): Record<string, string> {
   const wrapperBinDir = getWrapperBinDir();
   const env: Record<string, string> = {
+    OUIJIT_APP: APP_SLUG,
     OUIJIT_SESSION_ID: sessionId,
     OUIJIT_API_URL: `http://127.0.0.1:${getApiPort()}`,
     OUIJIT_API_TOKEN: token,

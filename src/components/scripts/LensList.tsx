@@ -6,6 +6,7 @@ import { describeError } from '../../utils/describeError';
 import { Icon } from '../terminal/Icon';
 import { useAutoResize, growToFit } from '../../hooks/useAutoResize';
 import { useProjectLenses } from '../diff/useProjectLenses';
+import { PRODUCT_NAME } from '../../appIdentity';
 
 interface LensListProps {
   projectPath: string;
@@ -293,8 +294,8 @@ function LensForm({
         />
         <p className="mt-2 text-[11px] text-text-tertiary leading-relaxed">
           {sendsHotspots
-            ? 'Ouijit sends the diff, its title, its description, and the hotspots on these files.'
-            : 'Ouijit sends the diff, its title, and its description with this.'}
+            ? `${PRODUCT_NAME} sends the diff, its title, its description, and the hotspots on these files.`
+            : `${PRODUCT_NAME} sends the diff, its title, and its description with this.`}
         </p>
       </div>
 

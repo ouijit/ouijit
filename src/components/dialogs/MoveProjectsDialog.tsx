@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { DialogOverlay } from './DialogOverlay';
 import type { AffectedProject, ProjectsFolderChangeAction } from '../../types';
+import { PRODUCT_NAME } from '../../appIdentity';
 
 interface MoveProjectsDialogProps {
   newFolder: string;
@@ -42,7 +43,7 @@ export function MoveProjectsDialog({ newFolder, projects, onClose }: MoveProject
     {
       action: 'forget',
       label: 'Forget them',
-      description: 'Projects are removed from Ouijit. The folders and files stay on disk.',
+      description: `Projects are removed from ${PRODUCT_NAME}. The folders and files stay on disk.`,
     },
     {
       action: 'keep',

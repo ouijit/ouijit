@@ -591,7 +591,7 @@ rm -rf "$t.next"; mkdir -p "$t.next"; tar -xzf - -C "$t.next"; cd "$t.next"
 if [ -f src/holder.c ]; then
   mkdir -p bin
   libs=; [ "$(uname -s)" = Linux ] && libs=-lutil
-  cc -O2 -o bin/ouijit-holder src/holder.c $libs 2>/dev/null || { echo "It has no C compiler to build Ouijit's terminal holder with" >&2; exit ${UNBUILDABLE}; }
+  cc -O2 -o bin/ouijit-holder src/holder.c $libs 2>/dev/null || { echo "It has no C compiler to build ${PRODUCT_NAME}'s terminal holder with" >&2; exit ${UNBUILDABLE}; }
 fi
 # Made on a computer that could not sign it for a Mac.
 if [ "$(uname -s)" = Darwin ] && ! codesign -v bin/ouijit 2>/dev/null; then codesign --sign - --force bin/ouijit; fi
@@ -746,7 +746,7 @@ async function consentRows(facts: Facts, target: Target): Promise<NonNullable<Ma
   const system = `${target.os === 'darwin' ? 'macOS' : 'Linux'} ${facts.system?.split(' ')[1] ?? target.arch}`;
   const rows: NonNullable<MachineAdding['consent']> = [
     {
-      what: `Ouijit ${release(payload.version)} for ${system}`,
+      what: `${PRODUCT_NAME} ${release(payload.version)} for ${system}`,
       where: `~/${REMOTE_DIR}/ouid`,
       size: payloadSize(payload),
     },
@@ -786,12 +786,12 @@ async function open(machine: Machine, consent: boolean): Promise<void> {
   const target = parseTarget(facts.system ?? '', facts.libc ?? '');
   if (!target) {
     machine.status = 'unsupported';
-    machine.detail = `${facts.system || 'An unknown system'} is not one Ouijit runs on`;
+    machine.detail = `${facts.system || 'An unknown system'} is not one ${PRODUCT_NAME} runs on`;
     return announce();
   }
   if (facts.glibc && compareVersions(facts.glibc, GLIBC_FLOOR) < 0) {
     machine.status = 'unsupported';
-    machine.detail = `It has glibc ${facts.glibc}; Ouijit needs ${GLIBC_FLOOR} or newer`;
+    machine.detail = `It has glibc ${facts.glibc}; ${PRODUCT_NAME} needs ${GLIBC_FLOOR} or newer`;
     return announce();
   }
   machine.noSandbox = facts.noSandbox || undefined;
@@ -860,7 +860,7 @@ async function open(machine: Machine, consent: boolean): Promise<void> {
     const newer = order > 0;
     machine.status = 'needs_update';
     machine.detail = newer
-      ? `It runs a newer Ouijit (${hello.version}). Update this computer's to use it.`
+      ? `It runs a newer ${PRODUCT_NAME} (${hello.version}). Update this computer's to use it.`
       : 'It speaks another protocol generation';
     machine.update = newer || !ours ? undefined : { from: hello.version, to: ours };
     return announce();
@@ -872,7 +872,7 @@ async function open(machine: Machine, consent: boolean): Promise<void> {
     child.kill();
     machine.child = null;
     machine.status = 'rebuilt';
-    machine.detail = 'A different Ouijit answers there';
+    machine.detail = `A different ${PRODUCT_NAME} answers there`;
     machine.answering = fingerprint(hello.id);
     return announce();
   }
@@ -1042,7 +1042,7 @@ function settleAdding(machine: Machine): void {
   if (machine.status !== 'unsupported' && machine.status !== 'needs_update') return;
   machine.adding = {
     step: adding.step,
-    error: { reason: machine.detail ?? 'Ouijit cannot run there.', hint: 'Nothing was saved.', login: false },
+    error: { reason: machine.detail ?? `${PRODUCT_NAME} cannot run there.`, hint: 'Nothing was saved.', login: false },
   };
   announce();
 }
@@ -1387,9 +1387,9 @@ export async function installMachine(host: string): Promise<MachineInfo[]> {
 async function reinstall(machine: Machine, force: boolean): Promise<void> {
   const facts = await probe(machine.host, machine);
   const target = parseTarget(facts.system ?? '', facts.libc ?? '');
-  if (!target) throw new Error(`${machine.host} is not a system Ouijit runs on`);
+  if (!target) throw new Error(`${machine.host} is not a system ${PRODUCT_NAME} runs on`);
   if (payload && installDecision(facts, stampsFor(payload.version, '')) === 'newer')
-    throw new Error(`${machine.host} has a newer Ouijit than this computer`);
+    throw new Error(`${machine.host} has a newer ${PRODUCT_NAME} than this computer`);
   await install(machine, facts, target, force);
   // The same release reads its new sandbox without restarting; its refused chats start once it has one.
   if (facts.version === payload?.version) {

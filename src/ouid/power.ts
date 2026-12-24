@@ -7,6 +7,7 @@ import { getLogger } from '../logger';
 import { connectedMachines } from './machines';
 import { localSessions } from './sessions';
 import type { KeepAwakeStatus, MachineSessions } from '../types';
+import { PRODUCT_NAME } from '../appIdentity';
 
 const powerLog = getLogger().scope('ouid:power');
 
@@ -107,7 +108,7 @@ function processHold(): Hold | null {
 }
 
 export function holdReason(working: number): string {
-  return `Ouijit: ${working} ${working === 1 ? 'agent' : 'agents'} working`;
+  return `${PRODUCT_NAME}: ${working} ${working === 1 ? 'agent' : 'agents'} working`;
 }
 
 function holdFor(working: number): void {

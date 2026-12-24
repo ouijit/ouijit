@@ -127,11 +127,11 @@ function AttentionBlock({
       <Callout
         tone="info"
         icon={<Icon name="arrow-circle-up" className="w-[15px] h-[15px]" />}
-        title={`Ouijit ${releaseOf(machine.update.to)} is on this Mac. ${name} has ${releaseOf(machine.update.from)}.`}
+        title={`${PRODUCT_NAME} ${releaseOf(machine.update.to)} is on this Mac. ${name} has ${releaseOf(machine.update.from)}.`}
       >
         <Body>
-          Updating copies this Mac's version there. Ouijit waits for chats to finish their current turn, then restarts.
-          Terminals and agents keep running.
+          Updating copies this Mac's version there. {PRODUCT_NAME} waits for chats to finish their current turn, then
+          restarts. Terminals and agents keep running.
         </Body>
         <Actions>
           <button
@@ -159,13 +159,13 @@ function AttentionBlock({
         title={
           waiting
             ? `Waiting for ${plural(waiting, 'chat')} to finish ${waiting === 1 ? 'its' : 'their'} turn`
-            : `Restarting Ouijit on ${name}`
+            : `Restarting ${PRODUCT_NAME} on ${name}`
         }
       >
         <Body>
           {waiting
-            ? `${busyChats.join(', ')} ${waiting === 1 ? 'is' : 'are'} mid-reply. Ouijit restarts on ${name} as soon as ${waiting === 1 ? 'it stops' : 'they stop'}. Nothing is cut off.`
-            : `Ouijit restarts on ${name} now. Nothing is cut off.`}
+            ? `${busyChats.join(', ')} ${waiting === 1 ? 'is' : 'are'} mid-reply. ${PRODUCT_NAME} restarts on ${name} as soon as ${waiting === 1 ? 'it stops' : 'they stop'}. Nothing is cut off.`
+            : `${PRODUCT_NAME} restarts on ${name} now. Nothing is cut off.`}
         </Body>
         <div className="h-0.5 mt-3 rounded-sm bg-ink/[0.08] overflow-hidden">
           <div className="h-full w-[35%] bg-accent" />
@@ -191,10 +191,10 @@ function AttentionBlock({
       <Callout
         tone="warn"
         icon={<Icon name="warning" className="w-[15px] h-[15px]" />}
-        title={`A different Ouijit answered at ${name}`}
+        title={`A different ${PRODUCT_NAME} answered at ${name}`}
       >
         <Body>
-          The machine may have been rebuilt or replaced. Ouijit won't send it anything until you trust it.
+          The machine may have been rebuilt or replaced. {PRODUCT_NAME} won't send it anything until you trust it.
           {projects.length > 0 &&
             ` Your ${projects.join(', ')} ${projects.length === 1 ? 'project stays' : 'projects stay'} listed.`}
         </Body>
@@ -227,7 +227,7 @@ function AttentionBlock({
         title={`No sandbox on ${name}`}
       >
         <Body>
-          nono couldn't be verified for {systemName(machine)}, so Ouijit didn't install it. Sandboxed chats and
+          nono couldn't be verified for {systemName(machine)}, so {PRODUCT_NAME} didn't install it. Sandboxed chats and
           terminals won't start here. Unsandboxed ones run as usual.
         </Body>
         <Actions>
@@ -501,7 +501,7 @@ function Sheet({ machine, onClose }: { machine: MachineInfo; onClose: () => void
         <div className={PANEL}>
           <ToggleRow
             label="Start at boot"
-            description={`Starts Ouijit on ${name} when it boots, so chats come back after a restart.`}
+            description={`Starts ${PRODUCT_NAME} on ${name} when it boots, so chats come back after a restart.`}
             checked={machine.startAtBoot}
             onChange={() => setOption('startAtBoot')}
           />

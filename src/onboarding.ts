@@ -5,12 +5,13 @@ import { type OnboardingStorageIO, patchOnboardingState, readOnboardingState } f
 import { getProjectList } from './projectList';
 import { CHAT_SETTING_KEYS } from './chat/preferences';
 import type { FirstProjectSource } from './types';
+import { PRODUCT_NAME } from './appIdentity';
 
 const onboardingLog = getLogger().scope('onboarding');
 
 export const ONBOARDING_TASK_NAME = 'Your first task';
 
-export const ONBOARDING_TASK_PROMPT = `Welcome to Ouijit. This is a practice task to show how the app works end to end.
+export const ONBOARDING_TASK_PROMPT = `Welcome to ${PRODUCT_NAME}. This is a practice task to show how the app works end to end.
 
 Create a file named \`hello.txt\` in the project root containing the text \`hello world\`, then move this task to In Review.
 

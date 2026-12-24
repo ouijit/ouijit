@@ -7,6 +7,7 @@ import { type OnboardingStorageIO, patchOnboardingState, readOnboardingState } f
 import type { FirstProjectSource, OnboardingState } from '../../types';
 import { useHookCommandDefault } from '../../utils/hookDefaults';
 import { useBoardHooks } from './boardHooks';
+import { PRODUCT_NAME } from '../../appIdentity';
 
 interface OnboardingPanelProps {
   projectPath: string;
@@ -404,7 +405,7 @@ function SetupStage({
             {command ? (
               <>
                 <div className="text-xs text-text-secondary leading-relaxed mb-2">
-                  The command Ouijit runs when a task enters In Progress. For example:
+                  The command {PRODUCT_NAME} runs when a task enters In Progress. For example:
                 </div>
                 <div className="flex items-center gap-2 flex-wrap">
                   <code className="inline-block font-mono text-[12px] text-text-primary bg-ink/5 rounded-md px-2.5 py-1.5 max-w-full overflow-x-auto whitespace-nowrap">
@@ -423,7 +424,7 @@ function SetupStage({
               </>
             ) : (
               <div className="text-xs text-text-secondary leading-relaxed">
-                What Ouijit runs and sends the task&rsquo;s chat when a task enters In Progress.
+                What {PRODUCT_NAME} runs and sends the task&rsquo;s chat when a task enters In Progress.
               </div>
             )}
           </div>

@@ -10,6 +10,7 @@ import { hasPushListeners, pushRaw } from '../ipc/helpers';
 import { LINEAR_API_URL, RELAYED, type FetchLike } from '../linear/client';
 import { readCredential } from '../linear/credentials';
 import type { RelayAnswer } from '../types';
+import { PRODUCT_NAME } from '../appIdentity';
 
 export interface RelayRequest {
   id: number;
@@ -31,7 +32,7 @@ export const relayedFetch: FetchLike = (_url, init) =>
       clearTimeout(timer);
       waiting.delete(id);
       if (answer) resolve(new Response(answer.body, { status: answer.status, headers: answer.headers }));
-      else reject(new Error('No answer from the machine Ouijit is reached from'));
+      else reject(new Error(`No answer from the machine ${PRODUCT_NAME} is reached from`));
     }
     waiting.set(id, settle);
     const authorization = String((init.headers as Record<string, string>).Authorization ?? '');

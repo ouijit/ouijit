@@ -60,7 +60,7 @@ function MachineRow({ machine }: { machine: MachineInfo }) {
 
 const STEPS: { step: MachineAdding['step']; label: string; doing: string }[] = [
   { step: 'connecting', label: 'Connected', doing: 'Connecting' },
-  { step: 'installing', label: 'Installing Ouijit', doing: 'Installing Ouijit' },
+  { step: 'installing', label: `Installing ${PRODUCT_NAME}`, doing: `Installing ${PRODUCT_NAME}` },
   { step: 'starting', label: 'Starting', doing: 'Starting' },
 ];
 
@@ -102,7 +102,9 @@ function Steps({ step }: { step: MachineAdding['step'] }) {
 function Consent({ machine, consent }: { machine: MachineInfo; consent: NonNullable<MachineAdding['consent']> }) {
   return (
     <>
-      <div className="mt-0.5 text-xs text-text-tertiary">Reached {machine.name}. Ouijit isn't installed there yet.</div>
+      <div className="mt-0.5 text-xs text-text-tertiary">
+        Reached {machine.name}. {PRODUCT_NAME} isn't installed there yet.
+      </div>
       <div className="text-[13.5px] text-text-primary mt-3.5">Install copies these to {machine.name}:</div>
       <div className="mt-3 rounded-[10px] bg-black/25 border border-separator divide-y divide-separator">
         {consent.map((row) => (
@@ -348,7 +350,7 @@ export function MachinesSettingsSection() {
     <div>
       <p className="text-xs text-text-tertiary leading-[1.55] mb-6">
         Run projects on another computer you reach over SSH. Its terminals and chats keep running there and show up here
-        beside your own. Ouijit asks before installing anything there.
+        beside your own. {PRODUCT_NAME} asks before installing anything there.
       </p>
       {machines.length > 0 && (
         <div className={PANEL}>
@@ -363,7 +365,7 @@ export function MachinesSettingsSection() {
       )}
       <h2 className="text-[15px] font-semibold text-text-primary mt-9 mb-1">Add a machine</h2>
       <p className="text-xs text-text-tertiary mb-3.5">
-        Ouijit connects, asks before installing, and saves the machine once it's running.
+        {PRODUCT_NAME} connects, asks before installing, and saves the machine once it's running.
       </p>
       <AddMachineForm taken={new Set(machines.map((m) => m.host))} />
     </div>

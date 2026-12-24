@@ -1,4 +1,5 @@
 import { Icon } from './terminal/Icon';
+import { PRODUCT_NAME } from '../appIdentity';
 
 export type ProjectSourceKind = 'add-existing' | 'create' | 'clone';
 
@@ -29,7 +30,7 @@ const PROJECT_SOURCES: ProjectSource[] = [
     icon: 'folder-open',
     verb: 'Open',
     noun: 'a folder you already have',
-    detail: 'Brings an existing folder into Ouijit as a project.',
+    detail: `Brings an existing folder into ${PRODUCT_NAME} as a project.`,
   },
   {
     kind: 'create',

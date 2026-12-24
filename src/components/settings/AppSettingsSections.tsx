@@ -9,6 +9,7 @@ import { ToggleRow } from '../ui/SettingsRows';
 import { MoveProjectsDialog } from '../dialogs/MoveProjectsDialog';
 import type { AffectedProject, KeepAwakeStatus, ProjectsFolderChangeAction } from '../../types';
 import log from 'electron-log/renderer';
+import { PRODUCT_NAME } from '../../appIdentity';
 
 const settingsLog = log.scope('globalSettings');
 
@@ -96,7 +97,7 @@ export function FileAccessRow() {
             ) : (
               access.app && (
                 <span className="text-text-tertiary">
-                  Ouijit had Full Disk Access before this update. Its background server is listed separately and
+                  {PRODUCT_NAME} had Full Disk Access before this update. Its background server is listed separately and
                   doesn&apos;t have it yet.
                 </span>
               )
@@ -261,7 +262,7 @@ export function AppGeneralSettings() {
         />
         <ToggleRow
           label="Check for updates automatically"
-          description="When off, Ouijit won't contact the update service or download new versions."
+          description={`When off, ${PRODUCT_NAME} won't contact the update service or download new versions.`}
           checked={autoUpdate}
           onChange={toggleAutoUpdate}
         />
@@ -294,7 +295,7 @@ export function AppGeneralSettings() {
         {IS_MAC && (
           <ToggleRow
             label="Start at login"
-            description="Starts Ouijit's background service when you log in, so chats come back after a restart."
+            description={`Starts ${PRODUCT_NAME}'s background service when you log in, so chats come back after a restart.`}
             checked={startAtLogin}
             onChange={toggleStartAtLogin}
           />

@@ -11,6 +11,7 @@ import { openAgentLogin } from '../machines/machineActions';
 import { useAgentProbes, usableInstead } from './chatAgentProbes';
 import { switchChatAgent } from './chatActions';
 import { useMachineName } from './machineName';
+import { PRODUCT_NAME } from '../../appIdentity';
 
 const WARN = 'var(--color-ansi-yellow)';
 
@@ -138,8 +139,8 @@ function SandboxRefusedCard({ info }: { info: ChatSessionInfo }) {
         </>
       }
     >
-      {project} runs chats in the sandbox, and nono couldn't be verified for {platform} on {where.name}. Ouijit won't
-      drop the sandbox on its own.
+      {project} runs chats in the sandbox, and nono couldn't be verified for {platform} on {where.name}. {PRODUCT_NAME}{' '}
+      won't drop the sandbox on its own.
     </BlockedCard>
   );
 }

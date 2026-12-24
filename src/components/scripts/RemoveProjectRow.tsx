@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useAppStore } from '../../stores/appStore';
 import { useProjectStore } from '../../stores/projectStore';
 import { CARD, ROW_ACTION } from './sandboxStyles';
+import { PRODUCT_NAME } from '../../appIdentity';
 
 export function RemoveProjectRow({ projectPath }: { projectPath: string }) {
   const [confirming, setConfirming] = useState(false);
@@ -22,7 +23,7 @@ export function RemoveProjectRow({ projectPath }: { projectPath: string }) {
         <div className="min-w-0 flex-1">
           <div className="text-sm text-text-primary">Remove project</div>
           <div className="mt-0.5 text-xs text-text-tertiary">
-            Takes it out of Ouijit with its tasks, hooks and scripts. The folder stays on disk.
+            Takes it out of {PRODUCT_NAME} with its tasks, hooks and scripts. The folder stays on disk.
           </div>
         </div>
         {confirming ? (

@@ -4,10 +4,11 @@ import { openMachineLogin } from './machineActions';
 import { agoText, shortUntil, unavailable, useHostUnavailable } from './machineState';
 import { machineHostOf, useMachineStore } from '../../stores/machineStore';
 import type { MachineInfo } from '../../types';
+import { PRODUCT_NAME } from '../../appIdentity';
 
 const AWAY_WHY: Partial<Record<NonNullable<MachineInfo['status']>, string>> = {
-  rebuilt: 'A different Ouijit answered there',
-  needs_install: "Ouijit isn't installed there",
+  rebuilt: `A different ${PRODUCT_NAME} answered there`,
+  needs_install: `${PRODUCT_NAME} isn't installed there`,
 };
 
 interface Bar {

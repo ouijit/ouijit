@@ -33,6 +33,7 @@ import {
 import { fileIcon, isImage, previewOf } from './MessageAttachments';
 import { resolveAttachmentPath } from '../../utils/taskAttachments';
 import type { ChatDelivery } from '../../chat/startOptions';
+import { PRODUCT_NAME } from '../../appIdentity';
 
 const MIME_BY_EXTENSION: Record<string, string> = {
   png: 'image/png',
@@ -130,7 +131,7 @@ function sandboxLines(info: ChatSessionInfo, sandbox: SandboxBackendId, access: 
   if (sandbox === 'custom') {
     return [
       'It runs inside the sandbox command set for this project, which decides what it can reach.',
-      "Ouijit doesn't know that command's rules, so check them before trusting it to run unattended.",
+      `${PRODUCT_NAME} doesn't know that command's rules, so check them before trusting it to run unattended.`,
     ];
   }
   if (info.role === 'home' && access === 'read') {

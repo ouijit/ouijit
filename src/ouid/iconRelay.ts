@@ -1,4 +1,5 @@
 import { hasPushListeners, pushRaw } from '../ipc/helpers';
+import { PRODUCT_NAME } from '../appIdentity';
 
 /** Cropping and scaling need Chromium's decoder, which only the app has. */
 export interface SquareRequest {
@@ -9,7 +10,7 @@ export interface SquareRequest {
 }
 
 const TIMEOUT_MS = 30_000;
-const NO_APP = 'Ouijit has to be open to set a project image';
+const NO_APP = `${PRODUCT_NAME} has to be open to set a project image`;
 const waiting = new Map<number, (png: Uint8Array | null | undefined) => void>();
 let next = 0;
 

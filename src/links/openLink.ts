@@ -12,6 +12,7 @@ import { usePanelStore } from '../stores/panelStore';
 import { stackMembers, stackOf, useTerminalStore } from '../stores/terminalStore';
 import { useProjectStore } from '../stores/projectStore';
 import { parseLink, type DiffSpot } from './ouijitLink';
+import { PRODUCT_NAME } from '../appIdentity';
 
 const linkLog = log.scope('links');
 
@@ -67,7 +68,9 @@ async function follow(uri: string): Promise<void> {
   const projectPath = target && projectPathOf(target.project);
   if (!target || !projectPath) {
     linkLog.warn('unresolved link', { uri });
-    useProjectStore.getState().addToast(target ? `No project named ${target.project}` : 'Not an Ouijit link', 'error');
+    useProjectStore
+      .getState()
+      .addToast(target ? `No project named ${target.project}` : `Not an ${PRODUCT_NAME} link`, 'error');
     return;
   }
   switch (target.kind) {

@@ -13,7 +13,6 @@ function buildSha() {
   }
 }
 
-/** Compile-time constants src/appIdentity.ts reads. */
 export const identityDefines = {
   __OUIJIT_NIGHTLY__: JSON.stringify(nightly),
   __OUIJIT_BUILD_SHA__: JSON.stringify(nightly ? buildSha() : ''),

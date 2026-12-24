@@ -10,6 +10,7 @@ import {
 import type { ProjectIconProblem, ProjectIconResult } from '../../types';
 import { ProjectAvatar } from '../ProjectAvatar';
 import { machineHostOf } from '../../stores/machineStore';
+import { PRODUCT_NAME } from '../../appIdentity';
 
 type Problem = ProjectIconProblem | 'failed';
 
@@ -17,7 +18,7 @@ const PROBLEM_HINTS: Record<Problem, string> = {
   format: 'That file can’t be used. Choose a PNG or JPEG.',
   size: `That image is over ${MAX_PROJECT_ICON_MB} MB.`,
   pixels: `That image is over ${MAX_PROJECT_ICON_MEGAPIXELS} megapixels.`,
-  project: 'This project is no longer in Ouijit.',
+  project: `This project is no longer in ${PRODUCT_NAME}.`,
   machine: 'A project on a machine shows its initials.',
   failed: 'That didn’t work. Try again.',
 };

@@ -69,10 +69,9 @@ const config: ForgeConfig = {
     // The Vite plugin's own filter keeps every path starting with `/.vite`, which takes `.vite-e2e` along.
     ignore: (file: string) => !!file && file !== '/.vite' && !file.startsWith('/.vite/'),
     icon: `${icons}/icon`,
-    ...(nightly && process.platform !== 'darwin' && { executableName: slug }),
     extendInfo: {
-      NSMicrophoneUsageDescription: 'Allows programs run in Ouijit terminals to use the microphone.',
-      NSCameraUsageDescription: 'Allows programs run in Ouijit terminals to use the camera.',
+      NSMicrophoneUsageDescription: `Allows programs run in ${identity.productName} terminals to use the microphone.`,
+      NSCameraUsageDescription: `Allows programs run in ${identity.productName} terminals to use the camera.`,
       ...(updateCheck && {
         LSUIElement: true,
         LSEnvironment: {
@@ -139,13 +138,7 @@ const config: ForgeConfig = {
         if (nightly || testHome) {
           const manifest = path.join(buildPath, 'package.json');
           const pkg = JSON.parse(fs.readFileSync(manifest, 'utf8'));
-          const names = {
-            name: appName,
-            productName: appName,
-            // desktopName names the window's desktop entry, which maker-deb installs as <package>.desktop.
-            ...(nightly && { desktopName: `${slug}.desktop` }),
-          };
-          fs.writeFileSync(manifest, JSON.stringify({ ...pkg, ...names }, null, 2));
+          fs.writeFileSync(manifest, JSON.stringify({ ...pkg, name: appName, productName: appName }, null, 2));
         }
 
         // 5. Copy app icon for Linux
