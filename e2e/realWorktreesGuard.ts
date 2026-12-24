@@ -2,7 +2,8 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { guardHolders } from '../src/__tests__/holderLeaks';
-import { holdBuild, launchableElectron } from './launchable';
+import { holdBuild, launchableElectron } from './launchable.cjs';
+import { endProcessesIn, goneFrom, processesIn } from './processes';
 import { makeTemplateRepo } from './templateRepo';
 
 const realRoot = path.join(os.homedir(), 'Ouijit', 'worktrees');
@@ -49,7 +50,11 @@ export default function globalSetup(): () => Promise<void> {
       (dir) => !before.has(dir) && gitdirOf(dir)?.startsWith(runDir + path.sep),
     );
     releaseBuild();
+    const running = (await goneFrom(runDir, 5000)) ? [] : processesIn(runDir);
+    if (running.length > 0) await endProcessesIn(runDir);
     await holders.teardown();
+    if (running.length > 0)
+      throw new Error(`The e2e run left these running; they have been ended:\n${running.join('\n')}`);
     if (leaked.length > 0) {
       throw new Error(`The e2e run left worktrees in ${realRoot}:\n${leaked.join('\n')}`);
     }

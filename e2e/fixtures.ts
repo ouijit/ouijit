@@ -9,11 +9,12 @@ import {
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { execFile, spawn, spawnSync } from 'node:child_process';
+import { execFile, execSync, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import { connectSocket } from '../src/ouid/wire';
 import { getOuidSocketPath, setUserDataPath } from '../src/paths';
-import { MAIN, launchableElectron } from './launchable';
+import { MAIN, launchableElectron } from './launchable.cjs';
+import { endProcessesIn } from './processes';
 import { TEMPLATE_REPO } from './templateRepo';
 
 const execFileAsync = promisify(execFile);
@@ -108,11 +109,16 @@ type OuijitFixtures = {
 };
 
 /**
- * ssh, stood in for by a script that runs the command here under a home of its
- * own, every line each way held back for a while, and connecting slowly while
- * `slow` exists.
+ * The machine `standin`, whose ssh is a script that runs the command here under
+ * a home of its own. `latency` holds back every line each way, and while
+ * `unreachable` no connection opens.
  */
-export function standinSsh(root: string): string {
+export function standinMachine(root: string) {
+  const home = path.join(root, 'remote-home');
+  fs.mkdirSync(home);
+  const service = path.join(home, 'service');
+  const latencyFile = path.join(root, 'latency');
+  const unreachableFile = path.join(root, 'unreachable');
   // The ouid installed there runs unrecorded.
   const recording = recordingFile();
   if (recording) fs.writeFileSync(recording, JSON.stringify({ launched: 'ouid.cjs' }));
@@ -120,13 +126,20 @@ export function standinSsh(root: string): string {
   fs.writeFileSync(
     relay,
     `const { spawn } = require('node:child_process');
-const delay = Number(process.env.FAKE_SSH_LATENCY_MS);
+const { existsSync, readFileSync } = require('node:fs');
+const delay = () => (existsSync('${latencyFile}') ? Number(readFileSync('${latencyFile}', 'utf8')) : 0);
 const child = spawn(process.argv[2], process.argv.slice(3), { stdio: ['pipe', 'pipe', 'inherit'] });
-const later = (write) => (chunk) => setTimeout(() => write(chunk), delay);
+const later = (write) => {
+  let earlier = Promise.resolve();
+  return (chunk) => {
+    const held = new Promise((resolve) => setTimeout(resolve, delay()));
+    earlier = earlier.then(() => held).then(() => write(chunk));
+  };
+};
 process.stdin.on('data', later((chunk) => child.stdin.write(chunk)));
-process.stdin.on('end', () => setTimeout(() => child.stdin.end(), delay));
+process.stdin.on('end', () => setTimeout(() => child.stdin.end(), delay()));
 child.stdout.on('data', later((chunk) => process.stdout.write(chunk)));
-child.on('exit', (code) => setTimeout(() => process.exit(code ?? 1), delay + 10));
+child.on('exit', (code) => setTimeout(() => process.exit(code ?? 1), delay() + 10));
 `,
   );
   const ssh = path.join(root, 'ssh');
@@ -141,28 +154,36 @@ while [ $# -gt 1 ]; do
   esac
 done
 shift
-[ -e "$FAKE_SSH_SLOW" ] && sleep 1.5
+while [ -e '${unreachableFile}' ]; do sleep 0.05; done
 unset OUIJIT_E2E_CHAT SSH_AUTH_SOCK
-cd "$FAKE_REMOTE_HOME" && HOME="$FAKE_REMOTE_HOME" exec "$FAKE_NODE" '${relay}' /bin/sh -c "$1"
+cd '${home}' && HOME='${home}' exec '${process.execPath}' '${relay}' /bin/sh -c "$1"
 `,
     { mode: 0o755 },
   );
-  return ssh;
-}
-
-/**
- * End what runs from a stand-in machine's home, its ouid and holders, and wait
- * for them to go: an ouid that is stopping still writes its state there.
- */
-export async function endStandin(home: string): Promise<void> {
-  const running = () => spawnSync('pgrep', ['-f', '--', home]).status === 0;
-  for (const signal of ['-TERM', '-KILL']) {
-    spawnSync('pkill', [signal, '-f', '--', home]);
-    const deadline = Date.now() + 10_000;
-    while (running() && Date.now() < deadline) await new Promise((r) => setTimeout(r, 10));
-    if (!running()) return;
-  }
-  throw new Error(`Processes from ${home} would not end`);
+  return {
+    env: { OUIJIT_SSH: ssh },
+    /** Its one project, as the app names it. */
+    project: `ssh://standin${service}`,
+    latency: (ms: number) => fs.writeFileSync(latencyFile, String(ms)),
+    unreachable: (held: boolean) =>
+      held ? fs.writeFileSync(unreachableFile, '') : fs.rmSync(unreachableFile, { force: true }),
+    status: (page: Page) =>
+      page.evaluate(async () => (await window.api.machines.list()).find((m) => m.host === 'standin')?.status),
+    async add(page: Page) {
+      await page.evaluate(() => window.api.machines.add('standin'));
+      const consent = () =>
+        page.evaluate(
+          async () => (await window.api.machines.list()).find((m) => m.host === 'standin')?.adding?.consent,
+        );
+      await expect.poll(consent, { timeout: 30_000 }).toBeDefined();
+      await page.evaluate(() => window.api.machines.install('standin'));
+      await expect.poll(() => this.status(page), { timeout: 90_000 }).toBe('connected');
+      fs.mkdirSync(service);
+      execSync('git init -q && git -c user.email=t@t -c user.name=t commit -q --allow-empty -m init', { cwd: service });
+    },
+    /** Its ouid outlives the app's, and one that is stopping still writes its state. */
+    end: () => endProcessesIn(home),
+  };
 }
 
 /**
@@ -191,8 +212,9 @@ function homeEnv(userDataDir: string): Record<string, string> {
     ZDOTDIR: path.join(home, '.zdotdir'),
   };
   for (const dir of Object.values(env)) fs.mkdirSync(dir, { recursive: true });
-  // A prompt that wraps, as bash's does with a temp folder in it, is redrawn over the line above on a resize.
-  fs.writeFileSync(path.join(home, '.bashrc'), "PS1='$ '\n");
+  // A prompt that wraps, as one with a temp folder or a machine's name in it does, is redrawn over the line above on a resize.
+  for (const file of [path.join(home, '.bashrc'), path.join(env.ZDOTDIR, '.zshrc')])
+    fs.writeFileSync(file, "PS1='$ '\n");
   return env;
 }
 
@@ -225,13 +247,15 @@ export async function launchApp(
   fs.rmSync(apiCredentialsPath(userDataDir), { force: true });
   const recording = recordingFile();
   const app = await _electron.launch({
-    executablePath: launchableElectron() ?? undefined,
+    executablePath: launchableElectron(),
     args: [
       ...(process.env.OUIJIT_E2E_HEADFUL === '1' ? [] : ['-r', path.join(__dirname, 'silent.cjs')]),
       ...(recording ? ['-r', path.join(__dirname, 'affected', 'recorder.cjs')] : []),
       MAIN,
       '--no-sandbox',
       '--use-mock-keychain',
+      // Xvfb has no GPU, and looking for one takes a first launch 2s.
+      ...(process.env.OUIJIT_E2E_XVFB === '1' ? ['--disable-gpu'] : []),
       ...args,
     ],
     env: {
@@ -391,12 +415,30 @@ export function cliFor(userDataDir: string): Cli {
   };
 }
 
+/** Apart from the test's own limit: a cold disk is slow to read Electron and what it draws with the first time. */
+export const LAUNCH = { scope: 'test', timeout: 30_000 } as const;
+
+/**
+ * The limit for a test that quits the app and launches it again: quitting waits
+ * for Chromium to flush its profile, tens of seconds while other programs keep
+ * the disk busy.
+ */
+export const QUITTING_MS = 90_000;
+
+/** The app's window, once it has drawn a frame: dialogs wait for one to show. */
+export async function firstPage(app: ElectronApplication): Promise<Page> {
+  const page = await app.firstWindow();
+  await page.waitForLoadState('domcontentloaded');
+  await page.evaluate(() => new Promise(requestAnimationFrame));
+  return page;
+}
+
 export const test = base.extend<OuijitFixtures>({
   /** A test's repos and user data, removed only once its app and ouid are gone: until then they work in it. */
   scratch: async ({}, use) => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-e2e-'));
     await use(dir);
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
   },
 
   testRepo: async ({ scratch }, use) => {
@@ -410,25 +452,19 @@ export const test = base.extend<OuijitFixtures>({
     await endOuid(dir);
   },
 
-  electronApp: async ({ userDataDir }, use) => {
-    const electronApp = await launchApp(userDataDir);
+  electronApp: [
+    async ({ userDataDir }, use) => {
+      const electronApp = await launchApp(userDataDir);
 
-    await use(electronApp);
-
-    try {
-      await electronApp.close();
-    } catch {
-      // App may already be closed
-    }
-  },
+      await use(electronApp);
+      await electronApp.close().catch(() => undefined);
+    },
+    LAUNCH,
+  ],
 
   cli: async ({ electronApp: _app, userDataDir }, use) => {
     await use(cliFor(userDataDir));
   },
 
-  appPage: async ({ electronApp }, use) => {
-    const page = await electronApp.firstWindow();
-    await page.waitForLoadState('domcontentloaded');
-    await use(page);
-  },
+  appPage: [async ({ electronApp }, use) => use(await firstPage(electronApp)), LAUNCH],
 });

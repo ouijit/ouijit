@@ -62,11 +62,11 @@ async function dragCard(appPage: Page, source: Locator, target: Locator): Promis
   await appPage.mouse.move(tgtX, tgtY, { steps: 5 });
   await expect(target.getByText(name, { exact: true })).toHaveCount(1);
   await appPage.mouse.up();
+  // dnd-kit swallows clicks until a 50ms timer it starts on the drop has run.
+  await appPage.evaluate(() => new Promise((resolve) => setTimeout(resolve, 50)));
 }
 
 test('project mode: terminals, kanban, context menu, and task lifecycle', async ({ appPage, testRepo }) => {
-  test.setTimeout(30_000);
-
   await enterProject(appPage, testRepo.repoPath);
 
   // --- Terminal lifecycle ---
@@ -172,7 +172,6 @@ test('project mode: terminals, kanban, context menu, and task lifecycle', async 
 test('terminal reconnect after reload does not produce % artifacts', async ({ appPage, testRepo }) => {
   // Shell init, renderer reload, and PTY reconnection each cost real time and
   // overrun the 10s default; give this flow room to finish.
-  test.setTimeout(40_000);
 
   await enterProject(appPage, testRepo.repoPath);
 
@@ -222,8 +221,6 @@ test('terminal reconnect after reload does not produce % artifacts', async ({ ap
 });
 
 test('lifecycle hooks: start hook via drag shows dialog', async ({ appPage, testRepo, cli }) => {
-  test.setTimeout(30_000);
-
   const repoPath = testRepo.repoPath;
 
   await enterProject(appPage, repoPath);
@@ -427,7 +424,6 @@ test('command palette: opens over a focused terminal and jumps to a session in a
   scratch,
 }) => {
   // Two shells, a renderer reload and a PTY reconnect — well past the default.
-  test.setTimeout(60_000);
 
   const otherRepo = createTestRepo('other-project', scratch);
   await appPage.evaluate(
@@ -580,8 +576,6 @@ test('update available: persistent toast with download action', async ({ appPage
 });
 
 test('about: the app menu item opens the in-app dialog', async ({ appPage, electronApp }) => {
-  test.setTimeout(20_000);
-
   // The menu item pushes to the renderer, so wait for React to have mounted
   // (and subscribed) before clicking it.
   await expect(appPage.getByText('Start a project')).toBeVisible({ timeout: 10_000 });
