@@ -3,15 +3,14 @@
  * terminals, chats whose agents take seconds to start again, and a machine
  * whose every message takes a while each way, with terminals of its own. The
  * app is relaunched onto ouid still running, then onto ouid cold, as after a
- * reboot or an update, which resumes the chats and dials the machine, slow to
- * connect, while the window comes up.
+ * reboot or an update, which resumes the chats and dials the machine, not
+ * answering yet, while the window comes up.
  */
 import { test, type Page } from '@playwright/test';
-import { execSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { cliFor, createTestRepo, endOuid, endStandin, expect, launchApp, standinSsh } from './fixtures';
+import { cliFor, createTestRepo, endOuid, expect, launchApp, standinMachine } from './fixtures';
 
 /** How long after ouid answers the app may take to be shown. */
 const SHOWN_WITHIN_MS = 1000;
@@ -69,21 +68,15 @@ test('launch: the app is shown as soon as ouid answers, its terminals, chats and
   test.setTimeout(240_000);
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-e2e-launch-')));
   const userData = path.join(root, 'user-data');
-  const remoteHome = path.join(root, 'remote-home');
-  fs.mkdirSync(remoteHome);
+  const machine = standinMachine(root);
+  const there = machine.project;
   const cassettes = path.join(root, 'cassettes');
   fs.mkdirSync(cassettes);
-  const slow = path.join(root, 'slow');
   const env = {
-    OUIJIT_SSH: standinSsh(root),
-    FAKE_REMOTE_HOME: remoteHome,
-    FAKE_SSH_SLOW: slow,
-    FAKE_SSH_LATENCY_MS: String(SSH_LATENCY_MS),
-    FAKE_NODE: process.execPath,
+    ...machine.env,
     OUIJIT_E2E_CHAT: slowAgentCassettes(cassettes),
   };
   const repos = ['api', 'web', 'docs', 'infra'].map((name) => createTestRepo(name));
-  const there = `ssh://standin${path.join(remoteHome, 'service')}`;
 
   let app = await launchApp(userData, env);
   try {
@@ -108,16 +101,7 @@ test('launch: the app is shown as soon as ouid answers, its terminals, chats and
     }
     for (const id of chats) await expect.poll(() => chatStatus(page, id), { timeout: 30_000 }).toBe('idle');
 
-    await page.evaluate(() => window.api.machines.add('standin'));
-    const standin = () =>
-      page.evaluate(async () => (await window.api.machines.list()).find((m) => m.host === 'standin'));
-    await expect.poll(async () => (await standin())?.adding?.consent !== undefined, { timeout: 30_000 }).toBe(true);
-    await page.evaluate(() => window.api.machines.install('standin'));
-    await expect.poll(async () => (await standin())?.status, { timeout: 90_000 }).toBe('connected');
-    fs.mkdirSync(path.join(remoteHome, 'service'));
-    execSync('git init -q && git -c user.email=t@t -c user.name=t commit -q --allow-empty -m init', {
-      cwd: path.join(remoteHome, 'service'),
-    });
+    await machine.add(page);
     expect(await page.evaluate((p) => window.api.addProject(p), there)).toMatchObject({ success: true });
     await page.evaluate(() => window.api.refreshProjects());
     for (let i = 0; i < 3; i++) {
@@ -126,34 +110,37 @@ test('launch: the app is shown as soon as ouid answers, its terminals, chats and
       ).toMatchObject({ success: true });
     }
 
+    machine.latency(SSH_LATENCY_MS);
+
     // Quit, with ouid and the machine left running.
     await app.close();
     app = await launchApp(userData, env);
     page = await app.firstWindow();
     let times = await shown(page);
     expect(times.restoredAt - times.connectedAt).toBeLessThan(SHOWN_WITHIN_MS);
+    machine.latency(0);
     await expect.poll(() => cardsUnder(page, there), { timeout: 30_000 }).toBe(3);
 
-    // Quit, and stop ouid too: the next launch finds it cold, resuming the chats it ran, and the machine slow to connect.
+    // Quit, and stop ouid too: the next launch finds it cold, resuming the chats it ran, and the machine not answering.
     await app.close();
     await endOuid(userData);
-    fs.writeFileSync(slow, '');
+    machine.unreachable(true);
     app = await launchApp(userData, env);
     page = await app.firstWindow();
     times = await shown(page);
     expect(times.restoredAt - times.connectedAt).toBeLessThan(SHOWN_WITHIN_MS);
-    expect((await standin())?.status).not.toBe('connected');
+    expect(await machine.status(page)).not.toBe('connected');
     for (const { repoPath } of repos) await expect(page.getByText(path.basename(repoPath)).first()).toBeVisible();
     await expect(page.getByText('service').first()).toBeVisible();
+    machine.unreachable(false);
     for (const id of chats) await expect.poll(() => chatStatus(page, id), { timeout: 30_000 }).toBe('idle');
-    fs.rmSync(slow);
-    await expect.poll(async () => (await standin())?.status, { timeout: 90_000 }).toBe('connected');
+    await expect.poll(() => machine.status(page), { timeout: 90_000 }).toBe('connected');
     await expect.poll(() => cardsUnder(page, there), { timeout: 30_000 }).toBe(3);
   } finally {
     await app.close().catch(() => undefined);
     await endOuid(userData);
     // The machine's ouid and its terminals' holders outlive the app's, as they would on a real machine.
-    await endStandin(remoteHome);
+    await machine.end();
     for (const repo of repos) repo.cleanup();
     fs.rmSync(root, { recursive: true, force: true });
   }

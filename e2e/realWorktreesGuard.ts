@@ -2,7 +2,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { guardHolders } from '../src/__tests__/holderLeaks';
-import { holdBuild, launchableElectron } from './launchable.mjs';
+import { holdBuild, launchableElectron } from './launchable.cjs';
 import { makeTemplateRepo } from './templateRepo';
 
 const realRoot = path.join(os.homedir(), 'Ouijit', 'worktrees');

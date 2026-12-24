@@ -31,7 +31,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { parseArgs } from 'node:util';
-import { MAIN, holdBuild, launchableElectron } from '../e2e/launchable.mjs';
+import { MAIN, holdBuild, launchableElectron } from '../e2e/launchable.cjs';
 
 const { values: opts } = parseArgs({
   options: {
