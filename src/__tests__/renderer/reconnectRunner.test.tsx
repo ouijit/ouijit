@@ -119,6 +119,24 @@ describe('reconnectRunnerToParent', () => {
     expect(stack).not.toContain('runner-1');
   });
 
+  test('a runner that ended before ouid answered is bound with how it ended, after its panel shows it running', async () => {
+    const parent = makeParent('parent-1') as FakeParent & { updatePanel: ReturnType<typeof vi.fn> };
+    vi.mocked(window.api.pty.reconnect).mockResolvedValueOnce({ success: true, bufferedOutput: 'boom', exitCode: 1 });
+
+    await reconnectRunnerToParent(runnerSession());
+
+    const runner = parent.runnerChildren.values().next().value as { bind: ReturnType<typeof vi.fn> };
+    expect(runner.bind).toHaveBeenCalledWith(
+      'runner-1',
+      expect.objectContaining({ endedWith: { exitCode: 1, killed: false } }),
+    );
+    expect(parent.updatePanel.mock.invocationCallOrder[0]).toBeLessThan(runner.bind.mock.invocationCallOrder[0]);
+
+    await reconnectRunnerToParent(runnerSession({ ptyId: 'runner-2' }));
+    const second = [...parent.runnerChildren.values()][1] as { bind: ReturnType<typeof vi.fn> };
+    expect(second.bind.mock.calls[0][1].endedWith).toBeUndefined();
+  });
+
   test('attaches to an existing idle runner panel matching the command', async () => {
     const parent = makeParent('parent-1') as FakeParent & {
       addRunnerPanel: (s?: { name: string; command: string }) => string;

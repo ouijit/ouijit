@@ -143,7 +143,29 @@ export function connect(
     // An SSH session's stdin fails on its own, with EPIPE once ssh has gone; a stream error nobody hears ends the process.
     if (output !== input) output.on('error', failed);
 
+    // An answer only settles a promise: the caller's next step, and an Electron
+    // reply waiting on it, run after this tick. A push handed on in the same
+    // tick would overtake them, so what follows an answer waits for the next.
+    const queue: Message[] = [];
+    let held = false;
+    const drain = () => {
+      held = false;
+      while (queue.length > 0) {
+        const message = queue.shift()!;
+        deliver(message);
+        if ('id' in message && !('call' in message)) {
+          held = true;
+          setImmediate(drain);
+          return;
+        }
+      }
+    };
     reader.on('message', (message) => {
+      queue.push(message);
+      if (!held) drain();
+    });
+
+    const deliver = (message: Message) => {
       if ('hello' in message) {
         clearTimeout(timer);
         resolve({
@@ -178,7 +200,7 @@ export function connect(
         if ('error' in message) waiting.reject(new Error(message.error));
         else waiting.resolve(message.ok);
       }
-    });
+    };
   });
 }
 
