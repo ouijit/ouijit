@@ -18,7 +18,7 @@ const IMAGE = 'overview';
   <div class="ct-hv-sweep ct-hv-sweep--wash"><DeskWash /></div>
   <div class="ct-hv-cam" inert>
     <div class="ct-hv-obj">
-      <div class="ct-hv-window"><Screenshot name={IMAGE} alt="" fetchPriority="high" /></div>
+      <div class="ct-hv-window"><Screenshot name={IMAGE} alt="" fetchPriority="high" hero="(min-width: 1101px) 62vw, 100vw" /></div>
     </div>
   </div>
   <div class="ct-hv-light"></div>
@@ -62,7 +62,7 @@ const IMAGE = 'overview';
     const chosen = new URLSearchParams(location.search).get('hero-image');
     if (chosen === 'overview' || chosen === 'overview-sidebar')
       document.querySelectorAll('.ct-hv .shot').forEach((img) => {
-        img.src = `/assets/screenshots/${chosen}-${img.classList.contains('shot--dark') ? 'dark' : 'light'}.png`;
+        img.srcset = img.srcset.replaceAll(/overview(-sidebar)?-(?=light|dark)/g, `${chosen}-`);
       });
   </script>
 )}

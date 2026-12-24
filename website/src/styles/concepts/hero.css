@@ -37,10 +37,12 @@
   padding: 0;
   height: clamp(640px, calc(100vh - 2 * var(--ct-gap)), 980px);
   background-color: #0f0f11;
-  container-type: inline-size;
-  --w: min(96cqi, 125vh);
-  --x: 4%;
-  --y: 17%;
+  container-type: size;
+  /* The tilted window is 1.115 by 0.711 of its width as the camera draws it,
+     its middle at 0.545 and 0.326: whole inside the tile, and centered. */
+  --w: min(84cqi, 122cqb);
+  --x: calc(50cqi - 0.545 * var(--w));
+  --y: calc(50cqb - 0.326 * var(--w));
   --rx: 20deg;
   --rz: -3deg;
   --win-shadow:
@@ -121,8 +123,6 @@
 }
 
 .ct-hv-cam {
-  perspective: calc(var(--w) * 2);
-  perspective-origin: 40% 0%;
   overflow: hidden;
 }
 
@@ -131,8 +131,8 @@
   width: max-content;
   left: var(--x);
   top: var(--y);
-  transform-origin: 0 0;
-  transform: rotateX(var(--rx)) rotateZ(var(--rz));
+  transform-origin: 40% 0;
+  transform: perspective(calc(var(--w) * 2)) rotateX(var(--rx)) rotateZ(var(--rz));
 }
 
 /* A capture is the window, 2560×1600 at (112, 76), on a clear 2784×1824
@@ -142,11 +142,11 @@
   aspect-ratio: 2560 / 1600;
   position: relative;
   overflow: hidden;
-  border-radius: calc(var(--w) * 26 / 2560);
+  border-radius: calc(var(--w) * 38 / 2560);
 }
 
 .ct-hv-obj {
-  border-radius: calc(var(--w) * 26 / 2560);
+  border-radius: calc(var(--w) * 38 / 2560);
   box-shadow: var(--win-shadow);
 }
 

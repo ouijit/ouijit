@@ -106,6 +106,8 @@ const TICKS = 7;
 /* A part driven home: fast, a hair past, and back. */
 const THUNK = 'cubic-bezier(0.3, 1.12, 0.45, 1)';
 /* A part eased into place, for what moves between strokes. */
+/** The least the chat is laid out at in a row of the homepage, before it is scaled to its panel. */
+const LOOP_FIT = { width: 440, height: 400 };
 /** Finished cycles the chat keeps above the current one. */
 const HISTORY = 2;
 const GLIDE = 'cubic-bezier(0.4, 0, 0.2, 1)';
@@ -284,15 +286,30 @@ function LoopChat({ loop }: { loop: Loop }) {
     if (!el || !frame) return;
     /* Scaled with a transform, not zoom: zoom skews the scroll metrics the chat pins itself to the bottom by. */
     const fit = () => {
+      el.style.width = el.style.height = frame.style.height = '';
+      if (rows.matches) {
+        /* rows.css gives the frame its height; the chat is laid out to that shape. */
+        const { clientWidth: w, clientHeight: h } = frame;
+        const z = Math.min(w / LOOP_FIT.width, h / LOOP_FIT.height);
+        el.style.setProperty('--lz', String(z));
+        el.style.width = `${w / z}px`;
+        el.style.height = `${h / z}px`;
+        return;
+      }
       const style = getComputedStyle(el);
       const z = Math.min(1.1, frame.clientWidth / parseFloat(style.width));
       el.style.setProperty('--lz', String(z));
       frame.style.height = `${parseFloat(style.height) * z}px`;
     };
+    const rows = matchMedia('(min-width: 1101px)');
     fit();
     const ro = new ResizeObserver(fit);
     ro.observe(frame);
-    return () => ro.disconnect();
+    rows.addEventListener('change', fit);
+    return () => {
+      ro.disconnect();
+      rows.removeEventListener('change', fit);
+    };
   }, [root]);
 
   /* The chat keeps enough finished cycles that what it drops is always scrolled out of sight; the ask leads until then. */
@@ -333,6 +350,19 @@ function LoopChat({ loop }: { loop: Loop }) {
   );
 }
 
+/** A command that wraps between words: a browser would break a flag after its hyphens. */
+function Command({ line }: { line: string }) {
+  return line.split(/(--[\w-]+)/).map((part, i) =>
+    i % 2 ? (
+      <span key={i} className="whitespace-nowrap">
+        {part}
+      </span>
+    ) : (
+      part
+    ),
+  );
+}
+
 function LoopPhrase({ seen, i }: { seen: boolean; i: number }) {
   const row = useRef<HTMLDivElement>(null);
   const loop = useLoop(seen, row);
@@ -352,7 +382,7 @@ function LoopPhrase({ seen, i }: { seen: boolean; i: number }) {
         <i className="ct-run-marker" aria-hidden="true" />
         {commandsOf(loop.cycle).map((line, k) => (
           <code key={k} className={k === loop.beat ? 'is-on' : undefined}>
-            {line}
+            <Command line={line} />
           </code>
         ))}
       </div>
@@ -443,7 +473,9 @@ export default function BridgeTile() {
           <p className="ct-phrase-say">{p.say}</p>
           <div className="ct-phrase-runs">
             {p.runs.map((line) => (
-              <code key={line}>{line}</code>
+              <code key={line}>
+                <Command line={line} />
+              </code>
             ))}
           </div>
           <div className="ct-phrase-does" inert>

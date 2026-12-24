@@ -49,10 +49,14 @@ const LAYERS = ['soft', 'sharp', 'pins'] as const;
 </section>
 
 <script>
-  /* The camera was set on a 1440×900 frame; scale it to cover this one. */
+  /* The camera was set on a 1440×900 frame. In a row of the homepage it is
+     scaled to fit this one, so nothing pinned to the sheet is cut off;
+     narrower, to cover it. */
+  const rows = matchMedia('(min-width: 1101px)');
   const fit = (el: HTMLElement) => {
     const { width, height } = el.getBoundingClientRect();
-    el.style.setProperty('--vs', String(Math.max(width / 1440, height / 900)));
+    const scale = rows.matches ? Math.min : Math.max;
+    el.style.setProperty('--vs', String(scale(width / 1440, height / 900)));
   };
   const ro = new ResizeObserver((entries) => entries.forEach((e) => fit(e.target as HTMLElement)));
   document.querySelectorAll<HTMLElement>('[data-plate-frame]').forEach((f) => {

@@ -52,6 +52,26 @@
   --ct-iris: oklch(40% 0.09 295), oklch(39% 0.09 250), oklch(42% 0.08 190);
 }
 
+/* Pages of text keep their laptop size up to 1512×982, then grow with the
+   screen, along whichever side is tighter. Docs keep theirs. */
+@property --ct-page-t {
+  syntax: '<length>';
+  inherits: true;
+  initial-value: 1px;
+}
+
+:root {
+  --ct-page-t: calc(1px + 0.65 * (max(1px, min(100vw / 1512, 100vh / 982)) - 1px));
+  --ct-page-zoom: tan(atan2(var(--ct-page-t), 1px));
+}
+
+.ct-bar,
+.ct-foot,
+.ct-page:not(.ct-docs),
+.ct-body > aside.ct-grid {
+  zoom: var(--ct-page-zoom);
+}
+
 html {
   background: var(--ct-surface) var(--ct-grain) 0 0 / 160px;
   color-scheme: light dark;
@@ -68,14 +88,7 @@ body.ct-body {
   overflow: auto;
   background: var(--ct-surface) var(--ct-grain) 0 0 / 160px;
   color: var(--ct-ink);
-  font-family:
-    system-ui,
-    -apple-system,
-    BlinkMacSystemFont,
-    'SF Pro Text',
-    'Helvetica Neue',
-    Arial,
-    sans-serif;
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif;
   font-size: 15px;
   line-height: 1.5;
   letter-spacing: -0.011em;

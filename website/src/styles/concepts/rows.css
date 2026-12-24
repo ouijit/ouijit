@@ -1,0 +1,162 @@
+/* The homepage's rows: each is one viewport, and what is in it is sized from
+   that viewport, so a row holds the same picture on a laptop and an ultrawide.
+   Below 1101px the page is one column and its tiles keep their own heights. */
+
+/* One px at 1440×900, along whichever side is tighter. Registered so both
+   resolve on the root: inside a zoomed box, vw and vh would be scaled again. */
+@property --ct-u {
+  syntax: '<length>';
+  inherits: true;
+  initial-value: 1px;
+}
+
+/* The same for type and controls, which grow a little less. */
+@property --ct-t {
+  syntax: '<length>';
+  inherits: true;
+  initial-value: 1px;
+}
+
+@media (min-width: 1101px) {
+  :root:has(.ct-rows) {
+    --ct-u: min(100vw / 1440, 100svh / 900);
+    --ct-t: max(0.86px, 1px + 0.85 * (min(100vw / 1440, 100svh / 900) - 1px));
+    --ct-zoom: tan(atan2(var(--ct-t), 1px));
+    --ct-gap: calc(18 * var(--ct-t));
+    --ct-pad: calc(64 * var(--ct-u));
+    --ct-row: max(560px, 100svh - 2 * var(--ct-gap));
+  }
+
+  .ct-rows > .ct-tile {
+    height: var(--ct-row);
+    min-height: 0;
+  }
+
+  .ct-rows .ct-copy--lg {
+    font-size: calc(19 * var(--ct-t));
+  }
+
+  .ct-rows .ct-hero-copy .ct-h1 {
+    font-size: max(28px, 7.4cqi);
+  }
+
+  .ct-rows .ct-hero-copy > :not(.ct-h1),
+  .ct-rows .ct-closing > *,
+  .ct-rows .ct-cli-links {
+    zoom: var(--ct-zoom);
+  }
+
+  /* ─── Plan and build ─── */
+
+  /* The lane of logos starts on the hero screen's own edge, four columns of
+     twelve in, and the field fills the rest up to the row's height. */
+  .ct-rows .ct-fan {
+    --fan-copy: calc((100% + 2 * var(--ct-pad) + var(--ct-gap)) * 4 / 12 - var(--ct-pad));
+    --fan-span: calc(100cqw - ((100cqw + 2 * var(--ct-pad) + var(--ct-gap)) * 4 / 12 - var(--ct-pad)));
+    --fan-pitch: min(var(--fan-span) / 20.5, (var(--ct-row) - 2 * var(--ct-pad) - 2px) / var(--rows));
+  }
+
+  .ct-rows .ct-fan-copy {
+    max-width: none;
+    padding-right: calc(var(--ct-pad) + var(--ct-gap));
+  }
+
+  .ct-rows .ct-fan-stage {
+    --big: calc(var(--ct-zoom) * 1.1);
+    margin-left: 0;
+    justify-self: center;
+  }
+
+  /* ─── Keeps working ─── */
+
+  .ct-rows .ct-automation {
+    grid-template-rows: minmax(0, 1fr);
+    padding-block: calc(36 * var(--ct-u));
+  }
+
+  .ct-rows .ct-automation .shot {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+  }
+
+  /* ─── Agents know Ouijit ─── */
+
+  /* Three asks side by side, their parts lined up across: what you say, what
+     the agent runs, and what Ouijit does, which takes the height left. */
+  .ct-rows .ct-hands {
+    display: flex;
+    flex-direction: column;
+    gap: calc(24 * var(--ct-u));
+    /* Clear of the bar and its fade, which lie over the row's top. */
+    --clear: calc(90px * var(--ct-page-zoom));
+    padding-block: var(--clear) calc(30 * var(--ct-u));
+  }
+
+  .ct-rows .ct-bridge-lede {
+    margin: 0;
+    max-width: 46em;
+  }
+
+  .ct-rows .ct-cli-links {
+    position: absolute;
+    top: calc(var(--clear) / var(--ct-zoom));
+    right: calc(var(--ct-pad) / var(--ct-zoom));
+    margin: 0;
+  }
+
+  .ct-rows .ct-phrases {
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: max-content repeat(3, minmax(0, 1fr));
+    grid-template-rows: auto auto minmax(0, 1fr);
+    column-gap: calc(36 * var(--ct-u));
+    row-gap: calc(14 * var(--ct-u));
+    padding-top: calc(20 * var(--ct-u));
+    border-top: 1px solid var(--ct-quiet);
+  }
+
+  .ct-rows .ct-phrase {
+    grid-row: 1 / -1;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: subgrid;
+    align-items: start;
+    padding: 0;
+    border: 0;
+  }
+
+  .ct-rows .ct-phrase--head {
+    font-size: calc(13 * var(--ct-t));
+    line-height: calc(23 * var(--ct-t));
+  }
+
+  .ct-rows .ct-phrase-say {
+    font-size: calc(17 * var(--ct-t));
+  }
+
+  .ct-rows .ct-phrase-runs code {
+    font-size: calc(12 * var(--ct-t));
+  }
+
+  .ct-rows .ct-phrase-does,
+  .ct-rows .ct-phrase-does > * {
+    height: 100% !important;
+  }
+
+  .ct-rows .ct-phrase-does > :not(:has(.ct-loop-frame)) {
+    zoom: var(--ct-zoom);
+  }
+
+  .ct-rows .ct-loop-frame {
+    height: 100%;
+  }
+
+  /* ─── Closing ─── */
+
+  /* The close and the footer under it share the last screen. */
+  .ct-rows .ct-closing {
+    height: auto;
+    min-height: calc(var(--ct-row) - 262px * var(--ct-page-zoom));
+  }
+}

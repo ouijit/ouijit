@@ -10,19 +10,21 @@ import { SETUP, timing } from './fanTiming';
    box, up to the optical size of the source icons. A task
    passes through one on its way to the field. */
 const AGENTS = [
-  { name: 'Claude Code', y: 4.13, k: 1.05, logo: '/assets/agents/claude-code.svg' },
-  { name: 'Codex', y: 5.87, k: 1.3, logo: '/assets/agents/codex-mono.svg' },
-  { name: 'Pi', y: 7.61, k: 1.6, logo: '/assets/agents/pi.svg' },
-  { name: 'OpenCode', y: 9.35, k: 1.25, logo: '/assets/agents/opencode-mono.svg' },
+  { name: 'Claude Code', k: 1.05, logo: '/assets/agents/claude-code.svg' },
+  { name: 'Codex', k: 1.3, logo: '/assets/agents/codex-mono.svg' },
+  { name: 'Pi', k: 1.6, logo: '/assets/agents/pi.svg' },
+  { name: 'OpenCode', k: 1.25, logo: '/assets/agents/opencode-mono.svg' },
 ];
 
 /* One request becomes a column of tasks, then every task spreads out into
    parallel work: rows start at scattered moments and each has a ragged
    leading edge moving right. Each dot runs the app's own indicators in turn, setting up,
    thinking, then unread, all on CSS delays computed here. */
-const ROWS = 10;
+const ROWS = 14;
 const COLS = 19;
+/* The columns each layout shows, and its rows, which fan.css sets as --rows. */
 const LAYOUTS = [19, 16, 9] as const;
+const LAYOUT_ROWS = { 19: ROWS, 16: 10, 9: 10 } as const;
 
 const OUT_AT = 0.8;
 const THINK = 0.8;
@@ -47,17 +49,20 @@ function appear(r: number, c: number): number {
 }
 
 /* The few cells near each layout's far edge that are still working when the rest settle. */
-const stays = (cols: number) => [
-  [ROWS - 1, cols - 1],
-  [ROWS - 1, cols - 3],
-  [ROWS - 2, cols - 2],
-  [ROWS - 4, cols - 1],
-];
+const stays = (cols: (typeof LAYOUTS)[number]) => {
+  const rows = LAYOUT_ROWS[cols];
+  return [
+    [rows - 1, cols - 1],
+    [rows - 1, cols - 3],
+    [rows - 2, cols - 2],
+    [rows - 4, cols - 1],
+  ];
+};
 
-/* Where tasks come from: icons in a lane left of the field, at these rows. */
+/* Where tasks come from: icons in a lane left of the field, above the agents. */
 const SOURCES = [
-  { key: 'linear', y: 0.65, svg: linearSvg },
-  { key: 'github', y: 2.39, svg: githubSvg },
+  { key: 'linear', svg: linearSvg },
+  { key: 'github', svg: githubSvg },
 ];
 const innerSvg = (raw: string) => inner(raw).replace(/<title>[\s\S]*?<\/title>|<style>[\s\S]*?<\/style>/g, '');
 
@@ -73,7 +78,7 @@ for (let r = 0; r < ROWS; r++) {
     cells.push({
       r,
       c,
-      cls: [`ct-fan-in-${narrowest}`, ...stay.map((n) => `ct-fan-stay-${n}`)],
+      cls: [r >= LAYOUT_ROWS[16] ? 'ct-fan-in-19' : `ct-fan-in-${narrowest}`, ...stay.map((n) => `ct-fan-stay-${n}`)],
       style: [
         `grid-area: ${r + 1} / ${c + 1}`,
         `--at: ${at.toFixed(2)}s`,
@@ -89,11 +94,11 @@ for (let r = 0; r < ROWS; r++) {
     <p class="ct-copy ct-copy--lg"><strong id="plan">Plan and build at scale.</strong> Describe what you want done or source it from GitHub and Linear. Ouijit breaks it into tasks across all your projects and helps you manage the work from plan to release. Overview maps every agent and pull request as they go, and the one waiting on you says so.</p>
   </div>
   <div class="ct-fan-stage" aria-hidden="true" style={`--setup: ${SETUP}s`}>
-    {SOURCES.map((src) => (
-      <svg class="ct-fan-source" data-source={src.key} style={`--y: ${src.y}`} viewBox="0 0 24 24" fill="currentColor" set:html={innerSvg(src.svg)} />
+    {SOURCES.map((src, i) => (
+      <svg class="ct-fan-source" data-source={src.key} style={`--i: ${i}`} viewBox="0 0 24 24" fill="currentColor" set:html={innerSvg(src.svg)} />
     ))}
-    {AGENTS.map((a) => (
-      <span class="ct-fan-agent" data-agent={a.name} style={`--y: ${a.y}; --k: ${a.k}; --logo: url(${a.logo})`}></span>
+    {AGENTS.map((a, i) => (
+      <span class="ct-fan-agent" data-agent={a.name} style={`--i: ${SOURCES.length + i}; --k: ${a.k}; --logo: url(${a.logo})`}></span>
     ))}
   <div class="ct-fan-field">
     {cells.map((cell) => (
