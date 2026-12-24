@@ -1,5 +1,5 @@
 import { describe, test, expect, vi, beforeEach } from 'vitest';
-import { createTask, getTaskByNumber, setTaskGithubPr, setGlobalSetting } from '../db';
+import { createTask, getTaskByNumber, addTaskGithubPr, setGlobalSetting } from '../db';
 import { experimentalStorageKey } from '../experimentalFlags';
 import { detectPullRequestsForProject, detectPullRequestForTask } from '../github/service';
 
@@ -85,7 +85,7 @@ describe('pull request detection across a project', () => {
     const project = '/test/pr-detect-nothing-unlinked';
     await enableGithub(project);
     await createTask(project, 1, 'Ship it', { branch: 'feat/ship' });
-    await setTaskGithubPr(project, 1, 265);
+    await addTaskGithubPr(project, 1, 265);
     remotePrs = [openPr(265, 'feat/ship')];
 
     expect(await detectPullRequestsForProject(project)).toEqual({ linked: 0 });
@@ -111,7 +111,8 @@ describe('pull request detection across a project', () => {
     await enableGithub(project);
     await createTask(project, 1, 'First', { branch: 'feat/shared' });
     await createTask(project, 2, 'Second', { branch: 'feat/shared' });
-    await setTaskGithubPr(project, 1, 265);
+    await addTaskGithubPr(project, 1, 264);
+    await addTaskGithubPr(project, 1, 265);
     remotePrs = [openPr(265, 'feat/shared')];
 
     expect(await detectPullRequestsForProject(project)).toEqual({ linked: 0 });
@@ -126,7 +127,7 @@ describe('pull request detection across a project', () => {
     await createTask(project, 2, 'Second', { branch: 'feat/shared' });
     remotePrs = [openPr(265, 'feat/shared')];
     runGh.mockImplementation(async (args) => {
-      await setTaskGithubPr(project, 2, 265);
+      await addTaskGithubPr(project, 2, 265);
       return ghPrList(args);
     });
 

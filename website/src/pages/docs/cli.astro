@@ -378,10 +378,16 @@ ouijit script delete &lt;id&gt;</code></pre>
     Ouijit knows, such as the task's linked pull request, and are the fallback when that tool is missing or
     fails. Comments still go through the drafts below.
   </p>
+  <p>
+    A task that opens more than one pull request links each with <code>ouijit pr link</code>.
+    <code>ouijit task get</code> lists them as <code>githubPrNumbers</code>, and <code>githubPrNumber</code> is
+    the first.
+  </p>
   <pre class="glass-bevel"><code>ouijit pr list                                # open PRs, grouped review/yours/others
 ouijit pr list --state merged --limit 200     # open, closed, merged or all; up to 1000
 ouijit pr view 42                             # one PR with threads, timeline, checks
-ouijit pr link 42 --task 5                    # link a PR to a task
+ouijit pr link 42 --task 5                    # link a PR to a task, beside any it already has
+ouijit pr unlink 42 --task 5                  # take one off
 ouijit pr draft list 42
 ouijit pr draft add 42 --file src/api.ts --line 88 --body "typo" --origin claude
 ouijit pr draft add 42 --file src/api.ts --line 88 --body -   # body from stdin

@@ -56,7 +56,7 @@
       "status": "in_review",
       "prompt": "Parallelize workspace indexing on first load.",
       "branch": "speed-up-workspace-scan-116",
-      "githubPrNumber": 116,
+      "githubPrNumbers": [116],
       "surface": "terminal"
     },
     {
@@ -64,7 +64,7 @@
       "status": "in_review",
       "prompt": "Rotate session tokens on privilege change and scope them per origin.",
       "branch": "harden-session-auth-115",
-      "githubPrNumber": 115,
+      "githubPrNumbers": [115, 114],
       "surface": "terminal"
     },
     {
@@ -86,7 +86,7 @@
       "status": "done",
       "prompt": "Export current report view as CSV with applied filters.",
       "branch": "reports-csv-export-105",
-      "githubPrNumber": 105,
+      "githubPrNumbers": [105],
       "surface": "terminal"
     },
     {

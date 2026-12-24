@@ -50,6 +50,8 @@ export interface OrchTask {
   mergeTarget: string | null;
   parentNumber: number | null;
   pr: number | null;
+  /** Every pull request linked to it. Absent from an older Ouijit. */
+  prs?: number[];
   /** A Linear identifier, or `#<n>` for a GitHub issue. */
   issue: string | null;
   /** The automation whose run started it, else the one whose run created it. Absent from an older Ouijit. */

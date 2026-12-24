@@ -46,7 +46,7 @@ async function pushedBranches(projectPath: string): Promise<Set<string>> {
   return new Set(stdout.split('\n').filter(Boolean));
 }
 
-async function refreshProject(projectPath: string, tasks: { pr: number | null; branch: string | null }[]) {
+async function refreshProject(projectPath: string, tasks: { prs: number[]; branch: string | null }[]) {
   try {
     const availability = await getAvailability(projectPath);
     if (!availability.available) {
@@ -57,7 +57,7 @@ async function refreshProject(projectPath: string, tasks: { pr: number | null; b
       return;
     }
     const pushed = await pushedBranches(projectPath);
-    const asking = tasks.filter((task) => task.pr || (task.branch && pushed.has(task.branch)));
+    const asking = tasks.filter((task) => task.prs.length || (task.branch && pushed.has(task.branch)));
     reads.set(
       projectPath,
       asking.length
@@ -74,13 +74,13 @@ async function refreshProject(projectPath: string, tasks: { pr: number | null; b
 async function refreshAll(): Promise<void> {
   lastAt = Date.now();
   const projects = (await getAllProjects()).map((p) => p.path).filter((p) => !p.startsWith('ssh://'));
-  const inFlight = new Map<string, { pr: number | null; branch: string | null }[]>();
+  const inFlight = new Map<string, { prs: number[]; branch: string | null }[]>();
   await Promise.all(
     projects.map(async (projectPath) => {
       const tasks = (await getProjectTasks(projectPath))
         .filter((task) => task.status === 'in_progress' || task.status === 'in_review')
         .filter((task) => task.githubPrNumber || task.branch)
-        .map((task) => ({ pr: task.githubPrNumber ?? null, branch: task.branch ?? null }));
+        .map((task) => ({ prs: task.githubPrNumbers ?? [], branch: task.branch ?? null }));
       if (tasks.length) inFlight.set(projectPath, tasks);
     }),
   );

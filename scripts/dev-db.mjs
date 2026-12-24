@@ -196,8 +196,15 @@ async function seed() {
     const sortOrder = (sortByStatus[status] = (sortByStatus[status] ?? -1) + 1);
     const worktreePath = t.branch ? join(dirname(projectPath), `${projectName}-worktrees`, `T-${taskNumber}`) : null;
     const createdAt = new Date(Date.now() - (seedData.tasks.length - i) * 3600_000).toISOString();
-    return `INSERT INTO tasks (project_path, task_number, name, status, prompt, branch, worktree_path, merge_target, sort_order, created_at, parent_task_number, github_pr_number, github_issue_number, linear_issue_id, linear_issue_identifier, suggested_branch, surface, created_by_run) VALUES ('${esc(projectPath)}', ${taskNumber}, '${esc(t.name)}', '${esc(status)}', ${nullable(t.prompt)}, ${nullable(t.branch)}, ${nullable(worktreePath)}, ${nullable(t.mergeTarget)}, ${sortOrder}, '${esc(createdAt)}', ${t.parentTaskNumber ?? 'NULL'}, ${t.githubPrNumber ?? 'NULL'}, ${t.githubIssueNumber ?? 'NULL'}, ${nullable(t.linearIssueId)}, ${nullable(t.linearIssueIdentifier)}, ${nullable(t.suggestedBranch)}, ${nullable(t.surface)}, ${nullable(t.createdByRun)});`;
+    return `INSERT INTO tasks (project_path, task_number, name, status, prompt, branch, worktree_path, merge_target, sort_order, created_at, parent_task_number, github_pr_number, github_issue_number, linear_issue_id, linear_issue_identifier, suggested_branch, surface, created_by_run) VALUES ('${esc(projectPath)}', ${taskNumber}, '${esc(t.name)}', '${esc(status)}', ${nullable(t.prompt)}, ${nullable(t.branch)}, ${nullable(worktreePath)}, ${nullable(t.mergeTarget)}, ${sortOrder}, '${esc(createdAt)}', ${t.parentTaskNumber ?? 'NULL'}, ${t.githubPrNumbers?.[0] ?? 'NULL'}, ${t.githubIssueNumber ?? 'NULL'}, ${nullable(t.linearIssueId)}, ${nullable(t.linearIssueIdentifier)}, ${nullable(t.suggestedBranch)}, ${nullable(t.surface)}, ${nullable(t.createdByRun)});`;
   });
+  for (const [i, t] of seedData.tasks.entries()) {
+    for (const pr of t.githubPrNumbers ?? []) {
+      taskInserts.push(
+        `INSERT INTO task_pull_requests (task_id, pr_number) SELECT id, ${pr} FROM tasks WHERE project_path = '${esc(projectPath)}' AND task_number = ${i + 1};`,
+      );
+    }
+  }
   const nextTaskNumber = seedData.tasks.length + 1;
   sql.push(
     `${taskInserts.join('\n')}\nUPDATE project_counters SET next_task_number = ${nextTaskNumber} WHERE project_path = '${esc(projectPath)}';`,

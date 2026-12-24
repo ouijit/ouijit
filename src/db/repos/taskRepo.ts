@@ -16,7 +16,10 @@ export interface TaskRow {
   created_at: string;
   closed_at: string | null;
   parent_task_number: number | null;
+  /** The first of `pull_requests`. */
   github_pr_number: number | null;
+  /** JSON: the numbers of every linked pull request, in the order they were linked. */
+  pull_requests: string;
   github_issue_number: number | null;
   linear_issue_id: string | null;
   linear_issue_identifier: string | null;
@@ -35,19 +38,22 @@ export interface TaskRow {
 
 const LIVE = 'trashed_at IS NULL';
 
+const SELECT_TASK = `SELECT tasks.*, (
+    SELECT json_group_array(pr_number)
+    FROM (SELECT pr_number FROM task_pull_requests WHERE task_id = tasks.id ORDER BY rowid)
+  ) AS pull_requests FROM tasks`;
+
 export class TaskRepo {
   constructor(private db: Database.Database) {}
 
   getAllForProject(projectPath: string): TaskRow[] {
     return this.db
-      .prepare(`SELECT * FROM tasks WHERE project_path = ? AND ${LIVE} ORDER BY sort_order, id`)
+      .prepare(`${SELECT_TASK} WHERE project_path = ? AND ${LIVE} ORDER BY sort_order, id`)
       .all(projectPath) as TaskRow[];
   }
 
   getTrashed(): TaskRow[] {
-    return this.db
-      .prepare('SELECT * FROM tasks WHERE trashed_at IS NOT NULL ORDER BY trashed_at DESC')
-      .all() as TaskRow[];
+    return this.db.prepare(`${SELECT_TASK} WHERE trashed_at IS NOT NULL ORDER BY trashed_at DESC`).all() as TaskRow[];
   }
 
   /** Every task's description in a project, trashed ones included: a trashed task still holds its attachments. */
@@ -59,7 +65,7 @@ export class TaskRepo {
 
   getByBranch(projectPath: string, branch: string): TaskRow | undefined {
     return this.db
-      .prepare(`SELECT * FROM tasks WHERE project_path = ? AND branch = ? AND ${LIVE}`)
+      .prepare(`${SELECT_TASK} WHERE project_path = ? AND branch = ? AND ${LIVE}`)
       .get(projectPath, branch) as TaskRow | undefined;
   }
 
@@ -67,7 +73,7 @@ export class TaskRepo {
   getByWorktreeDir(dir: string): TaskRow | undefined {
     return this.db
       .prepare(
-        `SELECT * FROM tasks WHERE ${LIVE} AND (worktree_path = ?
+        `${SELECT_TASK} WHERE ${LIVE} AND (worktree_path = ?
            OR substr(?, 1, length(worktree_path) + 1) = worktree_path || '/')`,
       )
       .get(dir, dir) as TaskRow | undefined;
@@ -75,15 +81,15 @@ export class TaskRepo {
 
   getByTaskNumber(projectPath: string, taskNumber: number): TaskRow | undefined {
     return this.db
-      .prepare(`SELECT * FROM tasks WHERE project_path = ? AND task_number = ? AND ${LIVE}`)
+      .prepare(`${SELECT_TASK} WHERE project_path = ? AND task_number = ? AND ${LIVE}`)
       .get(projectPath, taskNumber) as TaskRow | undefined;
   }
 
   /** Live or trashed. */
   getAnyByTaskNumber(projectPath: string, taskNumber: number): TaskRow | undefined {
-    return this.db
-      .prepare('SELECT * FROM tasks WHERE project_path = ? AND task_number = ?')
-      .get(projectPath, taskNumber) as TaskRow | undefined;
+    return this.db.prepare(`${SELECT_TASK} WHERE project_path = ? AND task_number = ?`).get(projectPath, taskNumber) as
+      | TaskRow
+      | undefined;
   }
 
   trash(projectPath: string, taskNumber: number, at: string, changes: string | null): void {
@@ -165,6 +171,7 @@ export class TaskRepo {
           options?.linearIssueIdentifier ?? null,
           options?.suggestedBranch ?? null,
         );
+      if (options?.githubPrNumber != null) this.addPullRequest(projectPath, taskNumber, options.githubPrNumber);
 
       this.db
         .prepare('UPDATE project_counters SET next_task_number = MAX(next_task_number, ? + 1) WHERE project_path = ?')
@@ -251,29 +258,60 @@ export class TaskRepo {
       .run(parentTaskNumber, projectPath, taskNumber);
   }
 
-  /**
-   * Kept as two setters rather than one because the two links are set at
-   * different moments: the issue at task creation, the PR when one is opened.
-   */
-  updateGithubPrNumber(projectPath: string, taskNumber: number, prNumber: number): void {
+  addPullRequest(projectPath: string, taskNumber: number, prNumber: number): void {
+    this.db.transaction(() => {
+      this.db
+        .prepare(
+          `INSERT OR IGNORE INTO task_pull_requests (task_id, pr_number)
+             SELECT id, ? FROM tasks WHERE project_path = ? AND task_number = ?`,
+        )
+        .run(prNumber, projectPath, taskNumber);
+      this.syncGithubPrNumber(projectPath, taskNumber);
+    })();
+  }
+
+  /** False when it was not linked. */
+  removePullRequest(projectPath: string, taskNumber: number, prNumber: number): boolean {
+    return this.db.transaction(() => {
+      const { changes } = this.db
+        .prepare(
+          `DELETE FROM task_pull_requests
+             WHERE pr_number = ? AND task_id = (SELECT id FROM tasks WHERE project_path = ? AND task_number = ?)`,
+        )
+        .run(prNumber, projectPath, taskNumber);
+      this.syncGithubPrNumber(projectPath, taskNumber);
+      return changes > 0;
+    })();
+  }
+
+  private syncGithubPrNumber(projectPath: string, taskNumber: number): void {
     this.db
-      .prepare('UPDATE tasks SET github_pr_number = ? WHERE project_path = ? AND task_number = ?')
-      .run(prNumber, projectPath, taskNumber);
+      .prepare(
+        `UPDATE tasks SET github_pr_number =
+             (SELECT pr_number FROM task_pull_requests WHERE task_id = tasks.id ORDER BY rowid LIMIT 1)
+           WHERE project_path = ? AND task_number = ?`,
+      )
+      .run(projectPath, taskNumber);
   }
 
   /**
-   * One statement, so a caller that decided to claim after a slow network read
-   * cannot overwrite a link made in the meantime.
+   * Checks and links in one transaction, so a caller that decided to claim after
+   * a slow network read cannot add to a link made in the meantime.
    */
   claimGithubPrNumber(projectPath: string, taskNumber: number, prNumber: number): boolean {
-    const result = this.db
-      .prepare(
-        `UPDATE tasks SET github_pr_number = ?
-           WHERE project_path = ? AND task_number = ? AND github_pr_number IS NULL
-             AND NOT EXISTS (SELECT 1 FROM tasks WHERE project_path = ? AND github_pr_number = ? AND ${LIVE})`,
-      )
-      .run(prNumber, projectPath, taskNumber, projectPath, prNumber);
-    return result.changes > 0;
+    return this.db.transaction(() => {
+      const free = this.db
+        .prepare(
+          `SELECT 1 FROM tasks
+             WHERE project_path = ? AND task_number = ? AND github_pr_number IS NULL
+               AND NOT EXISTS (
+                 SELECT 1 FROM task_pull_requests JOIN tasks holder ON holder.id = task_id
+                 WHERE holder.project_path = ? AND pr_number = ? AND holder.${LIVE})`,
+        )
+        .get(projectPath, taskNumber, projectPath, prNumber);
+      if (free) this.addPullRequest(projectPath, taskNumber, prNumber);
+      return !!free;
+    })();
   }
 
   updateGithubIssueNumber(projectPath: string, taskNumber: number, issueNumber: number | null): void {
