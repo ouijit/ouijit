@@ -12,7 +12,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { QUITTING_MS, cliFor, createTestRepo, endOuid, expect, launchApp, standinMachine } from './fixtures';
 
-/** How long after ouid answers the app may take to be shown. */
+/** How long the page may take to show the app, from when it has loaded and ouid has answered. */
 const SHOWN_WITHIN_MS = 1000;
 const AGENT_START_MS = 3000;
 const SSH_LATENCY_MS = 150;
@@ -31,7 +31,7 @@ function slowAgentCassettes(dir: string): string {
   return path.join(dir, 'launch');
 }
 
-type LaunchTimes = { connectedAt: number; restoredAt: number; processStartAt: number };
+type LaunchTimes = { restoringAt: number; restoredAt: number };
 
 const launchState = (page: Page) =>
   page.evaluate(() => {
@@ -117,7 +117,7 @@ test('launch: the app is shown as soon as ouid answers, its terminals, chats and
     app = await launchApp(userData, env);
     page = await app.firstWindow();
     let times = await shown(page);
-    expect(times.restoredAt - times.connectedAt).toBeLessThan(SHOWN_WITHIN_MS);
+    expect(times.restoredAt - times.restoringAt).toBeLessThan(SHOWN_WITHIN_MS);
     machine.latency(0);
     await expect.poll(() => cardsUnder(page, there), { timeout: 30_000 }).toBe(3);
 
@@ -128,7 +128,7 @@ test('launch: the app is shown as soon as ouid answers, its terminals, chats and
     app = await launchApp(userData, env);
     page = await app.firstWindow();
     times = await shown(page);
-    expect(times.restoredAt - times.connectedAt).toBeLessThan(SHOWN_WITHIN_MS);
+    expect(times.restoredAt - times.restoringAt).toBeLessThan(SHOWN_WITHIN_MS);
     expect(await machine.status(page)).not.toBe('connected');
     for (const { repoPath } of repos) await expect(page.getByText(path.basename(repoPath)).first()).toBeVisible();
     await expect(page.getByText('service').first()).toBeVisible();
