@@ -47,6 +47,16 @@ export class Config {
   }
 }
 
+const JAVASCRIPT = /\.[mc]?jsx?$/;
+/** A quoted relative path, without which a file imports nothing under src. */
+const RELATIVE = /['"`]\.\.?['"`/]/;
+
+/** `unread` is for JavaScript, which is not linted, so what one that names other files imports is not known. */
+function read(file, full, stamp) {
+  const content = fs.readFileSync(full);
+  return { stamp, hash: hashOf(content), unread: JAVASCRIPT.test(file) && RELATIVE.test(content.toString()) };
+}
+
 /** Every file under src, by path from the root, re-read only when its stamp has moved. */
 export class Sources {
   files;
@@ -65,7 +75,7 @@ export class Sources {
       // Stamped before it is read, so a write in between shows up on the next scan.
       const now = stamp(full);
       const before = this.files.get(file);
-      seen.set(file, now && before?.stamp === now ? before : { stamp: now, hash: hashOf(fs.readFileSync(full)) });
+      seen.set(file, now && before?.stamp === now ? before : read(file, full, now));
     }
     this.files = seen;
     return seen;

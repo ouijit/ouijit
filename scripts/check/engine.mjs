@@ -16,8 +16,6 @@ import { cycles, graphOf, importersOf } from './imports.mjs';
 
 const FILE_TOOLS = ['eslint', 'prettier'];
 const LINTED = /\.tsx?$/;
-/** Not linted, so what these import is not known here. */
-const UNREAD = /\.[mc]?jsx?$/;
 const FILES_PER_WORKER = 60;
 /** For each of the two tools. Every one more spends seconds of processor time warming up. */
 const MAX_WORKERS = Math.ceil(os.availableParallelism() / 4);
@@ -151,7 +149,7 @@ export class Engine {
       timed('types', this.#checkTypes(files, graph)),
       ...FILE_TOOLS.map((tool) => timed(tool, this.#checkFiles(tool, files))),
     ]);
-    const cruised = [...files.keys()].some((file) => UNREAD.test(file)) && (await cruise());
+    const cruised = [...files.values()].some(({ unread }) => unread) && (await cruise());
     const loops = cycles(this.#graph(files)).map((loop) => loop.join(' → '));
     const verdicts = (tool) => [...files.keys()].map((file) => this.#state[tool][file]).filter(Boolean);
     const sections = [
@@ -254,7 +252,7 @@ export class Engine {
     // Sooner done than a full check, which would slow it down as well.
     await this.#loading?.catch(() => {});
     const known = this.#typesKnow;
-    if (!known || [...files.keys()].some((file) => UNREAD.test(file))) return null;
+    if (!known || [...files.values()].some(({ unread }) => unread)) return null;
     const changed = [...files].filter(([file, { hash }]) => known.get(file) !== hash).map(([file]) => file);
     this.#typesKnow = null;
     let reply;
