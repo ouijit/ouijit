@@ -27,7 +27,7 @@ import { AgentPicker } from './AgentPicker';
 import { SandboxProfileRow } from '../scripts/SandboxProfileRow';
 import { CustomLauncherRow } from '../scripts/CustomLauncherRow';
 import { CliAccessRow } from '../scripts/SandboxSection';
-import { ToggleRow } from '../ui/SettingsRows';
+import { SettingsRow, ToggleRow } from '../ui/SettingsRows';
 
 async function loadHomeChatSettings(): Promise<HomeChatSettings> {
   const values = new Map<string, string | undefined>();
@@ -35,18 +35,6 @@ async function loadHomeChatSettings(): Promise<HomeChatSettings> {
     Object.values(HOME_CHAT_SETTING_KEYS).map(async (key) => values.set(key, await window.api.globalSettings.get(key))),
   );
   return parseHomeChatSettings((key) => values.get(key));
-}
-
-function Row({ label, description, children }: { label: string; description?: string; children: React.ReactNode }) {
-  return (
-    <div className="flex items-center gap-4 px-4 py-3 hover:bg-ink/[0.02]">
-      <div className="flex-1 min-w-0">
-        <div className="text-sm text-text-primary">{label}</div>
-        {description && <div className="text-xs text-text-tertiary mt-0.5">{description}</div>}
-      </div>
-      {children}
-    </div>
-  );
 }
 
 export const PANEL =
@@ -128,7 +116,7 @@ export function MainChatSettings() {
           ariaLabel="Choose the main chat's agent"
           onChange={(agent) => agent && setAgent(agent)}
         />
-        <Row
+        <SettingsRow
           label="Run in"
           description={
             settings.sandbox === 'none'
@@ -164,7 +152,7 @@ export function MainChatSettings() {
               />
             ))}
           </MenuPopover>
-        </Row>
+        </SettingsRow>
         {settings.sandbox === 'nono' && chatDir && (
           <SandboxProfileRow projectPath={chatDir} onChange={() => void restart()} />
         )}

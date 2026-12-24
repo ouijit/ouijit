@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { useAppStore } from './appStore';
 import { useChatStore } from './chatStore';
-import type { HomeChatState, HomeChatSummary } from '../chat/preferences';
+import type { ChatSendKey, HomeChatState, HomeChatSummary } from '../chat/preferences';
 import type { ChatAgentId } from '../chat/model';
 
 interface HomeChatStore extends HomeChatState {
@@ -9,11 +9,13 @@ interface HomeChatStore extends HomeChatState {
   enabled: boolean;
   /** The app's agent for task chats, where a project does not choose its own. */
   taskAgent: ChatAgentId;
+  sendKey: ChatSendKey;
   /** Conversations whose work ended while they were not on screen. */
   unread: Record<string, true>;
   set: (state: HomeChatState) => void;
   setEnabled: (enabled: boolean) => void;
   setTaskAgent: (agent: ChatAgentId) => void;
+  setSendKey: (sendKey: ChatSendKey) => void;
   markRead: (id: string) => void;
 }
 
@@ -28,6 +30,7 @@ export const useHomeChatStore = create<HomeChatStore>()((set) => ({
   following: {},
   enabled: false,
   taskAgent: 'claude',
+  sendKey: 'enter',
   unread: {},
   set: (state) =>
     set((before) => {
@@ -40,6 +43,7 @@ export const useHomeChatStore = create<HomeChatStore>()((set) => ({
     }),
   setEnabled: (enabled) => set({ enabled }),
   setTaskAgent: (taskAgent) => set({ taskAgent }),
+  setSendKey: (sendKey) => set({ sendKey }),
   markRead: (id) =>
     set((s) => {
       if (!s.unread[id]) return {};
