@@ -51,7 +51,7 @@ export function forgetCard(id: string): void {
   save();
 }
 
-/** Every live chat, and each stopped one with a card whose task is still open; a card left on a finished task is forgotten. */
+/** Every live chat, and each stopped one with a card whose task is still open; a card left on a finished task, or whose chat is gone, is forgotten. */
 export async function cardChats(): Promise<CardSession[]> {
   const ids = Object.entries(load()).flatMap(([id, card]) => (card.chat ? [id] : []));
   const sessions = chatHost.cardSessions(ids);
@@ -63,5 +63,7 @@ export async function cardChats(): Promise<CardSession[]> {
     }),
   );
   sessions.forEach(({ info }, index) => kept[index] || forgetCard(info.id));
+  const found = new Set(sessions.map(({ info }) => info.id));
+  for (const id of ids) if (!found.has(id)) forgetCard(id);
   return sessions.filter((_, index) => kept[index]);
 }
