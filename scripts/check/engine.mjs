@@ -17,6 +17,8 @@ import { cycles, graphOf, importersOf } from './imports.mjs';
 const FILE_TOOLS = ['eslint', 'prettier'];
 const LINTED = /\.tsx?$/;
 const FILES_PER_WORKER = 60;
+/** For each of the two tools. Every one more spends seconds of processor time warming up. */
+const MAX_WORKERS = Math.ceil(os.availableParallelism() / 4);
 
 /** A worker thread that answers one message at a time. */
 class Asked {
@@ -198,10 +200,7 @@ export class Engine {
       .filter(([file, { hash }]) => verdicts[file]?.hash !== hash && (tool !== 'eslint' || LINTED.test(file)))
       .map(([file]) => file);
     if (todo.length === 0) return 0;
-    const count = Math.min(
-      Math.ceil(todo.length / FILES_PER_WORKER),
-      Math.max(1, Math.floor(os.availableParallelism() / 2)),
-    );
+    const count = Math.min(Math.ceil(todo.length / FILES_PER_WORKER), MAX_WORKERS);
     const workers = [this.#worker(tool)];
     while (workers.length < count) workers.push(new Asked('fileWorker.mjs', tool));
     const next = () => todo.splice(0, count > 1 ? 8 : todo.length);

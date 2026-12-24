@@ -3,8 +3,10 @@
  * Types, lint, formatting and import cycles. The tools stay loaded in the
  * background for ten minutes after the last run, so an edit is checked warm.
  *
- * Usage: node scripts/check.mjs [--fresh | --stop]
+ * Usage: node scripts/check.mjs [--fresh | --kept | --stop]
  *   --fresh  checks everything, in this process, remembering nothing; so does CI
+ *   --kept   starts from the last run's results, in this process: for a CI job
+ *            that restores node_modules/.cache/check
  *   --stop   ends this worktree's background process
  */
 
@@ -58,6 +60,13 @@ async function resident() {
   }
 }
 
+async function kept() {
+  const { Engine } = await import('./check/engine.mjs');
+  const { settle, ...reply } = await new Engine({ resident: false, remember: true }).run();
+  await settle();
+  return reply;
+}
+
 async function fresh() {
   const { Engine, exec } = await import('./check/engine.mjs');
   const [run, cruise] = await Promise.all([
@@ -77,7 +86,11 @@ if (process.argv.includes('--stop')) {
   process.exit(0);
 }
 
-const { ok, output } =
-  process.argv.includes('--fresh') || process.env.CI ? await fresh() : await resident().catch(fresh);
+const run = process.argv.includes('--kept')
+  ? kept
+  : process.argv.includes('--fresh') || process.env.CI
+    ? fresh
+    : () => resident().catch(fresh);
+const { ok, output } = await run();
 console.log(output);
 process.exit(ok ? 0 : 1);
