@@ -183,6 +183,15 @@ function fatals() {
     .filter((line) => /FATAL|Check failed|Goodbye/.test(line));
 }
 
+function isRunning(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function leftovers() {
   try {
     return execFileSync('pgrep', ['-fl', '--', root], { encoding: 'utf8' }).trim();
@@ -599,6 +608,8 @@ async function main() {
         ])),
       ANSWER_TIMEOUT_MS,
     );
+    // launchd does nothing for a job whose process is still ending. The app starts ouid again until it answers.
+    await until('its process to end', async () => !isRunning(last.hello.pid), ANSWER_TIMEOUT_MS);
     last.close();
     last = await answering(await installAndStart(code, app));
     say('read the Linear key back after the update');
