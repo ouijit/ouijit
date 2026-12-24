@@ -258,6 +258,7 @@ describe('ending sessions', () => {
     const project = await addProject(ouid, 'web');
     const escapee = unique('escapee');
     const shell = await spawnTerminal(ouid, { cwd: project, label: 'npm run dev' });
+    await ouid.run(['task', 'create', 'Fix auth', '--project', project]);
     const agentTerminal = await spawnTerminal(ouid, { cwd: project, taskId: 1, label: 'Fix auth' });
     const chat = unique('chat-stop-all');
     await ouid.call('chat:start', { id: chat, agent: 'acp', projectPath: project, cwd: project, taskId: null });
