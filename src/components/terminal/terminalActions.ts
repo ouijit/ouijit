@@ -265,6 +265,7 @@ export async function addProjectTerminal(
   const sandbox = useSandbox ? requested : undefined;
 
   const term = new OuijitTerminal({
+    ptyId: options?.ptyId,
     projectPath,
     command: startCommand,
     label,

@@ -17,13 +17,14 @@ import type {
 import { joinStack, useAppStore, type ProjectPage } from '../stores/appStore';
 import { useProjectStore } from '../stores/projectStore';
 import { loadTasks, projectDefaultSandbox } from '../stores/projectDataStore';
-import { stackMembers, stackOf, useTerminalStore } from '../stores/terminalStore';
+import { stackFrom, stackMembers, stackOf, terminalUnit, unitsOf, useTerminalStore } from '../stores/terminalStore';
 import { useCanvasStore } from '../stores/canvasStore';
 import { addProjectTerminal, reconnectOrphanedSessions } from './terminal/terminalActions';
 import { addChatCard, reconnectChatSessions, type AddChatCardOptions } from './chat/chatActions';
 import { opensAsChat } from '../services/chatSettings';
 import { makePlaceholderId, surfaceStartWarnings } from '../services/taskStartService';
 import { terminalInstances } from './terminal/terminalRegistry';
+import { generateId } from '../utils/ids';
 import { ensureWorktree } from '../services/worktreeRecovery';
 import { UNTITLED_CHAT, type TaskSurface } from '../chat/preferences';
 import { openHomeChat } from './chat/homeChatActions';
@@ -257,6 +258,23 @@ export async function openTaskSession(
   if (!(await openTaskShell(projectPath, task, { mode: 'resume', fresh: surface, sandbox: sandboxProvider }))) return;
   const [front] = useTerminalStore.getState().order;
   if (front) useAppStore.getState().showTerminal(front, stack);
+}
+
+/** `openTaskSession` in the project's default place, joining the stack on screen. */
+export async function openTaskSessionInView(
+  projectPath: string,
+  task: TaskWithWorkspace,
+  surface: TaskSurface,
+): Promise<void> {
+  const { selection } = useAppStore.getState();
+  const id = generateId('pty');
+  if (!(await openTaskShell(projectPath, task, { mode: 'resume', fresh: surface, ptyId: id, chat: { id } }))) return;
+  let stack: string | undefined;
+  if (selection.kind === 'terminal') {
+    const joined = stackMembers(useTerminalStore.getState(), selection.stack).includes(id);
+    stack = joined ? selection.stack : stackFrom([...unitsOf(selection.stack), terminalUnit(id)]);
+  }
+  useAppStore.getState().showTerminal(id, stack);
 }
 
 /** One of a task's earlier chats, open as a card again with its conversation. */

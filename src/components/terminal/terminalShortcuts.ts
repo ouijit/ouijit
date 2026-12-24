@@ -4,7 +4,6 @@ import { getProjectConfig, runnerPlace } from '../../stores/projectDataStore';
 import { isActiveSandbox } from '../../types';
 import { terminalInstances } from './terminalRegistry';
 import { closeProjectTerminal, startRunner } from './terminalActions';
-import { openShell } from '../navigation';
 import { refreshTerminalsGitStatus } from './terminalReact';
 import { getStackPositions } from './stackPositions';
 
@@ -17,7 +16,7 @@ export type ViewKeyHandler = (e: KeyboardEvent) => boolean | void;
 /** What the terminal shortcuts act on in the view on screen. */
 export interface TerminalView {
   stack: string;
-  shellPath: () => string | Promise<string>;
+  openTerminal: () => void;
   /** The terminal ⌘W, ⌘P and ⌘D act on, when it isn't the stack's active one. */
   activeTerminal?: () => string | undefined;
   /** How ⌘1–9 bring a terminal forward, when it isn't by activating it. */
@@ -77,7 +76,7 @@ function handleTerminalKey(view: TerminalView, key: string): boolean {
   const active = view.activeTerminal ? view.activeTerminal() : getActivePtyId(view.stack);
   switch (key) {
     case 'i':
-      void Promise.resolve(view.shellPath()).then(openShell);
+      view.openTerminal();
       return true;
     case 'w':
       if (active) closeProjectTerminal(active);
