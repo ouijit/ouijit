@@ -3,7 +3,10 @@
 //
 // Notarizes the DMG `npm run make` left in out/make and smoke tests the build
 // while Apple works on it. Passes only when all of it does. The smoke tests get
-// a copy of the DMG, since stapling the ticket writes to the file.
+// a copy of the DMG each: stapling the ticket writes to the file, and macOS
+// attaches an image once.
+//
+// An unsigned build is not updated over itself, as ShipIt installs only signed ones.
 
 import { spawn } from 'node:child_process';
 import * as fs from 'node:fs';
@@ -17,9 +20,13 @@ const zip = path.resolve(`out/make/zip/darwin/${arch}/ouijit-darwin-${arch}.zip`
 for (const file of [dmg, zip]) if (!fs.existsSync(file)) throw new Error(`Missing ${file}`);
 
 const copies = fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-dmg-'));
-const copy = path.join(copies, path.basename(dmg));
-fs.copyFileSync(dmg, copy, fs.constants.COPYFILE_FICLONE);
+function copyOfDmg(name) {
+  const copy = path.join(copies, name);
+  fs.copyFileSync(dmg, copy, fs.constants.COPYFILE_FICLONE);
+  return copy;
+}
 
+const update = process.env.SKIP_SIGN ? [] : [`--update=${zip}`];
 const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('APPLE_')));
 
 function run(script, args, minutes) {
@@ -47,7 +54,7 @@ async function timed(name, work) {
 
 await Promise.all([
   timed('Notarize the DMG', notarizeDMGs([dmg])),
-  timed('Smoke test the app', run('smoke-packaged.mjs', [copy], 10)),
-  timed('Smoke test ouid and an update', run('smoke-ouid.mjs', [copy, `--update=${zip}`, '--skip-keychain'], 8)),
+  timed('Smoke test the app', run('smoke-packaged.mjs', [copyOfDmg('app.dmg')], 10)),
+  timed('Smoke test ouid and an update', run('smoke-ouid.mjs', [copyOfDmg('ouid.dmg'), ...update, '--skip-keychain'], 8)),
 ]);
 fs.rmSync(copies, { recursive: true, force: true });

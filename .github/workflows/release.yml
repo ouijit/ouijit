@@ -170,6 +170,7 @@ jobs:
         env:
           APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          SKIP_SIGN: ${{ github.event_name == 'workflow_dispatch' && '1' || '' }}
           SKIP_NOTARIZE: ${{ github.event_name == 'workflow_dispatch' && '1' || '' }}
         run: node scripts/notarize-and-smoke.mjs ${{ matrix.arch }}
 

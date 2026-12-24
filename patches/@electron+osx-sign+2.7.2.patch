@@ -1,0 +1,15 @@
+diff --git a/node_modules/@electron/osx-sign/dist/sign.js b/node_modules/@electron/osx-sign/dist/sign.js
+index 9030df0..f75417c 100644
+--- a/node_modules/@electron/osx-sign/dist/sign.js
++++ b/node_modules/@electron/osx-sign/dist/sign.js
+@@ -318,7 +318,9 @@ async function signApplication(opts, identity) {
+             for (const [stringifiedArgs, filePaths] of filesWithSameArgsMap.entries()) {
+                 debugLog('Signing... ' + JSON.stringify(filePaths, null, 2));
+                 const args = JSON.parse(stringifiedArgs);
+-                await execFileAsync('codesign', [...args, ...filePaths]);
++                // Files of one rank do not contain each other, and codesign spends its time waiting on Apple's timestamps.
++                const chunks = Array.from({ length: Math.min(8, filePaths.length) }, (_, i) => filePaths.filter((_, n) => n % 8 === i));
++                await Promise.all(chunks.map((chunk) => execFileAsync('codesign', [...args, ...chunk])));
+             }
+         }
+     }
