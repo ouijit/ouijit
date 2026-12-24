@@ -16,6 +16,7 @@ import { chatHost } from '../../../chat/host';
 import { _resetCacheForTesting } from '../../../db';
 import type { SequencedChatEvent } from '../../../chat/model';
 import { loadCassettes, replayingSpawn } from './cassette';
+import { writeFakeExecutable } from '../../fakeExecutable';
 
 const window = { isDestroyed: () => false, webContents: { send: () => undefined } } as unknown as BrowserWindow;
 const originalPath = process.env.PATH;
@@ -23,7 +24,7 @@ const originalPath = process.env.PATH;
 beforeAll(async () => {
   _resetCacheForTesting();
   const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-agents-'));
-  fs.writeFileSync(path.join(bin, 'claude'), '#!/bin/sh\necho "2.1.316"\n', { mode: 0o755 });
+  writeFakeExecutable(path.join(bin, 'claude'), '#!/bin/sh\necho "2.1.316"\n');
   process.env.PATH = `${bin}:${originalPath}`;
   process.env.CLAUDE_CONFIG_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-claude-'));
   await startHookServer(window);

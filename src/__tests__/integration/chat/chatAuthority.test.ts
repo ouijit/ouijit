@@ -33,6 +33,7 @@ import type { CliAskOp } from '../../../types';
 import { HOME_CHAT_SETTING_KEYS, type HomeChatState } from '../../../chat/preferences';
 import { transcriptText, type AskNode, type ChatSnapshot, type UserMessageNode } from '../../../chat/model';
 import { loadCassette, loadCassettes, replayingSpawn } from './cassette';
+import { writeFakeExecutable } from '../../fakeExecutable';
 
 vi.mock('../../../ptyManager', () => ({
   getActiveSessions: () => [],
@@ -83,7 +84,7 @@ beforeAll(async () => {
   fs.mkdirSync(path.dirname(getCliReferencePath()), { recursive: true });
   fs.writeFileSync(getCliReferencePath(), CLI_REFERENCE);
   const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-agents-'));
-  fs.writeFileSync(path.join(bin, 'claude'), `#!/bin/sh\necho "${loadCassette(CASSETTE).version}"\n`, { mode: 0o755 });
+  writeFakeExecutable(path.join(bin, 'claude'), `#!/bin/sh\necho "${loadCassette(CASSETTE).version}"\n`);
   process.env.PATH = `${bin}:${originalPath}`;
   process.env.CLAUDE_CONFIG_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-claude-'));
   chatHost._setOptionsForTesting({ spawnProcess: replayingSpawn(loadCassettes(CASSETTE)) });

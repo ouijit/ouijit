@@ -17,6 +17,7 @@ import { getDriver } from '../../../chat/drivers';
 import { _resetCacheForTesting } from '../../../db';
 import type { ChatAgentId, ChatSnapshot, McpServer } from '../../../chat/model';
 import { cassettePath, loadCassette, loadCassettes, recording, recordingSpawn, replayingSpawn } from './cassette';
+import { writeFakeExecutable } from '../../fakeExecutable';
 
 /** A stdio MCP server with one tool, needing nothing installed, that leaves a mark beside itself when it starts. */
 const FIXTURE = `
@@ -58,7 +59,7 @@ beforeAll(() => {
   for (const agent of AGENTS) {
     if (!fs.existsSync(cassettePath(`mcp-${agent}`))) continue;
     const { version } = loadCassette(`mcp-${agent}`);
-    fs.writeFileSync(path.join(bin, agent), `#!/bin/sh\necho "${version ?? '99.0.0'}"\n`, { mode: 0o755 });
+    writeFakeExecutable(path.join(bin, agent), `#!/bin/sh\necho "${version ?? '99.0.0'}"\n`);
   }
   process.env.PATH = `${bin}:${process.env.PATH}`;
 });

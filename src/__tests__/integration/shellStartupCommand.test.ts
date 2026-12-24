@@ -5,6 +5,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import * as pty from 'node-pty';
 import { installShellIntegration, resolveShellIntegration } from '../../shellIntegration';
+import { writeFakeExecutable } from '../fakeExecutable';
 
 function findOnPath(name: string): string | null {
   try {
@@ -34,7 +35,7 @@ beforeAll(() => {
 
   wrapperDir = path.join(root, 'wrappers');
   fs.mkdirSync(wrapperDir);
-  fs.writeFileSync(path.join(wrapperDir, 'ls'), '#!/bin/sh\necho WRAPPED\n', { mode: 0o755 });
+  writeFakeExecutable(path.join(wrapperDir, 'ls'), '#!/bin/sh\necho WRAPPED\n');
 
   // Each rc pushes the system dirs ahead of the wrapper dir, as a user's own
   // PATH edits would, and replaces the prompt hooks it was handed.

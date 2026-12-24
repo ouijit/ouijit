@@ -259,8 +259,9 @@ const MAX_PACED_GAP_MS = 1500;
  */
 export function replayingSpawn(
   cassettes: Cassette[],
-  options: { paced?: boolean; folders?: CassetteFolders } = {},
+  options: { paced?: boolean | { maxGapMs: number }; folders?: CassetteFolders } = {},
 ): typeof spawnAgentProcess & { pending(): string[] } {
+  const maxGapMs = typeof options.paced === 'object' ? options.paced.maxGapMs : MAX_PACED_GAP_MS;
   const live: { unconsumed: string[] }[] = [];
   let spawned = 0;
   const spawn: typeof spawnAgentProcess = (_file, _args, cwd) => {
@@ -315,22 +316,39 @@ export function replayingSpawn(
     let anchor = { real: Date.now(), t: 0 };
     let waiting: ReturnType<typeof setTimeout> | null = null;
 
+    const exit = (code: number | null, signal: NodeJS.Signals | null) => {
+      if (exitCode !== null) return;
+      exitCode = code ?? 1;
+      if (waiting) clearTimeout(waiting);
+      http?.close();
+      stdout.end();
+      stderr.end();
+      setImmediate(() => events.emit('exit', code, signal));
+    };
+
+    // Claude exits once its input closes and it has said what it can without more.
+    let inputClosed = false;
+    const blocked = () => {
+      if (inputClosed && cassette.agent === 'claude') exit(0, null);
+    };
+
     const pump = () => {
+      if (exitCode !== null) return;
       while (cursor < outputs.length) {
         const next = outputs[cursor];
         if (next.line.startsWith('{"http":')) {
           cursor++;
           continue;
         }
-        if (received < next.gate) return;
+        if (received < next.gate) return blocked();
         if (next.line.startsWith('{"sse":')) {
           if (!http?.deliver(substitute(next.line))) return;
           cursor++;
           continue;
         }
-        if (next.answers !== null && !answered.has(next.answers)) return;
+        if (next.answers !== null && !answered.has(next.answers)) return blocked();
         if (options.paced && next.t !== undefined) {
-          const due = anchor.real + Math.min(Math.max(0, next.t - anchor.t), MAX_PACED_GAP_MS);
+          const due = anchor.real + Math.min(Math.max(0, next.t - anchor.t), maxGapMs);
           if (due > Date.now()) {
             waiting ??= setTimeout(() => {
               waiting = null;
@@ -343,12 +361,8 @@ export function replayingSpawn(
         cursor++;
         stdout.write(substitute(next.line) + '\n');
       }
-      if (cassette.exit !== undefined && exitCode === null) {
-        exitCode = cassette.exit;
-        stdout.end();
-        stderr.end();
-        setImmediate(() => events.emit('exit', cassette.exit, null));
-      }
+      if (cassette.exit !== undefined) exit(cassette.exit, null);
+      else blocked();
     };
 
     const stdin = new Writable({
@@ -375,6 +389,11 @@ export function replayingSpawn(
             received++;
           }
         }
+        setImmediate(pump);
+        done();
+      },
+      final(done) {
+        inputClosed = true;
         setImmediate(pump);
         done();
       },
@@ -406,12 +425,7 @@ export function replayingSpawn(
       kill(signal) {
         if (exitCode !== null) return false;
         killed = true;
-        exitCode = 1;
-        if (waiting) clearTimeout(waiting);
-        http?.close();
-        stdout.end();
-        stderr.end();
-        setImmediate(() => events.emit('exit', null, signal));
+        exit(null, signal);
         return true;
       },
       on: events.on.bind(events) as AgentProcess['on'],

@@ -10,6 +10,7 @@ import { getDefaultProjectsDir } from '../projectsFolder';
 import { getAllProjects, getGlobalSetting } from '../db';
 import { ONBOARDING_STATE_KEY } from '../onboardingState';
 import type { CloneJob, CloneProgress, RepoIdentity } from '../types';
+import { writeFakeExecutable } from './fakeExecutable';
 
 const OUIJIT: RepoIdentity = { host: 'github.com', owner: 'pbjer', repo: 'ouijit' };
 
@@ -44,11 +45,11 @@ async function fakeGh(behaviour: { source?: string; stall?: boolean } = {}): Pro
     : behaviour.source
       ? [
           String.raw`  printf 'remote: Enumerating objects: 3, done.\nReceiving objects:  50%% (1/2)\rReceiving objects: 100%% (2/2), done.\n' >&2`,
-          `  exec git clone --quiet "${behaviour.source}" "$4"`,
+          '  exec git clone --quiet "${0%/*}/../source" "$4"',
         ]
       : ['  echo "remote: Repository not found." >&2', '  exit 128'];
 
-  await fs.writeFile(
+  writeFakeExecutable(
     path.join(binDir, 'gh'),
     [
       '#!/bin/sh',
@@ -58,7 +59,6 @@ async function fakeGh(behaviour: { source?: string; stall?: boolean } = {}): Pro
       'fi',
       'exit 1',
     ].join('\n'),
-    { mode: 0o755 },
   );
   process.env.PATH = `${binDir}${path.delimiter}${originalPath}`;
 }

@@ -1,4 +1,4 @@
-import { describe, test, expect, beforeAll, afterAll } from 'vitest';
+import { describe, test, expect, vi, beforeAll, afterAll } from 'vitest';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -8,20 +8,22 @@ import { registerSandboxProviders } from '../../../sandbox';
 import { _resetSandboxRegistryForTesting } from '../../../sandbox/registry';
 import { setCustomSandboxConfig } from '../../../sandbox/custom/config';
 import type { ChatSnapshot } from '../../../chat/model';
+import { writeFakeExecutable } from '../../fakeExecutable';
 
 const originalPath = process.env.PATH;
+let codexRunning: string;
 
 beforeAll(() => {
   _resetCacheForTesting();
   _resetSandboxRegistryForTesting();
   registerSandboxProviders();
   const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-agents-'));
-  fs.writeFileSync(path.join(bin, 'claude'), '#!/bin/sh\necho "99.0.0"\n', { mode: 0o755 });
+  writeFakeExecutable(path.join(bin, 'claude'), '#!/bin/sh\necho "99.0.0"\n');
+  codexRunning = path.join(bin, 'codex-running');
   // Starts, and never answers the driver's first request.
-  fs.writeFileSync(
+  writeFakeExecutable(
     path.join(bin, 'codex'),
-    '#!/bin/sh\nif [ "$1" = "--version" ]; then echo "99.0.0"; exit 0; fi\nexec sleep 600\n',
-    { mode: 0o755 },
+    '#!/bin/sh\nif [ "$1" = "--version" ]; then echo "99.0.0"; exit 0; fi\ntouch "${0%/*}/codex-running"\nexec sleep 600\n',
   );
   process.env.PATH = `${bin}:${originalPath}`;
 });
@@ -43,7 +45,7 @@ describe('a chat whose launch fails', () => {
   test('says why: what the launcher printed, or why Ouijit could not run it', async () => {
     const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-chat-')));
     const launcher = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-launcher-')), 'launch');
-    fs.writeFileSync(launcher, '#!/bin/sh\necho "launch: rule mcp-proxy is not valid" >&2\nexit 1\n', { mode: 0o755 });
+    writeFakeExecutable(launcher, '#!/bin/sh\necho "launch: rule mcp-proxy is not valid" >&2\nexit 1\n');
     await setCustomSandboxConfig(dir, { command: launcher });
     const unset = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-chat-')));
     const host = new ChatHost();
@@ -80,18 +82,23 @@ describe('a chat whose launch fails', () => {
     }
   });
 
-  test('that never finishes starting can still be stopped', async () => {
+  test('that never finishes starting can still be stopped, before its agent is running and after', async () => {
     const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-chat-')));
     const host = new ChatHost();
-    await host.start({ id: 'silent', agent: 'codex', projectPath: dir, cwd: dir, taskId: null, eager: true });
-    await new Promise((resolve) => setTimeout(resolve, 500));
-    expect(host.snapshot('silent')?.info.status).toBe('starting');
+    const stops = async (id: string) => {
+      expect(host.snapshot(id)?.info.status).toBe('starting');
+      await host.stop(id);
+      expect(host.isLive(id)).toBe(false);
+    };
+    const silent = { agent: 'codex', projectPath: dir, cwd: dir, taskId: null, eager: true } as const;
 
-    const stopped = await Promise.race([
-      host.stop('silent').then(() => true),
-      new Promise<false>((resolve) => setTimeout(() => resolve(false), 5_000)),
-    ]);
-    expect(stopped).toBe(true);
-    expect(host.isLive('silent')).toBe(false);
+    await host.start({ id: 'unspawned', ...silent });
+    expect(fs.existsSync(codexRunning)).toBe(false);
+    await stops('unspawned');
+
+    fs.rmSync(codexRunning, { force: true });
+    await host.start({ id: 'silent', ...silent });
+    await vi.waitFor(() => expect(fs.existsSync(codexRunning)).toBe(true), { timeout: 10_000 });
+    await stops('silent');
   }, 15_000);
 });

@@ -1,12 +1,23 @@
+import { spawnSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { writeFakeExecutable } from './fakeExecutable';
 
 export const AGENT_BINARIES = ['claude', 'codex', 'pi', 'opencode'];
 
 export function realAgentMessage(binary: string): string {
   return `test reached the real ${binary} CLI; use a fake`;
 }
+
+// The unit and renderer projects run several files in one process, and each has
+// to start from what the run started with, whatever the last one left behind.
+const STARTED_WITH = Symbol.for('ouijit.tests.startedWith');
+const shared = process as unknown as { [STARTED_WITH]?: { env: NodeJS.ProcessEnv; cwd: string } };
+const startedWith = (shared[STARTED_WITH] ??= { env: { ...process.env }, cwd: process.cwd() });
+for (const name of Object.keys(process.env)) if (!(name in startedWith.env)) delete process.env[name];
+Object.assign(process.env, startedWith.env);
+process.chdir(startedWith.cwd);
 
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-test-home-'));
 
@@ -29,11 +40,15 @@ if (process.env.RECORD_CASSETTES === '1') {
   const binDir = path.join(home, '.agent-guard-bin');
   fs.mkdirSync(binDir);
   for (const binary of AGENT_BINARIES) {
-    fs.writeFileSync(path.join(binDir, binary), `#!/bin/sh\necho '${realAgentMessage(binary)}' >&2\nexit 1\n`, {
-      mode: 0o755,
-    });
+    writeFakeExecutable(path.join(binDir, binary), `#!/bin/sh\necho '${realAgentMessage(binary)}' >&2\nexit 1\n`);
   }
   process.env.PATH = [binDir, process.env.PATH ?? ''].join(path.delimiter);
+}
+
+// macOS's /usr/bin/git is a shim that finds the real one again on every call, three times slower than git itself.
+if (process.platform === 'darwin') {
+  const git = spawnSync('/usr/bin/xcrun', ['-f', 'git'], { encoding: 'utf8' }).stdout?.trim();
+  if (git) process.env.PATH = [process.env.PATH, path.dirname(git)].reverse().join(path.delimiter);
 }
 
 // os.homedir() reads HOME, so this also moves Ouijit's own ~/.config/Ouijit and
@@ -43,6 +58,7 @@ process.env.XDG_CONFIG_HOME = path.join(home, '.config');
 process.env.XDG_DATA_HOME = path.join(home, '.local', 'share');
 process.env.XDG_STATE_HOME = path.join(home, '.local', 'state');
 process.env.XDG_CACHE_HOME = path.join(home, '.cache');
+if (os.homedir() !== home) throw new Error(`setting HOME did not move os.homedir() from ${os.homedir()}`);
 for (const override of [
   'CLAUDE_CONFIG_DIR',
   'CODEX_HOME',

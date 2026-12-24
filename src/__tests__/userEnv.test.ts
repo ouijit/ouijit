@@ -2,6 +2,7 @@ import { describe, test, expect, beforeAll, afterAll, vi } from 'vitest';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { writeFakeExecutable } from './fakeExecutable';
 
 // A shell of the user's own: as a login shell it reads `~/.zprofile`, and `~/.zshrc` too when interactive, then runs the command.
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-userenv-'));
@@ -17,10 +18,9 @@ function writeRc(lines: string[]): void {
 }
 
 beforeAll(() => {
-  fs.writeFileSync(
+  writeFakeExecutable(
     shell,
     '#!/bin/sh\n. "$HOME/.zprofile"\ncase "$1" in *i*) . "$HOME/.zshrc" ;; esac\nexec /bin/sh -c "$2"\n',
-    { mode: 0o755 },
   );
   fs.writeFileSync(path.join(home, '.zprofile'), 'export PATH="/login/bin:$PATH"\n');
   writeRc([
@@ -38,7 +38,8 @@ beforeAll(() => {
 });
 
 afterAll(() => {
-  process.env = saved;
+  for (const name of Object.keys(process.env)) if (!(name in saved)) delete process.env[name];
+  Object.assign(process.env, saved);
   fs.rmSync(home, { recursive: true, force: true });
 });
 

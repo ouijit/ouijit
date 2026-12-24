@@ -14,6 +14,7 @@ import { getDriver } from '../../../chat/drivers';
 import { _resetCacheForTesting } from '../../../db';
 import type { ChatBackgroundTask } from '../../../chat/model';
 import { cassettePath, loadCassette, loadCassettes, recording, recordingSpawn, replayingSpawn } from './cassette';
+import { writeFakeExecutable } from '../../fakeExecutable';
 
 const CASSETTE = 'claude-agent-resumed';
 const originalPath = process.env.PATH;
@@ -26,9 +27,7 @@ beforeAll(async () => {
   fs.writeFileSync(getCliReferencePath(), CLI_REFERENCE);
   if (!recording) {
     const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-agents-'));
-    fs.writeFileSync(path.join(bin, 'claude'), `#!/bin/sh\necho "${loadCassette(CASSETTE).version}"\n`, {
-      mode: 0o755,
-    });
+    writeFakeExecutable(path.join(bin, 'claude'), `#!/bin/sh\necho "${loadCassette(CASSETTE).version}"\n`);
     process.env.PATH = `${bin}:${originalPath}`;
     process.env.CLAUDE_CONFIG_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-claude-'));
   }
@@ -36,7 +35,7 @@ beforeAll(async () => {
   chatHost._setOptionsForTesting({
     spawnProcess: recording
       ? recordingSpawn(CASSETTE, 'claude', probe?.version)
-      : replayingSpawn(loadCassettes(CASSETTE), { paced: true }),
+      : replayingSpawn(loadCassettes(CASSETTE), { paced: { maxGapMs: 20 } }),
   });
 });
 

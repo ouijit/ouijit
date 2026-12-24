@@ -10,6 +10,7 @@ import * as path from 'node:path';
 import { getDriver } from '../../../chat/drivers';
 import { cleanTitle, generateTitle, titlePrompt } from '../../../chat/title';
 import { cassettePath, loadCassettes, recording, recordingSpawn, replayingSpawn } from './cassette';
+import { writeFakeExecutable } from '../../fakeExecutable';
 
 const AGENTS = ['claude', 'codex', 'pi', 'opencode'] as const;
 const MESSAGE = 'can you look at why the release workflow keeps failing on the notarize step and fix it';
@@ -19,7 +20,7 @@ beforeAll(() => {
   if (recording) return;
   // The drivers look for the agent on PATH before naming the command; replay never runs it.
   const fakeBin = fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-agents-'));
-  for (const agent of AGENTS) fs.writeFileSync(path.join(fakeBin, agent), '#!/bin/sh\n', { mode: 0o755 });
+  for (const agent of AGENTS) writeFakeExecutable(path.join(fakeBin, agent), '#!/bin/sh\n');
   process.env.PATH = `${fakeBin}:${originalPath}`;
 });
 

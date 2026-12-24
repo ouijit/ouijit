@@ -14,6 +14,7 @@ import { _resetCacheForTesting, saveScript, setGlobalSetting } from '../../db';
 import { sandboxCliAccessSettingKey } from '../../sandbox/types';
 import { setCustomSandboxConfig } from '../../sandbox/custom/config';
 import type { CliAskOp, CliPanelOp } from '../../types';
+import { writeFakeExecutable } from '../fakeExecutable';
 
 const sent: [string, ...unknown[]][] = [];
 const window = {
@@ -77,7 +78,7 @@ beforeAll(async () => {
   repo = path.join(tmpDir, 'project');
   await fs.mkdir(repo);
   const launcher = path.join(tmpDir, 'launch.sh');
-  await fs.writeFile(launcher, '#!/bin/sh\n[ "$1" = "--" ] && shift\nexec "$@"\n', { mode: 0o755 });
+  writeFakeExecutable(launcher, '#!/bin/sh\n[ "$1" = "--" ] && shift\nexec "$@"\n');
   expect((await setCustomSandboxConfig(repo, { command: launcher })).success).toBe(true);
   await saveScript(repo, { id: '', name: 'Dev', command: 'npm run dev' });
   await saveScript(repo, { id: '', name: 'Deploy', command: 'npm run deploy' });

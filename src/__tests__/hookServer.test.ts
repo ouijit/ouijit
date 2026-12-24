@@ -25,6 +25,7 @@ import {
 import { getApiPort } from '../apiPort';
 import { getCliReferencePath } from '../cliReferencePath';
 import { issueToken, revokeAllTokens } from '../apiAuth';
+import { writeFakeExecutable } from './fakeExecutable';
 
 const hasZsh = (() => {
   try {
@@ -328,7 +329,7 @@ describe('plan detection', () => {
     const binDir = path.join(tmpHome, '.config', 'Ouijit', 'bin');
     fs.mkdirSync(binDir, { recursive: true });
     // A plan hook left behind by an older install must be cleaned up.
-    fs.writeFileSync(path.join(binDir, 'ouijit-plan-hook'), '#!/bin/bash\n', { mode: 0o755 });
+    writeFakeExecutable(path.join(binDir, 'ouijit-plan-hook'), '#!/bin/bash\n');
     fs.mkdirSync(path.join(tmpHome, '.claude', 'plans'), { recursive: true });
     fs.writeFileSync(path.join(tmpHome, '.claude', 'plans', 'a-plan.md'), '# Plan\n');
 
@@ -553,13 +554,11 @@ describe('wrapper resolver (shared)', () => {
         fs.mkdirSync(wrapperDir);
         fs.mkdirSync(realDir);
 
-        fs.writeFileSync(path.join(wrapperDir, bin), wrapper, { mode: 0o755 });
+        writeFakeExecutable(path.join(wrapperDir, bin), wrapper);
 
         // Real-binary stand-in: prints a sentinel then echoes its argv so we
         // can also assert the wrapper passed through the expected injection.
-        fs.writeFileSync(path.join(realDir, bin), '#!/bin/bash\necho REAL_BIN_OK\nprintf "%s\\n" "$@"\n', {
-          mode: 0o755,
-        });
+        writeFakeExecutable(path.join(realDir, bin), '#!/bin/bash\necho REAL_BIN_OK\nprintf "%s\\n" "$@"\n');
 
         // Symlink with a different spelling that the strip pattern misses.
         const wrapperDirSymlink = path.join(tmp, 'wrapper-bin-link');
@@ -607,7 +606,7 @@ describe('the reference a sandboxed agent loads', () => {
     try {
       // Stands in for each agent: echoes its argv, and any file named there.
       const echo = '#!/bin/bash\nfor a in "$@"; do printf "%s\\n" "$a"; if [ -f "$a" ]; then cat "$a"; fi; done\n';
-      for (const bin of ['claude', 'codex', 'pi']) fs.writeFileSync(path.join(realDir, bin), echo, { mode: 0o755 });
+      for (const bin of ['claude', 'codex', 'pi']) writeFakeExecutable(path.join(realDir, bin), echo);
       const run = (bin: string, env: Record<string, string>) =>
         execFileSync('bash', [path.join(binDir, bin)], {
           env: { PATH: [binDir, realDir, '/usr/bin', '/bin'].join(':'), HOME: tmpHome, OUIJIT_API_URL: '', ...env },
@@ -649,13 +648,13 @@ describe('NONO_SHIM', () => {
       fs.mkdirSync(wrapperDir);
       fs.mkdirSync(realDir);
       const shimPath = path.join(wrapperDir, 'nono');
-      fs.writeFileSync(shimPath, NONO_SHIM, { mode: 0o755 });
+      writeFakeExecutable(shimPath, NONO_SHIM);
 
       // Stand-ins for the vendored binary (as the app resources would hold it)
       // and a user-installed nono on PATH.
       const vendored = path.join(tmp, 'vendored-nono');
-      fs.writeFileSync(vendored, '#!/bin/bash\necho VENDORED_OK\nprintf "%s\\n" "$@"\n', { mode: 0o755 });
-      fs.writeFileSync(path.join(realDir, 'nono'), '#!/bin/bash\necho PATH_NONO_OK\n', { mode: 0o755 });
+      writeFakeExecutable(vendored, '#!/bin/bash\necho VENDORED_OK\nprintf "%s\\n" "$@"\n');
+      writeFakeExecutable(path.join(realDir, 'nono'), '#!/bin/bash\necho PATH_NONO_OK\n');
 
       const fakePath = [wrapperDir, realDir, '/usr/bin', '/bin'].join(':');
 
@@ -747,11 +746,10 @@ describe('CLAUDE_WRAPPER', () => {
       fs.mkdirSync(wrapperDir);
       fs.mkdirSync(stubDir);
       const argvLog = path.join(root, 'argv.log');
-      fs.writeFileSync(path.join(wrapperDir, 'claude'), CLAUDE_WRAPPER, { mode: 0o755 });
-      fs.writeFileSync(
+      writeFakeExecutable(path.join(wrapperDir, 'claude'), CLAUDE_WRAPPER);
+      writeFakeExecutable(
         path.join(stubDir, 'claude'),
-        `#!/bin/bash\nfor a in "$@"; do printf '%s\\n' "$a" >> "${argvLog}"; done\n`,
-        { mode: 0o755 },
+        `#!/bin/bash\nfor a in "$@"; do printf '%s\\n' "$a" >> "\${0%/*}/../argv.log"; done\n`,
       );
       try {
         execFileSync(path.join(wrapperDir, 'claude'), args, {
@@ -867,8 +865,8 @@ describe('CODEX_WRAPPER', () => {
       const stubDir = path.join(root, 'stub');
       fs.mkdirSync(wrapperDir);
       fs.mkdirSync(stubDir);
-      fs.writeFileSync(path.join(wrapperDir, 'codex'), CODEX_WRAPPER, { mode: 0o755 });
-      fs.writeFileSync(path.join(stubDir, 'codex'), '#!/bin/bash\nprintf "%s\\n" "$@"\n', { mode: 0o755 });
+      writeFakeExecutable(path.join(wrapperDir, 'codex'), CODEX_WRAPPER);
+      writeFakeExecutable(path.join(stubDir, 'codex'), '#!/bin/bash\nprintf "%s\\n" "$@"\n');
       const argvOf = (args: string[]) =>
         execFileSync(path.join(wrapperDir, 'codex'), args, {
           env: { PATH: `${wrapperDir}:${stubDir}:/usr/bin:/bin`, HOME: root, OUIJIT_API_URL: 'http://stub' },
@@ -1016,7 +1014,7 @@ describe('wrapper → ouijit-hook → hook server (end-to-end)', () => {
   /** Create a mock claude that handles --settings by extracting and running hook commands. */
   function writeMockClaude(dir: string): void {
     fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(
+    writeFakeExecutable(
       path.join(dir, 'claude'),
       [
         '#!/bin/bash',
@@ -1035,7 +1033,6 @@ describe('wrapper → ouijit-hook → hook server (end-to-end)', () => {
         'exit 1',
         '',
       ].join('\n'),
-      { mode: 0o755 },
     );
   }
 
@@ -1290,11 +1287,10 @@ describe('PI_WRAPPER', () => {
       fs.mkdirSync(wrapperDir);
       fs.mkdirSync(stubDir);
       const argvLog = path.join(root, 'argv.log');
-      fs.writeFileSync(path.join(wrapperDir, 'pi'), PI_WRAPPER, { mode: 0o755 });
-      fs.writeFileSync(
+      writeFakeExecutable(path.join(wrapperDir, 'pi'), PI_WRAPPER);
+      writeFakeExecutable(
         path.join(stubDir, 'pi'),
-        `#!/bin/bash\nfor a in "$@"; do printf '%s\\n' "$a" >> "${argvLog}"; done\n`,
-        { mode: 0o755 },
+        `#!/bin/bash\nfor a in "$@"; do printf '%s\\n' "$a" >> "\${0%/*}/../argv.log"; done\n`,
       );
       try {
         const result = execFileSync(path.join(wrapperDir, 'pi'), args, {
@@ -1445,8 +1441,8 @@ describe('OPENCODE_WRAPPER', () => {
       fs.mkdirSync(wrapperDir);
       fs.mkdirSync(stubDir);
       const logFile = path.join(root, 'invoke.log');
-      fs.writeFileSync(path.join(wrapperDir, 'opencode'), OPENCODE_WRAPPER, { mode: 0o755 });
-      fs.writeFileSync(
+      writeFakeExecutable(path.join(wrapperDir, 'opencode'), OPENCODE_WRAPPER);
+      writeFakeExecutable(
         path.join(stubDir, 'opencode'),
         [
           '#!/bin/bash',
@@ -1455,13 +1451,12 @@ describe('OPENCODE_WRAPPER', () => {
           '  printf "%s\\n" "$OUIJIT_TEST_SESSION_LIST"',
           '  exit 0',
           'fi',
-          `for a in "$@"; do printf 'ARGV:%s\\n' "$a" >> "${logFile}"; done`,
-          `printf 'CFG:%s\\n' "$OPENCODE_CONFIG_CONTENT" >> "${logFile}"`,
-          `printf 'HOOK:%s\\n' "$OUIJIT_HOOK_BIN" >> "${logFile}"`,
-          `printf 'REF:%s\\n' "$OUIJIT_REFERENCE_FILE" >> "${logFile}"`,
+          `for a in "$@"; do printf 'ARGV:%s\\n' "$a" >> "\${0%/*}/../invoke.log"; done`,
+          `printf 'CFG:%s\\n' "$OPENCODE_CONFIG_CONTENT" >> "\${0%/*}/../invoke.log"`,
+          `printf 'HOOK:%s\\n' "$OUIJIT_HOOK_BIN" >> "\${0%/*}/../invoke.log"`,
+          `printf 'REF:%s\\n' "$OUIJIT_REFERENCE_FILE" >> "\${0%/*}/../invoke.log"`,
           '',
         ].join('\n'),
-        { mode: 0o755 },
       );
       try {
         execFileSync(path.join(wrapperDir, 'opencode'), args, {
@@ -1572,12 +1567,11 @@ describe('OPENCODE_WRAPPER', () => {
       const realDir = path.join(tmp, 'real-bin');
       fs.mkdirSync(wrapperDir);
       fs.mkdirSync(realDir);
-      fs.writeFileSync(path.join(wrapperDir, 'opencode'), OPENCODE_WRAPPER, { mode: 0o755 });
+      writeFakeExecutable(path.join(wrapperDir, 'opencode'), OPENCODE_WRAPPER);
       // Real-binary stand-in prints a sentinel and echoes the injected config.
-      fs.writeFileSync(
+      writeFakeExecutable(
         path.join(realDir, 'opencode'),
         '#!/bin/bash\necho REAL_BIN_OK\nprintf "CFG:%s\\n" "$OPENCODE_CONFIG_CONTENT"\nprintf "%s\\n" "$@"\n',
-        { mode: 0o755 },
       );
       const wrapperDirSymlink = path.join(tmp, 'wrapper-bin-link');
       fs.symlinkSync(wrapperDir, wrapperDirSymlink);
@@ -1607,7 +1601,7 @@ describe('OPENCODE_PLUGIN', () => {
   beforeEach(() => {
     pingLog = path.join(tmpHome, 'pings.log');
     const hookBin = path.join(tmpHome, 'ouijit-hook');
-    fs.writeFileSync(hookBin, `#!/bin/bash\necho "$2" >> "${pingLog}"\n`, { mode: 0o755 });
+    writeFakeExecutable(hookBin, `#!/bin/bash\necho "$2" >> "\${0%/*}/pings.log"\n`);
     const referenceFile = path.join(tmpHome, 'reference.md');
     fs.writeFileSync(referenceFile, 'Use `ouijit task list`.');
     env = { OUIJIT_HOOK_BIN: hookBin, OUIJIT_REFERENCE_FILE: referenceFile };
