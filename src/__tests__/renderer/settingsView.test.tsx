@@ -4,6 +4,7 @@ import { MainView } from '../../components/MainView';
 import { AppGeneralSettings } from '../../components/settings/AppSettingsSections';
 import { useAppStore } from '../../stores/appStore';
 import { useHomeChatStore } from '../../stores/homeChatStore';
+import { useProjectStore } from '../../stores/projectStore';
 import {
   getProjectConfig,
   loadProjectConfig,
@@ -153,4 +154,25 @@ test('a setting changed before the stored ones are read keeps the change, and th
   fireEvent.click(sound);
   expect(shown()).toBe('true');
   expect(stored.disableReadyAudio).toBe('0');
+});
+
+test('a setting that is not saved goes back to what is stored, and says so', async () => {
+  vi.mocked(window.api.globalSettings.get).mockResolvedValue(undefined);
+  const set = vi.mocked(window.api.globalSettings.set);
+  useProjectStore.setState({ toasts: [] });
+  render(<AppGeneralSettings />);
+  const switches = screen.getAllByRole('switch');
+  const shown = () => switches.map((each) => each.getAttribute('aria-checked'));
+  const stored = shown();
+
+  set.mockResolvedValue({ success: false });
+  switches.forEach((each) => fireEvent.click(each));
+  expect(shown()).not.toEqual(stored);
+  await waitFor(() => expect(shown()).toEqual(stored));
+  expect(useProjectStore.getState().toasts).toHaveLength(switches.length);
+
+  set.mockRejectedValue(new Error('disk full'));
+  fireEvent.click(switches[0]);
+  await waitFor(() => expect(useProjectStore.getState().toasts).toHaveLength(switches.length + 1));
+  expect(shown()).toEqual(stored);
 });

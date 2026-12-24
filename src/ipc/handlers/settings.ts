@@ -21,7 +21,10 @@ export function isAllowedKey(key: string): boolean {
     key.startsWith('sandboxCliAccess:') ||
     key.startsWith('chat:') ||
     key.startsWith('power:') ||
-    key.startsWith('homeChat:')
+    key.startsWith('homeChat:') ||
+    key === 'menuBar:show' ||
+    key === 'quitSheet:hide' ||
+    key === 'ouid:startAtLogin'
   );
 }
 

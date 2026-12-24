@@ -27,6 +27,7 @@ import { AgentPicker } from './AgentPicker';
 import { SandboxProfileRow } from '../scripts/SandboxProfileRow';
 import { CustomLauncherRow } from '../scripts/CustomLauncherRow';
 import { CliAccessRow } from '../scripts/SandboxSection';
+import { saveSetting } from '../../services/saveSetting';
 import { SettingsRow, ToggleRow } from '../ui/SettingsRows';
 
 async function loadHomeChatSettings(): Promise<HomeChatSettings> {
@@ -76,29 +77,31 @@ export function MainChatSettings() {
   };
 
   /** Agent, sandbox and instructions reach an agent only at launch, so a change restarts the conversations. */
-  const save = async (key: keyof typeof HOME_CHAT_SETTING_KEYS, stored: string, restarts: boolean) => {
-    await window.api.globalSettings.set(HOME_CHAT_SETTING_KEYS[key], stored);
+  const save = async (
+    key: keyof typeof HOME_CHAT_SETTING_KEYS,
+    stored: string,
+    change: Partial<HomeChatSettings>,
+    restarts: boolean,
+  ) => {
+    if (!(await saveSetting(HOME_CHAT_SETTING_KEYS[key], stored))) return;
+    setSettings((current) => ({ ...current, ...change }));
     if (restarts) await restart();
   };
 
   const setAgent = (agent: ChatAgentId) => {
-    setSettings((current) => ({ ...current, agent }));
-    void save('agent', agent, true);
+    void save('agent', agent, { agent }, true);
   };
   const setSandbox = (sandbox: SandboxProviderId) => {
-    setSettings((current) => ({ ...current, sandbox }));
-    void save('sandbox', sandbox, true);
+    void save('sandbox', sandbox, { sandbox }, true);
   };
   const saveInstructions = (text: string) => {
     const next = text.trim();
     if (next === settings.instructions) return;
-    setSettings((current) => ({ ...current, instructions: next }));
-    void save('instructions', next, true);
+    void save('instructions', next, { instructions: next }, true);
   };
   const toggleWake = (event: WakeEvent) => {
     const wake = { ...settings.wake, [event]: !settings.wake[event] };
-    setSettings((current) => ({ ...current, wake }));
-    void save('wake', JSON.stringify(wake), false);
+    void save('wake', JSON.stringify(wake), { wake }, false);
   };
 
   return (
@@ -164,9 +167,10 @@ export function MainChatSettings() {
             value={cliAccess}
             levels={['read', 'all']}
             forChat
-            onChange={(level) => {
+            onChange={async (level) => {
+              if (!(await saveSetting(sandboxCliAccessSettingKey(chatDir), level))) return;
               setCliAccess(level);
-              void window.api.globalSettings.set(sandboxCliAccessSettingKey(chatDir), level).then(() => restart());
+              await restart();
             }}
           />
         )}

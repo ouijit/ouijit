@@ -4,6 +4,7 @@ import { useProjectStore } from '../../stores/projectStore';
 import { count } from '../../analysis/advice';
 import { closeProjectTerminals } from '../terminal/terminalActions';
 import { setTerminalFontFamily, setTerminalFontSize } from '../terminal/terminalReact';
+import { saveSetting } from '../../services/saveSetting';
 import { setReadyAudioDisabled } from '../../utils/notifications';
 import { FontPickerRow } from '../FontPickerRow';
 import { ThemeSettingsSection } from '../ThemeSettingsSection';
@@ -21,34 +22,60 @@ const MAX_TERMINAL_FONT_SIZE = 32;
 export const PANEL =
   'glass-bevel relative border border-bezel-panel rounded-[14px] overflow-hidden divide-y divide-separator bg-terminal-bg';
 
-/** A setting, showing `initial` until it is read. A change made before then stands, as the read would undo it. */
-function useStored<T>(initial: T, read: () => Promise<T>): [T, (value: T) => void] {
-  const [value, setValue] = useState(initial);
-  const changed = useRef(false);
+const logReadFailure = (error: unknown) =>
+  settingsLog.error('failed to hydrate settings', { error: error instanceof Error ? error.message : String(error) });
+
+/**
+ * A setting, showing its default until it is read. A change shows at once and
+ * stands over a read still on its way; one that is not saved goes back to what
+ * is stored. Changing it says whether it was saved.
+ */
+function useSetting<T>(
+  key: string,
+  parse: (stored: string | undefined) => T,
+  serialize: (value: T) => string,
+): [T, (value: T) => Promise<boolean>] {
+  const [value, setValue] = useState(() => parse(undefined));
+  const stored = useRef(value);
+  const saved = useRef(false);
+  const saving = useRef(0);
   useEffect(() => {
     let cancelled = false;
-    read()
-      .then((stored) => {
-        if (!cancelled && !changed.current) setValue(stored);
+    window.api.globalSettings
+      .get(key)
+      .then((read) => {
+        if (cancelled || saved.current) return;
+        stored.current = parse(read);
+        if (!saving.current) setValue(stored.current);
       })
-      .catch((error) => {
-        settingsLog.error('failed to hydrate settings', {
-          error: error instanceof Error ? error.message : String(error),
-        });
-      });
+      .catch(logReadFailure);
     return () => {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-  const change = (next: T) => {
-    changed.current = true;
+  }, [key]);
+  const change = async (next: T) => {
+    saving.current++;
     setValue(next);
+    const success = await saveSetting(key, serialize(next));
+    saving.current--;
+    if (success) {
+      stored.current = next;
+      saved.current = true;
+    }
+    if (!saving.current) setValue(stored.current);
+    return success;
   };
   return [value, change];
 }
 
-const readSetting = (key: string) => window.api.globalSettings.get(key);
+/** On unless stored as `off`, or off unless stored as `on`. */
+const useSwitch = (key: string, { on, off, initial }: { on: string; off: string; initial: boolean }) =>
+  useSetting(
+    key,
+    (stored) => (initial ? stored !== off : stored === on),
+    (value) => (value ? on : off),
+  );
 
 const IS_MAC = navigator.platform.toLowerCase().includes('mac');
 const THIS_MACHINE = IS_MAC ? 'this Mac' : 'this computer';
@@ -142,53 +169,22 @@ function useKeepAwakeStatus(): KeepAwakeStatus | null {
 }
 
 export function AppGeneralSettings() {
-  const [autoUpdate, setAutoUpdate] = useStored(true, async () => (await readSetting('disableUpdates')) !== '1');
-  const [readyAudio, setReadyAudio] = useStored(true, async () => (await readSetting('disableReadyAudio')) !== '1');
-  const [keepAwake, setKeepAwake] = useStored(false, async () => (await readSetting('power:keepAwake')) === '1');
-  const [menuBar, setMenuBar] = useStored(true, async () => (await readSetting('menuBar:show')) !== '0');
-  const [startAtLogin, setStartAtLogin] = useStored(
-    false,
-    async () => (await readSetting('ouid:startAtLogin')) === '1',
-  );
+  const [autoUpdate, setAutoUpdate] = useSwitch('disableUpdates', { on: '0', off: '1', initial: true });
+  const [readyAudio, setReadyAudio] = useSwitch('disableReadyAudio', { on: '0', off: '1', initial: true });
+  const [keepAwake, setKeepAwake] = useSwitch('power:keepAwake', { on: '1', off: '0', initial: false });
+  const [menuBar, setMenuBar] = useSwitch('menuBar:show', { on: '1', off: '0', initial: true });
+  const [startAtLogin, setStartAtLogin] = useSwitch('ouid:startAtLogin', { on: '1', off: '0', initial: false });
   const awakeStatus = useKeepAwakeStatus();
-  const [projectsFolder, setProjectsFolder] = useStored<string | null>(null, () =>
-    window.api.getDefaultProjectsFolder(),
-  );
+  const [projectsFolder, setProjectsFolder] = useState<string | null>(null);
+  useEffect(() => void window.api.getDefaultProjectsFolder().then(setProjectsFolder, logReadFailure), []);
   const [moveDialog, setMoveDialog] = useState<{
     newFolder: string;
     projects: AffectedProject[];
   } | null>(null);
 
-  const toggleAutoUpdate = async () => {
-    const next = !autoUpdate;
-    setAutoUpdate(next);
-    await window.api.globalSettings.set('disableUpdates', next ? '0' : '1');
-  };
-
   const toggleReadyAudio = async () => {
-    const next = !readyAudio;
-    setReadyAudio(next);
-    // Update the notifications cache immediately so the change applies without a reload.
-    setReadyAudioDisabled(!next);
-    await window.api.globalSettings.set('disableReadyAudio', next ? '0' : '1');
-  };
-
-  const toggleKeepAwake = async () => {
-    const next = !keepAwake;
-    setKeepAwake(next);
-    await window.api.globalSettings.set('power:keepAwake', next ? '1' : '0');
-  };
-
-  const toggleMenuBar = async () => {
-    const next = !menuBar;
-    setMenuBar(next);
-    await window.api.globalSettings.set('menuBar:show', next ? '1' : '0');
-  };
-
-  const toggleStartAtLogin = async () => {
-    const next = !startAtLogin;
-    setStartAtLogin(next);
-    await window.api.globalSettings.set('ouid:startAtLogin', next ? '1' : '0');
+    // The notifications cache follows, so the change applies without a reload.
+    if (await setReadyAudio(!readyAudio)) setReadyAudioDisabled(readyAudio);
   };
 
   const handleChangeProjectsFolder = async () => {
@@ -263,7 +259,7 @@ export function AppGeneralSettings() {
           label="Check for updates automatically"
           description="When off, Ouijit won't contact the update service or download new versions."
           checked={autoUpdate}
-          onChange={toggleAutoUpdate}
+          onChange={() => void setAutoUpdate(!autoUpdate)}
         />
         <ToggleRow
           label="Play a sound when a task is ready"
@@ -279,7 +275,7 @@ export function AppGeneralSettings() {
               : 'Stops this computer from sleeping on its own while an agent here is working. Closing the lid still puts your computer to sleep.'
           }
           checked={keepAwake}
-          onChange={toggleKeepAwake}
+          onChange={() => void setKeepAwake(!keepAwake)}
         >
           {keepAwake && awakeStatus && <KeepAwakeLine status={awakeStatus} />}
         </ToggleRow>
@@ -288,7 +284,7 @@ export function AppGeneralSettings() {
             label="Show in menu bar while agents work"
             description="Lists what runs on each machine, and stops it all from there."
             checked={menuBar}
-            onChange={toggleMenuBar}
+            onChange={() => void setMenuBar(!menuBar)}
           />
         )}
         {IS_MAC && (
@@ -296,7 +292,7 @@ export function AppGeneralSettings() {
             label="Start at login"
             description="Starts Ouijit's background service when you log in, so chats come back after a restart."
             checked={startAtLogin}
-            onChange={toggleStartAtLogin}
+            onChange={() => void setStartAtLogin(!startAtLogin)}
           />
         )}
         {IS_MAC && <FileAccessRow />}
@@ -313,23 +309,27 @@ export function AppGeneralSettings() {
 }
 
 export function AppAppearanceSettings() {
-  const [fontFamily, setFontFamily] = useStored('', async () => (await readSetting('terminal:font-family')) ?? '');
-  const [fontSize, setFontSize] = useStored<number | null>(null, async () => {
-    const parsed = parseFloat(((await readSetting('terminal:font-size')) ?? '').trim());
-    return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
-  });
+  const [fontFamily, setFontFamily] = useSetting(
+    'terminal:font-family',
+    (stored) => stored ?? '',
+    (value) => value,
+  );
+  const [fontSize, setFontSize] = useSetting<number | null>(
+    'terminal:font-size',
+    (stored) => {
+      const parsed = parseFloat((stored ?? '').trim());
+      return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+    },
+    (value) => (value == null ? '' : String(value)),
+  );
 
   const commitFontFamily = async (value: string) => {
     const trimmed = value.trim();
-    setFontFamily(trimmed);
-    setTerminalFontFamily(trimmed || null);
-    await window.api.globalSettings.set('terminal:font-family', trimmed);
+    if (await setFontFamily(trimmed)) setTerminalFontFamily(trimmed || null);
   };
 
   const commitFontSize = async (value: number | null) => {
-    setFontSize(value);
-    setTerminalFontSize(value);
-    await window.api.globalSettings.set('terminal:font-size', value == null ? '' : String(value));
+    if (await setFontSize(value)) setTerminalFontSize(value);
   };
 
   return (

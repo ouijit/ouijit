@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { saveSetting } from '../services/saveSetting';
 import {
   defaultShortcut,
   formatShortcut,
@@ -25,9 +26,12 @@ const resolved = (overrides: ShortcutOverrides) => ({ overrides, keys: resolveSh
 export const useShortcutStore = create<ShortcutStore>()((set, get) => ({
   ...resolved({}),
   assign: (id, shortcut) => {
-    const overrides = withShortcut(get().overrides, id, shortcut, isMac);
+    const before = get().overrides;
+    const overrides = withShortcut(before, id, shortcut, isMac);
     set(resolved(overrides));
-    void window.api.globalSettings.set(SETTING_KEY, JSON.stringify(overrides));
+    void saveSetting(SETTING_KEY, JSON.stringify(overrides)).then((saved) => {
+      if (!saved) set(resolved(before));
+    });
   },
   reset: (id) => get().assign(id, defaultShortcut(id, isMac)),
 }));

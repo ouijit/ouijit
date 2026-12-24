@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { saveSetting } from '../services/saveSetting';
 import { useShallow } from 'zustand/react/shallow';
 import log from 'electron-log/renderer';
 import {
@@ -60,15 +61,13 @@ export const useExperimentalStore = create<ExperimentalStore>()((set, get) => ({
     set((s) => ({
       flagsByProject: { ...s.flagsByProject, [projectPath]: next },
     }));
-    try {
-      await window.api.globalSettings.set(experimentalStorageKey(projectPath), JSON.stringify(next));
-    } catch (error) {
-      experimentalLog.error('failed to persist flag', {
-        projectPath,
-        name,
-        error: error instanceof Error ? error.message : String(error),
-      });
-    }
+    if (await saveSetting(experimentalStorageKey(projectPath), JSON.stringify(next))) return;
+    set((s) => ({
+      flagsByProject: {
+        ...s.flagsByProject,
+        [projectPath]: { ...s.flagsByProject[projectPath], [name]: current[name] },
+      },
+    }));
   },
 }));
 

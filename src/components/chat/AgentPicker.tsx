@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { MenuItem, MenuPopover } from '../ui/Menu';
 import { SettingsTrigger } from '../ui/SettingsTrigger';
+import { saveSetting } from '../../services/saveSetting';
 import { SettingsRow, ToggleRow } from '../ui/SettingsRows';
 import { CHAT_AGENT_LABELS, CHAT_SETTING_KEYS } from '../../chat/preferences';
 import { CHAT_AGENT_IDS, type ChatAgentId } from '../../chat/model';
@@ -102,10 +103,9 @@ export function AgentPicker({
           label="Ask before Pi runs tools"
           description="Pi runs tools without asking. This adds an approval before each one, in chat."
           checked={piApprovals}
-          onChange={() => {
+          onChange={async () => {
             const next = !piApprovals;
-            setPiApprovals(next);
-            void window.api.globalSettings.set(CHAT_SETTING_KEYS.piApprovals, next ? '1' : '');
+            if (await saveSetting(CHAT_SETTING_KEYS.piApprovals, next ? '1' : '')) setPiApprovals(next);
           }}
         />
       )}
@@ -119,7 +119,7 @@ export function AgentPicker({
             placeholder="gemini --experimental-acp"
             value={acpCommand}
             onChange={(event) => setAcpCommand(event.target.value)}
-            onBlur={() => void window.api.globalSettings.set(CHAT_SETTING_KEYS.acpCommand, acpCommand.trim())}
+            onBlur={() => void saveSetting(CHAT_SETTING_KEYS.acpCommand, acpCommand.trim())}
           />
         </SettingsRow>
       )}
