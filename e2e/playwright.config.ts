@@ -10,7 +10,7 @@ export default defineConfig({
   // Every test launches its own app, with its own userData, home and window.
   fullyParallel: true,
   workers: process.env.CI ? 3 : 6,
-  reporter: [['list']],
+  reporter: [['list'], ...(process.env.OUIJIT_E2E_RECORDINGS ? [['./affected/reporter.mjs'] as const] : [])],
   outputDir: './results',
   use: {
     trace: 'on-first-retry',

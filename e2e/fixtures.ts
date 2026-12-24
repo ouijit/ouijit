@@ -199,9 +199,11 @@ export async function launchApp(
   if (process.env.OUIJIT_E2E_XVFB === '1') display ??= ownDisplay();
   // A relaunch into the same userData would otherwise find the last run's token.
   fs.rmSync(apiCredentialsPath(userDataDir), { force: true });
+  const recording = recordingFile();
   const app = await _electron.launch({
     executablePath: process.env.OUIJIT_E2E_ELECTRON,
     args: [
+      ...(recording ? ['-r', path.join(__dirname, 'affected', 'recorder.cjs')] : []),
       path.resolve(__dirname, '..', '.vite-e2e', 'build', 'main.cjs'),
       '--no-sandbox',
       '--use-mock-keychain',
@@ -215,12 +217,43 @@ export async function launchApp(
       OUIJIT_E2E: '1',
       OUIJIT_E2E_STUB_AGENTS: '1',
       ...(display && { DISPLAY: await display }),
+      ...(recording && { OUIJIT_E2E_RECORDING: recording }),
       ...env,
     },
   });
-  app.on('window', (page) => void fastAnimations(page).catch(() => {}));
+  eachWindow(app, (page) => void fastAnimations(page).catch(() => {}));
+  if (recording) keepRecording(app);
   if (process.platform === 'darwin') await useOwnTrash(app, path.join(userDataDir, 'trash'));
   return app;
+}
+
+/** The first window can be open already by the time a launch is answered. */
+function eachWindow(app: ElectronApplication, visit: (page: Page) => void): void {
+  app.windows().forEach(visit);
+  app.on('window', visit);
+}
+
+/** Where this launch says what it ran, for `affected/passes.mjs`. */
+function recordingFile(): string | null {
+  const recordings = process.env.OUIJIT_E2E_RECORDINGS;
+  if (!recordings) return null;
+  const dir = path.join(recordings, base.info().testId);
+  fs.mkdirSync(dir, { recursive: true });
+  return path.join(dir, `${fs.readdirSync(dir).length}.jsonl`);
+}
+
+/** What a page ran is lost once it goes, so it is asked for just before. */
+function keepRecording(app: ElectronApplication): void {
+  const take = () => app.evaluate(() => (globalThis as any).takeRecording()).catch(() => {});
+  const before = <T extends object, K extends keyof T>(target: T, method: K) => {
+    const original = target[method] as (...args: unknown[]) => Promise<unknown>;
+    target[method] = (async (...args: unknown[]) => {
+      await take();
+      return original.apply(target, args);
+    }) as T[K];
+  };
+  before(app, 'close');
+  eachWindow(app, (page) => before(page, 'reload'));
 }
 
 /**

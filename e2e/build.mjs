@@ -6,9 +6,11 @@
  */
 import { build } from 'vite';
 import { builtinModules } from 'node:module';
+import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const external = [
   'electron',
@@ -28,6 +30,80 @@ const outputs = [
   'dist-cli/ouijit.js',
   `${outRoot}/build/cli/ouijit.js`,
 ];
+
+const parts = {
+  cli: () => import('../scripts/build-cli.mjs'),
+  main: async () => {
+    await build({
+      configFile: 'vite.main.config.mts',
+      build: {
+        outDir: `${outRoot}/build`,
+        emptyOutDir: false,
+        lib: {
+          entry: 'src/main.ts',
+          fileName: () => '[name].cjs',
+          formats: ['cjs'],
+        },
+        rolldownOptions: {
+          external: [...external, 'node-pty', 'koffi'],
+        },
+        minify: false,
+        copyPublicDir: false,
+      },
+      define: {
+        MAIN_WINDOW_VITE_DEV_SERVER_URL: 'undefined',
+        MAIN_WINDOW_VITE_NAME: JSON.stringify('main_window'),
+      },
+      resolve: {
+        conditions: ['node'],
+        mainFields: ['module', 'jsnext:main', 'jsnext'],
+      },
+    });
+    await build({
+      configFile: 'vite.preload.config.mts',
+      build: {
+        outDir: `${outRoot}/build`,
+        emptyOutDir: false,
+        lib: {
+          entry: 'src/preload.ts',
+          fileName: () => '[name].cjs',
+          formats: ['cjs'],
+        },
+        rolldownOptions: {
+          external,
+        },
+        minify: false,
+      },
+    });
+  },
+  renderer: async () => {
+    await build({
+      configFile: 'vite.renderer.config.mts',
+      root: '.',
+      // Relative, as the window loads from a file.
+      base: './',
+      build: {
+        outDir: `${outRoot}/renderer/main_window`,
+        emptyOutDir: true,
+        minify: false,
+        reportCompressedSize: false,
+        // The same names from one build to the next, for affected/passes.mjs to compare.
+        rolldownOptions: {
+          output: {
+            entryFileNames: 'assets/[name].js',
+            chunkFileNames: 'assets/[name].js',
+            assetFileNames: 'assets/[name][extname]',
+          },
+        },
+      },
+    });
+  },
+};
+
+if (process.argv[2]) {
+  await parts[process.argv[2]]();
+  process.exit(0);
+}
 
 const inputs = [
   'src',
@@ -84,64 +160,17 @@ console.log(
 // Before building, so a build killed partway is redone on the next run.
 fs.rmSync(hashFile, { force: true });
 
-await import('../scripts/build-cli.mjs');
-
-// Build main process
-await build({
-  configFile: 'vite.main.config.mts',
-  build: {
-    outDir: `${outRoot}/build`,
-    emptyOutDir: false,
-    lib: {
-      entry: 'src/main.ts',
-      fileName: () => '[name].cjs',
-      formats: ['cjs'],
-    },
-    rolldownOptions: {
-      external: [...external, 'node-pty', 'koffi'],
-    },
-    minify: false,
-    copyPublicDir: false,
-  },
-  define: {
-    MAIN_WINDOW_VITE_DEV_SERVER_URL: 'undefined',
-    MAIN_WINDOW_VITE_NAME: JSON.stringify('main_window'),
-  },
-  resolve: {
-    conditions: ['node'],
-    mainFields: ['module', 'jsnext:main', 'jsnext'],
-  },
-});
-
-// Build preload
-await build({
-  configFile: 'vite.preload.config.mts',
-  build: {
-    outDir: `${outRoot}/build`,
-    emptyOutDir: false,
-    lib: {
-      entry: 'src/preload.ts',
-      fileName: () => '[name].cjs',
-      formats: ['cjs'],
-    },
-    rolldownOptions: {
-      external,
-    },
-    minify: false,
-  },
-});
-
-// Build renderer (base './' so assets use relative paths for file:// loading)
-await build({
-  configFile: 'vite.renderer.config.mts',
-  root: '.',
-  base: './',
-  build: {
-    outDir: `${outRoot}/renderer/main_window`,
-    emptyOutDir: true,
-    minify: false,
-  },
-});
+// Each in its own process, as the bundler's plugins keep one thread busy.
+await Promise.all(
+  Object.keys(parts).map(
+    (part) =>
+      new Promise((resolve, reject) => {
+        const child = spawn(process.execPath, [fileURLToPath(import.meta.url), part], { stdio: 'inherit' });
+        child.once('error', reject);
+        child.once('exit', (code) => (code === 0 ? resolve() : reject(new Error(`Building the ${part} failed`))));
+      }),
+  ),
+);
 
 // A packaged app finds its CLI beside main.js, and hands that path to every
 // session it starts; without a copy there, `ouijit` fails in every terminal
