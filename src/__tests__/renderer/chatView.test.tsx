@@ -1,7 +1,9 @@
-import { describe, test, expect, beforeEach, vi } from 'vitest';
+import { describe, test, expect, beforeEach, onTestFinished, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor, act, within } from '@testing-library/react';
 
 import { ChatView } from '../../components/chat/ChatView';
+import { ChatSettingsSection } from '../../components/chat/ChatSettingsSection';
+import { applyChatSettings } from '../../components/chat/chatActions';
 import { useChatStore, listenForChatEvents } from '../../stores/chatStore';
 import { useHomeChatStore } from '../../stores/homeChatStore';
 import {
@@ -167,9 +169,81 @@ const NODES: ChatNode[] = [
 
 beforeEach(async () => {
   useChatStore.setState({ sessions: {}, setup: {}, drafts: {} });
+  useHomeChatStore.setState(useHomeChatStore.getInitialState());
+  vi.mocked(window.api.globalSettings.get).mockResolvedValue(undefined);
+  vi.mocked(window.api.globalSettings.set).mockResolvedValue({ success: true });
 });
 
 describe('chat view', () => {
+  test('the send key chosen in settings decides what Enter does, and Shift+Enter always adds a line', async () => {
+    const stored = new Map<string, string>();
+    vi.mocked(window.api.globalSettings.get).mockImplementation(async (key) => stored.get(key));
+    vi.mocked(window.api.globalSettings.set).mockImplementation(async (key, value) => {
+      stored.set(key, value);
+      return { success: true };
+    });
+    // jsdom has no execCommand; this is what the browser does with the one the composer uses.
+    document.execCommand = (_command, _ui, text) => {
+      const field = document.activeElement as HTMLTextAreaElement;
+      fireEvent.change(field, { target: { value: field.value + text } });
+      return true;
+    };
+    onTestFinished(() => void Reflect.deleteProperty(document, 'execCommand'));
+    fakeHost(INFO, []);
+    useChatStore.getState().adopt(await window.api.chat.snapshot(ID)!);
+    useHomeChatStore.setState({ enabled: true });
+    render(
+      <>
+        <ChatSettingsSection />
+        <ChatView cardId={ID} />
+      </>,
+    );
+    const composer = screen.getByLabelText('Message') as HTMLTextAreaElement;
+    const press = (value: string, keys: object = {}) => {
+      vi.mocked(window.api.chat.prompt).mockClear();
+      composer.focus();
+      fireEvent.change(composer, { target: { value } });
+      // False when the composer took the key, true when it was left to the textarea.
+      return fireEvent.keyDown(composer, { key: 'Enter', ...keys });
+    };
+    const expectSent = (text: string) =>
+      waitFor(() =>
+        expect(window.api.chat.prompt).toHaveBeenCalledWith(ID, { text, attachments: [], typed: true }, 'auto'),
+      );
+    const expectLineAdded = (text: string) => {
+      expect(composer.value).toBe(`${text}\n`);
+      expect(window.api.chat.prompt).not.toHaveBeenCalled();
+    };
+    const shiftNeverSends = () => {
+      expect(press('one', { shiftKey: true })).toBe(true);
+      expect(window.api.chat.prompt).not.toHaveBeenCalled();
+      press('two', { shiftKey: true, ctrlKey: true });
+      expectLineAdded('two');
+    };
+
+    shiftNeverSends();
+    press('plain');
+    await expectSent('plain');
+    press('with the modifier', { ctrlKey: true });
+    await expectSent('with the modifier');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Choose what sends a message' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Ctrl Enter' }));
+    expect(screen.getByText('Enter adds a line.')).toBeTruthy();
+
+    shiftNeverSends();
+    expect(press('plain')).toBe(true);
+    expect(window.api.chat.prompt).not.toHaveBeenCalled();
+    press('with the modifier', { ctrlKey: true });
+    await expectSent('with the modifier');
+    press('/comp');
+    await expectSent('/compact');
+
+    useHomeChatStore.setState({ sendKey: 'enter' });
+    await applyChatSettings();
+    expect(useHomeChatStore.getState().sendKey).toBe('mod-enter');
+  });
+
   test('renders the transcript, answers an approval, and sends what is typed — commands included', async () => {
     const host = fakeHost(INFO, NODES);
     listenForChatEvents();

@@ -52,6 +52,11 @@ interface CanvasStoreActions {
 
 type CanvasStore = CanvasStoreState & CanvasStoreActions;
 
+/** The first selected node, when the canvas has several selected. */
+export function selectedNodeId(state: CanvasStoreState, projectPath: string): string | undefined {
+  return state.canvasByProject[projectPath]?.nodes.find((n) => n.selected)?.id;
+}
+
 // ── Constants ────────────────────────────────────────────────────────
 
 const DEFAULT_NODE_WIDTH = 740;
