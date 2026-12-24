@@ -14,7 +14,12 @@ export function hiddenElectron(): string {
   const version = fs.readFileSync(path.join(path.dirname(app), 'version'), 'utf8').trim();
   const cache = path.resolve(__dirname, '..', '.vite-e2e', `electron-${version}`);
   const hidden = path.join(cache, path.relative(path.dirname(app), stock));
-  if (fs.existsSync(hidden)) return hidden;
+  if (fs.existsSync(hidden)) {
+    const info = fs.readFileSync(path.join(cache, path.basename(app), 'Contents', 'Info.plist'), 'utf8');
+    if (!/<key>LSUIElement<\/key>\s*<true\/>/.test(info))
+      throw new Error(`${cache} would show in the Dock. Delete it.`);
+    return hidden;
+  }
 
   // Made aside and moved into place, as another run may be making it too.
   const making = fs.mkdtempSync(`${cache}-`);

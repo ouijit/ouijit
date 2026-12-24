@@ -2,7 +2,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { guardHolders } from '../src/__tests__/holderLeaks';
-import { hiddenElectron } from './hiddenElectron';
+import { holdBuild, launchableElectron } from './launchable';
 import { makeTemplateRepo } from './templateRepo';
 
 const realRoot = path.join(os.homedir(), 'Ouijit', 'worktrees');
@@ -32,18 +32,23 @@ function gitdirOf(worktree: string): string | null {
 // same time, so only a worktree of one of this run's repos counts as a leak.
 // Workers inherit OUIJIT_E2E_RUN_DIR, and createTestRepo makes repos under it.
 export default function globalSetup(): () => Promise<void> {
+  const releaseBuild = holdBuild();
+  try {
+    launchableElectron();
+  } catch (error) {
+    releaseBuild();
+    throw error;
+  }
   const holders = guardHolders('ouijit-e2e-run-');
   const runDir = holders.runDir;
   process.env.OUIJIT_E2E_RUN_DIR = runDir;
   makeTemplateRepo(runDir);
-  if (process.platform === 'darwin' && process.env.OUIJIT_E2E_HEADFUL !== '1') {
-    process.env.OUIJIT_E2E_ELECTRON = hiddenElectron();
-  }
   const before = worktreeDirs();
   return async () => {
     const leaked = [...worktreeDirs()].filter(
       (dir) => !before.has(dir) && gitdirOf(dir)?.startsWith(runDir + path.sep),
     );
+    releaseBuild();
     await holders.teardown();
     if (leaked.length > 0) {
       throw new Error(`The e2e run left worktrees in ${realRoot}:\n${leaked.join('\n')}`);

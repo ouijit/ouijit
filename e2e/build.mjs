@@ -184,6 +184,29 @@ function staleParts() {
   );
 }
 
+const isLive = (pid) => {
+  try {
+    return process.kill(Number(pid), 0);
+  } catch {
+    return false;
+  }
+};
+
+// One build at a time: another could still be writing the app after this one is done and tests launch it.
+const lock = `${outRoot}/building`;
+fs.mkdirSync(outRoot, { recursive: true });
+for (;;) {
+  try {
+    fs.writeFileSync(lock, String(process.pid), { flag: 'wx' });
+    break;
+  } catch {
+    const holder = fs.existsSync(lock) && fs.readFileSync(lock, 'utf8');
+    if (holder && !isLive(holder)) fs.rmSync(lock, { force: true });
+    else await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+}
+process.on('exit', () => fs.rmSync(lock, { force: true }));
+
 const stale = staleParts();
 if (stale.length === 0) {
   console.log('E2E build up to date, skipping. Set E2E_FORCE_BUILD=1 to rebuild.');
@@ -191,8 +214,17 @@ if (stale.length === 0) {
 }
 
 console.log(`Building the e2e app: ${stale.join(', ')}.`);
-// Before building, so a build killed partway is redone on the next run.
-fs.rmSync(builtFrom, { force: true });
+// Gone while building, which tests refuse to start without, so a build killed partway is redone too.
+const setAside = `${outRoot}/inputs.before.json`;
+if (fs.existsSync(builtFrom)) fs.renameSync(builtFrom, setAside);
+const running = `${outRoot}/running`;
+const runs = fs.existsSync(running) ? fs.readdirSync(running) : [];
+for (const pid of runs) if (!isLive(pid)) fs.rmSync(`${running}/${pid}`, { force: true });
+if (runs.some(isLive)) {
+  if (fs.existsSync(setAside)) fs.renameSync(setAside, builtFrom);
+  console.error('Tests are running from the e2e build, so it cannot change. Try again once they are done.');
+  process.exit(1);
+}
 
 // Each in its own process, as the bundler's plugins keep one thread busy.
 await Promise.all(
@@ -207,3 +239,4 @@ await Promise.all(
 );
 
 fs.writeFileSync(builtFrom, JSON.stringify(now));
+fs.rmSync(setAside, { force: true });
