@@ -4,6 +4,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 
 const modifier = process.platform === 'darwin' ? 'Meta' : 'Control';
+const diffKey = process.platform === 'darwin' ? 'd' : 'Shift+d';
 
 const front = (appPage: Page) => appPage.locator('.project-card--active').getAttribute('data-pty-id');
 const order = (appPage: Page): Promise<string[]> =>
@@ -85,10 +86,10 @@ test('the sidebar navigates: a board from its project row, a terminal from the b
     await expect(appPage.locator('.project-card')).toHaveCount(3);
     expect((await display(appPage, shell)).taskId).toBe((await display(appPage, t1)).taskId);
 
-    // ⌘D and ⌘P act on the terminal in front.
-    await pressInTerminal(appPage, 'd');
+    // The diff's key and ⌘P act on the terminal in front.
+    await pressInTerminal(appPage, diffKey);
     await expect.poll(async () => (await display(appPage, shell)).diffPanelOpen).toBe(true);
-    await appPage.keyboard.press(`${modifier}+d`);
+    await appPage.keyboard.press(`${modifier}+${diffKey}`);
     await expect.poll(async () => (await display(appPage, shell)).diffPanelOpen).toBe(false);
     await pressInTerminal(appPage, 'p');
     await expect

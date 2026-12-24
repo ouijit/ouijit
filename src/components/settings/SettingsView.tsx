@@ -11,6 +11,7 @@ import { SettingsTrigger } from '../ui/SettingsTrigger';
 import { AppAppearanceSettings, AppGeneralSettings } from './AppSettingsSections';
 import { ChatSettingsSection } from '../chat/ChatSettingsSection';
 import { LinearSettingsSection } from '../LinearSettingsSection';
+import { ShortcutSettings } from './ShortcutSettings';
 import { TrashSettingsSection } from './TrashSettingsSection';
 import {
   ProjectGeneralSettings,
@@ -25,6 +26,7 @@ import {
 const APP_SECTIONS = {
   General: { icon: 'sliders-horizontal', render: () => <AppGeneralSettings /> },
   Appearance: { icon: 'palette', render: () => <AppAppearanceSettings /> },
+  Shortcuts: { icon: 'keyboard', render: () => <ShortcutSettings /> },
   Chat: { icon: 'chat-circle', render: () => <ChatSettingsSection /> },
   Integrations: { icon: 'plugs-connected', render: () => <LinearSettingsSection /> },
   Trash: { icon: 'trash', render: () => <TrashSettingsSection /> },

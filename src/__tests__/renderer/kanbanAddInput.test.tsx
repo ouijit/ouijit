@@ -12,6 +12,7 @@ import { render, fireEvent, screen, act } from '@testing-library/react';
 import { KanbanAddInput, focusKanbanAddInput } from '../../components/kanban/KanbanAddInput';
 import { useComposerStore } from '../../stores/composerStore';
 import { useAppStore } from '../../stores/appStore';
+import { useShortcutStore } from '../../stores/shortcutStore';
 import { openTaskComposer } from '../../utils/openTaskComposer';
 
 /** The platform modifier the app binds to, mirrored so these run on any host. */
@@ -157,6 +158,15 @@ describe('KanbanAddInput', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
     expect(getTitle()).toBeNull();
     expect(getRest()!.textContent).toContain('New task');
+  });
+
+  it('shows the key New task is on, and none when it has none', () => {
+    render(<KanbanAddInput onAdd={vi.fn()} />);
+    act(() => useShortcutStore.getState().assign('new-task', 'F6'));
+    expect(getRest()!.textContent).toBe('+New taskF6');
+    act(() => useShortcutStore.getState().assign('new-task', null));
+    expect(getRest()!.textContent).toBe('+New task');
+    act(() => useShortcutStore.getState().reset('new-task'));
   });
 
   it('shares one draft between the inline form and the expanded sheet', async () => {

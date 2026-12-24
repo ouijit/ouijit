@@ -480,9 +480,7 @@ function ProjectsTree({ onCloneSelect }: { onCloneSelect: (projectPath: string) 
     }),
   );
 
-  const [orderedPaths, setOrderedPaths] = useState<string[]>([]);
-  useEffect(() => setOrderedPaths(projects.map((p) => p.path)), [projects]);
-  const projectMap = useMemo(() => new Map(projects.map((p) => [p.path, p])), [projects]);
+  const orderedPaths = useMemo(() => projects.map((p) => p.path), [projects]);
 
   const loadedFlags = useExperimentalStore((s) => s.flagsByProject);
   useEffect(() => {
@@ -497,14 +495,14 @@ function ProjectsTree({ onCloneSelect }: { onCloneSelect: (projectPath: string) 
       const { active, over } = event;
       if (!over || active.id === over.id) return;
       const next = arrayMove(
-        orderedPaths,
+        projects,
         orderedPaths.indexOf(active.id as string),
         orderedPaths.indexOf(over.id as string),
       );
-      setOrderedPaths(next);
-      void window.api.reorderProjects(next);
+      useAppStore.getState().setProjects(next);
+      void window.api.reorderProjects(next.map((p) => p.path));
     },
-    [orderedPaths],
+    [orderedPaths, projects],
   );
 
   return (
@@ -516,10 +514,9 @@ function ProjectsTree({ onCloneSelect }: { onCloneSelect: (projectPath: string) 
       )}
       <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
         <SortableContext items={orderedPaths} strategy={verticalListSortingStrategy}>
-          {orderedPaths.map((path) => {
-            const project = projectMap.get(path);
-            return project ? <ProjectGroup key={path} project={project} /> : null;
-          })}
+          {projects.map((project) => (
+            <ProjectGroup key={project.path} project={project} />
+          ))}
         </SortableContext>
       </DndContext>
       {cloningPaths.map((path) => (

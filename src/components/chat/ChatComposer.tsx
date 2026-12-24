@@ -31,6 +31,8 @@ import {
 } from '../../chat/model';
 import { fileIcon, isImage, previewOf } from './MessageAttachments';
 import type { ChatDelivery } from '../../chat/startOptions';
+import { useShortcutText } from '../../stores/shortcutStore';
+import { pressed } from '../../hooks/useShortcuts';
 
 const MIME_BY_EXTENSION: Record<string, string> = {
   png: 'image/png',
@@ -367,6 +369,7 @@ export function ChatComposer({
   const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
   const [commandIndex, setCommandIndex] = useState(0);
   const [terminalCommand, setTerminalCommand] = useState<string | null>(null);
+  const stopKey = useShortcutText('stop-agent');
   const textarea = useRef<HTMLTextAreaElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const busy = info.status === 'running' || info.status === 'awaiting';
@@ -454,6 +457,17 @@ export function ChatComposer({
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    // Held with another key it may be the one that stops the agent.
+    const plainEscape = event.key === 'Escape' && !event.metaKey && !event.ctrlKey && !event.altKey;
+    const stops = busy && caps.interrupt && pressed(event.nativeEvent, 'stop-agent');
+    const stop = () => {
+      event.preventDefault();
+      void window.api.chat.interrupt(cardId).catch(report);
+    };
+    if (stops && !plainEscape) {
+      stop();
+      return;
+    }
     if (selected) {
       if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
         event.preventDefault();
@@ -461,7 +475,7 @@ export function ChatComposer({
         setCommandIndex((index) => (Math.min(index, items.length - 1) + step + items.length) % items.length);
         return;
       }
-      if (event.key === 'Escape') {
+      if (plainEscape) {
         event.preventDefault();
         setDismissedFor(draft);
         return;
@@ -489,13 +503,12 @@ export function ChatComposer({
       event.preventDefault();
       if (caps.rewind && info.status === 'idle') useChatStore.getState().startEdit(cardId, last);
       else setDraft(cardId, last.text);
-    } else if (event.key === 'Escape' && editing) {
+    } else if (plainEscape && editing) {
       event.preventDefault();
       useChatStore.getState().endEdit(cardId);
       setAttachments([]);
-    } else if (event.key === 'Escape' && busy && caps.interrupt) {
-      event.preventDefault();
-      void window.api.chat.interrupt(cardId).catch(report);
+    } else if (stops) {
+      stop();
     }
   };
 
@@ -686,7 +699,7 @@ export function ChatComposer({
           <button
             type="button"
             aria-label="Stop"
-            title="Stop (Esc)"
+            title={stopKey ? `Stop (${stopKey})` : 'Stop'}
             className="p-1.5 rounded-full bg-ink/[0.08] text-text-primary hover:bg-ink/[0.14] transition-colors duration-100"
             onClick={() => void window.api.chat.interrupt(cardId).catch(report)}
           >

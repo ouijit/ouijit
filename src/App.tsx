@@ -42,6 +42,7 @@ import { installCliAskListener } from './services/cliAskListener';
 import { listenForDecisions } from './services/decisions';
 import { installHookStatusListener } from './services/hookStatusListener';
 import { useUIStore, hydrateUIPreferences } from './stores/uiStore';
+import { hydrateShortcuts } from './stores/shortcutStore';
 import log from 'electron-log/renderer';
 import type { LastSessionSnapshot } from './types';
 
@@ -196,6 +197,7 @@ export function App() {
       await Promise.all([
         useAppStore.getState().loadHomeRecents(),
         hydrateUIPreferences(),
+        hydrateShortcuts(),
         reconnectOrphanedSessions().then(() => reconnectChatSessions()),
       ]);
       if (snapshot) await restoreProjectChats(snapshot);

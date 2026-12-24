@@ -137,12 +137,6 @@ function setupTerminalAppHotkeys(terminal: XTerminal, writeToPty: (data: string)
       if (event.shiftKey && (key === 'arrowleft' || key === 'arrowright')) {
         return false;
       }
-
-      // App hotkeys that should pass through to hotkeys-js
-      const appHotkeys = ['n', 't', 'b', 'i', 'p', 'd', 's', 'w', 'k', '1', '2', '3', '4', '5', '6', '7', '8', '9'];
-      if (appHotkeys.includes(key)) {
-        return false;
-      }
     }
 
     return true;
