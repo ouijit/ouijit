@@ -84,6 +84,8 @@
     "eslint-plugin-import-x": "^4.18.1",
     "eslint-plugin-react-hooks": "^7.1.1",
     "jsdom": "^31.0.0",
+    "oxfmt": "^0.84.0",
+    "oxlint": "^1.99.0",
     "patch-package": "^8.0.1",
     "postcss": "^8.5.32",
     "prettier": "^3.9.10",
