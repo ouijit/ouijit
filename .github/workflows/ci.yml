@@ -21,7 +21,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        # The launch test times the app, so it has a runner to itself.
+        part:
+          - { name: launch, run: --project longest }
+          - { name: 1, run: --project rest --shard 1/3 }
+          - { name: 2, run: --project rest --shard 2/3 }
+          - { name: 3, run: --project rest --shard 3/3 }
+    name: e2e (${{ matrix.part.name }})
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -33,10 +39,10 @@ jobs:
           node node_modules/electron/install.js & electron=$!
           node e2e/build.mjs
           wait $electron
-      - run: npm run test:e2e:ci -- --shard ${{ matrix.shard }}/${{ strategy.job-total }}
+      - run: npm run test:e2e:ci -- ${{ matrix.part.run }}
       - if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: e2e-results-${{ matrix.shard }}
+          name: e2e-results-${{ matrix.part.name }}
           path: e2e/results
           if-no-files-found: ignore
