@@ -242,13 +242,16 @@ function recordingFile(): string | null {
   return path.join(dir, `${fs.readdirSync(dir).length}.jsonl`);
 }
 
-/** What a page ran is lost once it goes, so it is asked for just before. */
+/** What a page ran is lost once it goes, so call this before a test closes a window itself. */
+export async function takeRecording(app: ElectronApplication): Promise<void> {
+  await app.evaluate(() => (globalThis as any).takeRecording?.()).catch(() => {});
+}
+
 function keepRecording(app: ElectronApplication): void {
-  const take = () => app.evaluate(() => (globalThis as any).takeRecording()).catch(() => {});
   const before = <T extends object, K extends keyof T>(target: T, method: K) => {
     const original = target[method] as (...args: unknown[]) => Promise<unknown>;
     target[method] = (async (...args: unknown[]) => {
-      await take();
+      await takeRecording(app);
       return original.apply(target, args);
     }) as T[K];
   };

@@ -1,4 +1,4 @@
-import { test, expect, createTestRepo, enterProject, openBoard, shellReady } from './fixtures';
+import { test, expect, createTestRepo, enterProject, openBoard, shellReady, takeRecording } from './fixtures';
 import type { Page, Locator, ElectronApplication } from '@playwright/test';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -203,15 +203,17 @@ test('terminal reconnect after reload does not produce % artifacts', async ({ ap
   await expect(appPage.locator('.terminal-xterm-container').first()).toBeAttached({ timeout: 5_000 });
 
   await expect.poll(shellText).toContain('RECONNECT_MARKER');
-  await appPage.clock.fastForward(3_000);
-  // The shell reads this after any resize sent before it, so what it redrew is on screen once this is.
   await appPage.locator('.terminal-xterm-container').first().click();
-  await appPage.keyboard.type('SETTLED');
-  await expect.poll(shellText).toContain('SETTLED');
+  // The shell reads what is typed after any resize sent before it, so what it redrew is on screen once this is.
+  await appPage.keyboard.type('BEFORE');
+  await expect.poll(shellText).toContain('BEFORE');
+  await appPage.clock.fastForward(3_000);
+  await appPage.keyboard.type('AFTER');
+  await expect.poll(shellText).toContain('AFTER');
   const terminalText = await shellText();
 
-  // The marker should be present (reconnection replayed the buffer)
-  expect(terminalText).toContain('RECONNECT_MARKER');
+  // Both the command and what it printed are there (reconnection replayed the buffer, and nothing drew over it)
+  expect(terminalText.split('RECONNECT_MARKER')).toHaveLength(3);
 
   // Count '%' characters that appear as PROMPT_EOL_MARK (full-width-padded lines)
   // These appear as '%' followed by spaces filling the rest of the line
@@ -611,6 +613,7 @@ test('about: opens a window when the last one was closed', async ({ appPage, ele
 
   await expect(appPage.getByText('Start a project')).toBeVisible({ timeout: 10_000 });
 
+  await takeRecording(electronApp);
   await electronApp.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.close());
   await expect
     .poll(() => electronApp.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length), { timeout: 8_000 })

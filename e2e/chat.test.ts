@@ -151,26 +151,32 @@ function sampleFrames(page: Page, id: string) {
           }
         });
         observer.observe(turns.parentElement!);
-        let settledAt: number | null = null;
-        const tick = async () => {
+        let over = false;
+        const tick = () => {
           frames.push({
             said: [...document.querySelectorAll('.chat-turns .chat-said-in')].map((e) => e.textContent?.length ?? 0),
-            working: document.querySelector('[aria-label="Working"]') !== null,
+            working: turns.querySelector('[aria-label="Working"]') !== null,
             overflow: scroller.scrollHeight > scroller.clientHeight,
           });
+          if (!over) return void requestAnimationFrame(tick);
+          observer.disconnect();
+          resolve({ frames, gaps });
+        };
+        requestAnimationFrame(tick);
+
+        let settledAt: number | null = null;
+        const watch = async () => {
           const snapshot = await window.api.chat.snapshot(cid);
           const full = snapshot?.nodes
             .filter((n) => n.kind === 'assistant_message')
             .reduce((sum, n) => sum + ('text' in n ? n.text.length : 0), 0);
-          const shown = frames.at(-1)!.said.reduce((a, b) => a + b, 0);
+          const shown = frames.at(-1)?.said.reduce((a, b) => a + b, 0) ?? 0;
           const settled = snapshot?.info.status === 'idle' && full && shown >= full * 0.98;
           settledAt = settled ? (settledAt ?? performance.now()) : null;
-          if (settledAt !== null && performance.now() - settledAt > 350) {
-            observer.disconnect();
-            resolve({ frames, gaps });
-          } else requestAnimationFrame(() => void tick());
+          over = settledAt !== null && performance.now() - settledAt > 350;
+          if (!over) setTimeout(() => void watch(), 50);
         };
-        requestAnimationFrame(() => void tick());
+        void watch();
       }),
     id,
   );
@@ -227,9 +233,11 @@ test('turn: one line while Chat works, then what it says in order, its work fold
     frame.said.forEach((length, i) => expect(length).toBeGreaterThanOrEqual(before[i] ?? 0));
   }
 
-  // It arrives over time, not in one frame.
-  const growth = frames.map((f) => f.said.reduce((a, b) => a + b, 0)).filter((n, i, all) => i > 0 && n > all[i - 1]);
+  // It arrives over time and evenly, not in one frame or a chunk at a time.
+  const totals = frames.map((f) => f.said.reduce((a, b) => a + b, 0));
+  const growth = totals.map((n, i) => n - (totals[i - 1] ?? 0)).filter((grew) => grew > 0);
   expect(growth.length).toBeGreaterThan(20);
+  expect(Math.max(...growth)).toBeLessThan(100);
 
   // Once it outgrows the window, the page stays at the bottom every time it grows.
   expect(frames.some((f) => f.overflow)).toBe(true);
@@ -334,27 +342,24 @@ test('switching: going to another conversation and back shows the first one whol
   // A new conversation has nothing open beside it.
   await expect(appPage.getByRole('tab', { name: 'calendar.md' })).toHaveCount(0);
 
-  await sidebar.getByRole('button', { name: /^Reply with three sentences/ }).click();
-  await expect.poll(() => currentChat(appPage)).toBe(first);
-  const lengths = await appPage.evaluate(
+  // Watched from before the click: at this speed a reveal could be over by the time it is answered.
+  const watched = appPage.evaluate(
     () =>
       new Promise<number[]>((resolve) => {
         const out: number[] = [];
         const tick = () => {
-          out.push(
-            [...document.querySelectorAll('.chat-turns .chat-said-in')].reduce(
-              (n, e) => n + (e.textContent?.length ?? 0),
-              0,
-            ),
-          );
+          const said = [...document.querySelectorAll('.chat-turns .chat-said-in')];
+          if (said.length > 0) out.push(said.reduce((n, e) => n + (e.textContent?.length ?? 0), 0));
           if (out.length < 60) requestAnimationFrame(tick);
           else resolve(out);
         };
         requestAnimationFrame(tick);
       }),
   );
-  expect(lengths.filter((n) => n > 0).every((n) => n === shown)).toBe(true);
-  expect(lengths.at(-1)).toBe(shown);
+  await sidebar.getByRole('button', { name: /^Reply with three sentences/ }).click();
+  await expect.poll(() => currentChat(appPage)).toBe(first);
+  const lengths = await watched;
+  expect(lengths.filter((n) => n !== shown)).toEqual([]);
 
   // Its panel came back with it, and comes back with the window too.
   await expect(appPage.getByRole('tab', { name: 'calendar.md' })).toBeVisible();
