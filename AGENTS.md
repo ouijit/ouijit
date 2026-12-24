@@ -95,6 +95,11 @@ Where a test goes, per `vitest.config.ts`:
 - `src/__tests__/*.test.ts` — `unit`, node environment.
 - `src/__tests__/integration/**` — `integration`, real git repos and databases
   under a tmpdir.
+- `acceptance/**/*.test.ts` — `acceptance`: ouid only from outside, a spawned
+  server driven through its socket, its HTTP API and the `ouijit` CLI. It never
+  imports `src/`, so it runs against any server build (`OUID_BIN`,
+  `OUIJIT_CLI`). ouid behaviour a client can see belongs here, not in
+  `integration`.
 - `src/__tests__/renderer/**/*.test.tsx` — `renderer`, jsdom.
 - `e2e/*.test.ts` — Playwright, driving a real Electron window.
 - `npm run smoke:packaged` — a packaged build, launched with a fresh `HOME`

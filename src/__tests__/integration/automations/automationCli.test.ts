@@ -1,7 +1,6 @@
 /**
  * `ouijit automation` through the real CLI group, router, database and an
- * automations folder under a tmpdir. No run starts here: deliveries that are
- * accepted wait for one.
+ * automations folder under a tmpdir.
  */
 
 import { describe, test, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
@@ -66,12 +65,6 @@ async function ouijit(...args: string[]): Promise<any> {
   return printed;
 }
 
-function as(scope: 'host' | 'sandbox'): void {
-  revokeAllTokens();
-  vi.stubEnv('OUIJIT_API_TOKEN', issueToken(`pty-${scope}`, scope));
-  vi.stubEnv('OUIJIT_SESSION_ID', `pty-${scope}`);
-}
-
 beforeAll(async () => {
   tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-automations-')));
   project = path.join(tmp, 'meza');
@@ -93,7 +86,9 @@ beforeEach(async () => {
   fs.rmSync(automations, { recursive: true, force: true });
   await addProject(project);
   vi.stubEnv('OUIJIT_API_URL', `http://127.0.0.1:${getApiPort()}`);
-  as('host');
+  revokeAllTokens();
+  vi.stubEnv('OUIJIT_API_TOKEN', issueToken('pty-host', 'host'));
+  vi.stubEnv('OUIJIT_SESSION_ID', 'pty-host');
 });
 
 describe('an automation is a folder', () => {
@@ -201,54 +196,5 @@ describe('an automation is a folder', () => {
     expect(fs.existsSync(path.join(automations, 'morning-brief'))).toBe(false);
     expect(trashed('morning-brief')).toHaveLength(1);
     await expect(ouijit('automation', 'get', 'morning-brief')).rejects.toThrow(/No automation morning-brief/);
-  });
-});
-
-describe('the endpoint', () => {
-  test('logs every call with what became of it, and a sandbox may call it but not change it', async () => {
-    await ouijit('automation', 'create', 'File inbox', '--instructions', 'File it.', '--endpoint', '--cap', '2');
-    const call = (...args: string[]) => ouijit('automation', 'trigger', 'file-inbox', ...args);
-
-    expect(await call('--payload', '~/Inbox/a.pdf', '--id', 'a')).toMatchObject({ status: 'accepted' });
-    expect(await call('--payload', '~/Inbox/a.pdf', '--id', 'a')).toMatchObject({ status: 'duplicate' });
-    // Without --id a payload's own id is the key.
-    expect(await call('--payload', '{"id":"evt_1","type":"invoice.payment_failed"}')).toMatchObject({
-      status: 'accepted',
-    });
-    expect(await call('--id', 'c')).toMatchObject({ status: 'capped', failed: true });
-
-    as('sandbox');
-    expect(await call('--id', 'evt_1')).toMatchObject({ status: 'duplicate' });
-    await expect(ouijit('automation', 'pause', 'file-inbox')).rejects.toThrow(/Forbidden/);
-    await expect(ouijit('automation', 'create', 'Mine', '--instructions', 'x')).rejects.toThrow(/Forbidden/);
-
-    as('host');
-    await ouijit('automation', 'pause', 'file-inbox');
-    expect(await call('--id', 'd')).toMatchObject({ status: 'paused', failed: true });
-    await expect(call('--payload', 'x'.repeat(256 * 1024 + 1))).rejects.toThrow(/at most 256 KB/);
-
-    const log = await ouijit('automation', 'logs', 'file-inbox', '--deliveries');
-    // Each names the terminal that called.
-    expect(
-      log.map((d: { key: string; status: string; source: string; caller: { session: string } }) => [
-        d.key,
-        d.status,
-        d.source,
-        d.caller.session,
-      ]),
-    ).toEqual([
-      ['d', 'paused', 'cli', 'pty-host'],
-      ['evt_1', 'duplicate', 'cli', 'pty-sandbox'],
-      ['c', 'capped', 'cli', 'pty-host'],
-      ['evt_1', 'accepted', 'cli', 'pty-host'],
-      ['a', 'duplicate', 'cli', 'pty-host'],
-      ['a', 'accepted', 'cli', 'pty-host'],
-    ]);
-    expect(log[0].caller).toEqual({ session: 'pty-host', run: null, automation: null });
-
-    const { secret } = await ouijit('automation', 'secret', 'file-inbox', '--rotate');
-    expect(secret).toMatch(/^ouat_/);
-    expect(JSON.stringify(await ouijit('automation', 'get', 'file-inbox'))).not.toContain(secret);
-    await expect(ouijit('automation', 'trigger', 'no-such')).rejects.toThrow(/No automation no-such/);
   });
 });

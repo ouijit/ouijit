@@ -1,5 +1,4 @@
 import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest';
-import * as http from 'node:http';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as os from 'node:os';
@@ -22,17 +21,6 @@ import {
 } from '../hookServer';
 import { getApiPort } from '../apiPort';
 import { getCliReferencePath } from '../cliReferencePath';
-import { issueToken, revokeAllTokens } from '../apiAuth';
-import { onPush } from '../ipc/helpers';
-
-const hasZsh = (() => {
-  try {
-    execFileSync('which', ['zsh'], { stdio: 'ignore' });
-    return true;
-  } catch {
-    return false;
-  }
-})();
 
 // Mutable homedir for install tests — must be declared before vi.mock
 let _testHomedir = '';
@@ -57,10 +45,6 @@ vi.mock('../paths', async (importOriginal) => ({
     _testBundle && fs.existsSync(path.join(_testBundle, name)) ? path.join(_testBundle, name) : name,
 }));
 
-vi.mock('../ptyManager', () => ({
-  isPtyActive: () => true,
-}));
-
 // ── Test helpers ─────────────────────────────────────────────────────
 
 interface HookSettings {
@@ -68,53 +52,15 @@ interface HookSettings {
   [key: string]: unknown;
 }
 
-const mockSend = vi.fn();
-let stopListening = () => {};
-
-/**
- * Auth-aware POST helper. Infers the ptyId from the body and issues a
- * matching token, so the scope check (ptyId === auth.ptyId) passes.
- */
-function post(port: number, body: unknown, overrideToken?: string): Promise<{ status: number; body: string }> {
-  return new Promise((resolve, reject) => {
-    const data = JSON.stringify(body);
-    const bodyObj = body as { ptyId?: string };
-    const token =
-      overrideToken ??
-      (typeof bodyObj.ptyId === 'string' ? issueToken(bodyObj.ptyId, 'host') : issueToken('pty-test', 'host'));
-    const req = http.request(
-      {
-        hostname: '127.0.0.1',
-        port,
-        path: '/hook',
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      },
-      (res) => {
-        let body = '';
-        res.on('data', (chunk: Buffer) => (body += chunk.toString()));
-        res.on('end', () => resolve({ status: res.statusCode!, body }));
-      },
-    );
-    req.on('error', reject);
-    req.write(data);
-    req.end();
-  });
-}
-
 // Temp directory for install tests
 let tmpHome: string;
 
 beforeEach(() => {
-  mockSend.mockClear();
-  stopListening = onPush((channel, args) => mockSend(channel, ...args));
   tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), 'hookserver-test-'));
 });
 
 afterEach(async () => {
-  stopListening();
   await stopHookServer();
-  revokeAllTokens();
   fs.rmSync(tmpHome, { recursive: true, force: true });
 });
 
@@ -173,7 +119,7 @@ describe('stopHookServer', () => {
     await stopHookServer();
 
     // Server is gone — connection should fail
-    await expect(post(port, {})).rejects.toThrow();
+    await expect(fetch(`http://127.0.0.1:${port}/hook`, { method: 'POST' })).rejects.toThrow();
   });
 
   test('calling when not started is a no-op', async () => {
@@ -181,158 +127,18 @@ describe('stopHookServer', () => {
   });
 });
 
-// ── HTTP request handling ────────────────────────────────────────────
-
-describe('HTTP server', () => {
-  let port: number;
-
-  beforeEach(async () => {
-    await startHookServer();
-    port = getApiPort();
-  });
-
-  test('returns 404 for non-POST or wrong path', async () => {
-    // GET request
-    const res = await new Promise<number>((resolve, reject) => {
-      http.get(`http://127.0.0.1:${port}/hook`, (res) => resolve(res.statusCode!)).on('error', reject);
-    });
-    expect(res).toBe(404);
-
-    // POST to wrong path
-    const res2 = await new Promise<number>((resolve, reject) => {
-      const req = http.request({ hostname: '127.0.0.1', port, path: '/other', method: 'POST' }, (res) =>
-        resolve(res.statusCode!),
-      );
-      req.on('error', reject);
-      req.end();
-    });
-    expect(res2).toBe(404);
-  });
-
-  test('returns 200 for valid request', async () => {
-    const res = await post(port, { action: 'status', ptyId: 'pty-123', status: 'thinking' });
-    expect(res.status).toBe(200);
-  });
-
-  test('returns 400 for invalid JSON', async () => {
-    const token = issueToken('pty-json-test', 'host');
-    const res = await new Promise<number>((resolve, reject) => {
-      const req = http.request(
-        {
-          hostname: '127.0.0.1',
-          port,
-          path: '/hook',
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        },
-        (res) => resolve(res.statusCode!),
-      );
-      req.on('error', reject);
-      req.write('not-json{{{');
-      req.end();
-    });
-    expect(res).toBe(400);
-  });
-
-  test('returns 401 without auth token', async () => {
-    const res = await new Promise<number>((resolve, reject) => {
-      const req = http.request(
-        {
-          hostname: '127.0.0.1',
-          port,
-          path: '/hook',
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-        },
-        (res) => resolve(res.statusCode!),
-      );
-      req.on('error', reject);
-      req.write(JSON.stringify({ action: 'status', ptyId: 'pty-123', status: 'thinking' }));
-      req.end();
-    });
-    expect(res).toBe(401);
-  });
-
-  test('rejects hook calls that spoof a different ptyId with 403', async () => {
-    // Token issued for pty-a, but the body claims pty-b. Must be rejected
-    // so a compromised guest can't drive a sibling terminal's status.
-    const tokenA = issueToken('pty-a', 'sandbox');
-    const res = await post(port, { action: 'status', ptyId: 'pty-b', status: 'thinking' }, tokenA);
-    expect(res.status).toBe(403);
-    expect(mockSend).not.toHaveBeenCalled();
-  });
-
-  test('returns 200 for unknown action (no-op)', async () => {
-    const res = await post(port, { action: 'unknown-action' });
-    expect(res.status).toBe(200);
-    expect(mockSend).not.toHaveBeenCalled();
-  });
-});
-
-// ── Status action handler ────────────────────────────────────────────
-
-describe('status action', () => {
-  let port: number;
-
-  beforeEach(async () => {
-    await startHookServer();
-    port = getApiPort();
-  });
-
-  test('sends IPC for valid thinking status', async () => {
-    await post(port, { action: 'status', ptyId: 'pty-123', status: 'thinking' });
-    expect(mockSend).toHaveBeenCalledWith('agent-hook-status', 'pty-123', 'thinking');
-  });
-
-  test('sends IPC for valid ready status', async () => {
-    await post(port, { action: 'status', ptyId: 'pty-789', status: 'ready' });
-    expect(mockSend).toHaveBeenCalledWith('agent-hook-status', 'pty-789', 'ready');
-  });
-
-  test('rejects invalid status values', async () => {
-    await post(port, { action: 'status', ptyId: 'pty-123', status: 'running' });
-    expect(mockSend).not.toHaveBeenCalled();
-  });
-
-  test('rejects missing ptyId', async () => {
-    await post(port, { action: 'status', status: 'thinking' });
-    expect(mockSend).not.toHaveBeenCalled();
-  });
-
-  test('rejects non-string ptyId or status', async () => {
-    await post(port, { action: 'status', ptyId: 123, status: 'thinking' });
-    expect(mockSend).not.toHaveBeenCalled();
-  });
-});
-
-// ── Plan detection (removed) ─────────────────────────────────────────
-
-// Markdown panels are opened by the user (the "+" menu or `ouijit markdown
-// add`), never by an agent writing a file. Nothing may push a panel onto a
-// terminal on its own — no hook to fire it, and no server action if one does.
 describe('plan detection', () => {
-  test('nothing installs or answers a plan hook', async () => {
+  test('nothing installs a plan hook', () => {
     _testHomedir = tmpHome;
     const binDir = path.join(tmpHome, '.config', 'Ouijit', 'bin');
     fs.mkdirSync(binDir, { recursive: true });
     // A plan hook left behind by an older install must be cleaned up.
     fs.writeFileSync(path.join(binDir, 'ouijit-plan-hook'), '#!/bin/bash\n', { mode: 0o755 });
-    fs.mkdirSync(path.join(tmpHome, '.claude', 'plans'), { recursive: true });
-    fs.writeFileSync(path.join(tmpHome, '.claude', 'plans', 'a-plan.md'), '# Plan\n');
 
-    await startHookServer();
     installWrapper();
 
     expect(fs.existsSync(path.join(binDir, 'ouijit-plan-hook'))).toBe(false);
     expect(fs.readFileSync(path.join(binDir, 'claude'), 'utf-8')).not.toContain('plan-hook');
-
-    // And an older hook script still calling in gets a silent 200.
-    const port = getApiPort();
-    for (const action of ['plan', 'plan-ready']) {
-      const res = await post(port, { action, ptyId: 'pty-plan-1', filename: 'a-plan.md' });
-      expect(res.status).toBe(200);
-    }
-    expect(mockSend).not.toHaveBeenCalled();
 
     _testHomedir = '';
   });
@@ -853,253 +659,6 @@ describe('CODEX_WRAPPER', () => {
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }
-  });
-});
-
-// ── ouijit-hook → hook server integration ────────────────────────────
-
-describe('ouijit-hook script → hook server integration', () => {
-  let port: number;
-  let scriptPath: string;
-
-  beforeEach(async () => {
-    _testHomedir = tmpHome;
-    await startHookServer();
-    port = getApiPort();
-
-    // Install wrapper to get the helper script on disk
-    installWrapper();
-    scriptPath = path.join(tmpHome, '.config', 'Ouijit', 'bin', 'ouijit-hook');
-  });
-
-  afterEach(() => {
-    _testHomedir = '';
-  });
-
-  /** Poll until mockSend is called or timeout. */
-  async function waitForIpc(timeoutMs = 3000): Promise<void> {
-    const start = Date.now();
-    while (Date.now() - start < timeoutMs) {
-      if (mockSend.mock.calls.length > 0) return;
-      await new Promise((r) => setTimeout(r, 50));
-    }
-  }
-
-  async function runHookScript(action: string, args: string[], env: Record<string, string>): Promise<void> {
-    const { execFile } = await import('node:child_process');
-    const { promisify } = await import('node:util');
-    const exec = promisify(execFile);
-    await exec('bash', [scriptPath, action, ...args], { env });
-  }
-
-  test('thinking status reaches hook server and triggers IPC', async () => {
-    await runHookScript('status', ['status=thinking'], {
-      OUIJIT_API_URL: `http://127.0.0.1:${port}`,
-      OUIJIT_SESSION_ID: 'pty-integration-1',
-      OUIJIT_API_TOKEN: issueToken('pty-integration-1', 'host'),
-      PATH: process.env['PATH'] || '',
-    });
-
-    await waitForIpc();
-    expect(mockSend).toHaveBeenCalledWith('agent-hook-status', 'pty-integration-1', 'thinking');
-  });
-
-  test('ready status reaches hook server and triggers IPC', async () => {
-    await runHookScript('status', ['status=ready'], {
-      OUIJIT_API_URL: `http://127.0.0.1:${port}`,
-      OUIJIT_SESSION_ID: 'pty-integration-2',
-      OUIJIT_API_TOKEN: issueToken('pty-integration-2', 'host'),
-      PATH: process.env['PATH'] || '',
-    });
-
-    await waitForIpc();
-    expect(mockSend).toHaveBeenCalledWith('agent-hook-status', 'pty-integration-2', 'ready');
-  });
-
-  test('script exits silently when OUIJIT_API_URL is unset', async () => {
-    await runHookScript('status', ['status=thinking'], {
-      OUIJIT_SESSION_ID: 'pty-integration-3',
-      OUIJIT_API_TOKEN: issueToken('pty-integration-3', 'host'),
-      PATH: process.env['PATH'] || '',
-    });
-
-    await new Promise((r) => setTimeout(r, 200));
-    expect(mockSend).not.toHaveBeenCalled();
-  });
-
-  test('script exits silently when OUIJIT_API_TOKEN is unset', async () => {
-    await runHookScript('status', ['status=thinking'], {
-      OUIJIT_API_URL: `http://127.0.0.1:${port}`,
-      OUIJIT_SESSION_ID: 'pty-integration-notoken',
-      PATH: process.env['PATH'] || '',
-    });
-
-    await new Promise((r) => setTimeout(r, 200));
-    expect(mockSend).not.toHaveBeenCalled();
-  });
-
-  test('script exits silently for invalid ptyId', async () => {
-    await runHookScript('status', ['status=thinking'], {
-      OUIJIT_API_URL: `http://127.0.0.1:${port}`,
-      OUIJIT_SESSION_ID: 'pty with spaces',
-      OUIJIT_API_TOKEN: 'some-token',
-      PATH: process.env['PATH'] || '',
-    });
-
-    await new Promise((r) => setTimeout(r, 200));
-    expect(mockSend).not.toHaveBeenCalled();
-  });
-});
-
-// ── wrapper → ouijit-hook → hook server (end-to-end) ─────────────────
-
-describe('wrapper → ouijit-hook → hook server (end-to-end)', () => {
-  let port: number;
-  let binDir: string;
-
-  beforeEach(async () => {
-    _testHomedir = tmpHome;
-    await startHookServer();
-    port = getApiPort();
-    installWrapper();
-    binDir = path.join(tmpHome, '.config', 'Ouijit', 'bin');
-  });
-
-  afterEach(() => {
-    _testHomedir = '';
-  });
-
-  /** Poll until mockSend is called or timeout. */
-  async function waitForIpc(timeoutMs = 3000): Promise<void> {
-    const start = Date.now();
-    while (Date.now() - start < timeoutMs) {
-      if (mockSend.mock.calls.length > 0) return;
-      await new Promise((r) => setTimeout(r, 50));
-    }
-  }
-
-  /** Create a mock claude that handles --settings by extracting and running hook commands. */
-  function writeMockClaude(dir: string): void {
-    fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(
-      path.join(dir, 'claude'),
-      [
-        '#!/bin/bash',
-        '# Mock claude: find --settings, extract hook command, run it',
-        'while [ $# -gt 0 ]; do',
-        '  if [ "$1" = "--settings" ]; then',
-        '    shift',
-        '    CMD=$(node -e "const s=JSON.parse(process.argv[1]); console.log(s.hooks.UserPromptSubmit[0].hooks[0].command)" "$1")',
-        '    eval "$CMD"',
-        '    sleep 0.2',
-        '    exit 0',
-        '  fi',
-        '  shift',
-        'done',
-        'echo "mock claude: --settings not received" >&2',
-        'exit 1',
-        '',
-      ].join('\n'),
-      { mode: 0o755 },
-    );
-  }
-
-  test('wrapper passes --settings to claude, hook command triggers IPC', async () => {
-    const { execFile } = await import('node:child_process');
-    const { promisify } = await import('node:util');
-    const exec = promisify(execFile);
-
-    const mockBinDir = path.join(tmpHome, 'mock-bin');
-    writeMockClaude(mockBinDir);
-
-    // PATH: wrapper first (intercepted), then mock-bin (found after wrapper strips itself),
-    // then system PATH (for bash, curl, node).
-    await exec('/bin/bash', ['-c', 'claude'], {
-      env: {
-        PATH: `${binDir}:${mockBinDir}:${process.env['PATH'] || ''}`,
-        HOME: tmpHome,
-        OUIJIT_API_URL: `http://127.0.0.1:${port}`,
-        OUIJIT_SESSION_ID: 'pty-e2e-1',
-        OUIJIT_API_TOKEN: issueToken('pty-e2e-1', 'host'),
-      },
-    });
-
-    await waitForIpc();
-    expect(mockSend).toHaveBeenCalledWith('agent-hook-status', 'pty-e2e-1', 'thinking');
-  });
-
-  test('hooks fire even when shell init prepends paths before wrapper dir', async () => {
-    const { execFile } = await import('node:child_process');
-    const { promisify } = await import('node:util');
-    const exec = promisify(execFile);
-
-    // brew-bin simulates the real claude binary installed via brew/npm.
-    // It understands --settings (as the real claude does).
-    const brewBinDir = path.join(tmpHome, 'brew-bin');
-    writeMockClaude(brewBinDir);
-
-    // .bashrc prepends brew-bin (simulates `eval "$(brew shellenv)"`)
-    fs.writeFileSync(path.join(tmpHome, '.bashrc'), `export PATH="${brewBinDir}:$PATH"\n`);
-
-    // Shell integration: the rcfile sources .bashrc then re-fixes PATH.
-    // Without integration: .bashrc prepends brew-bin before wrapper →
-    //   brew claude found first, wrapper never invoked, no hooks.
-    // With integration: .bashrc runs, then PATH is re-fixed →
-    //   wrapper first, --settings injected, brew claude handles it.
-    const integrationDir = path.join(tmpHome, '.config', 'Ouijit', 'shell-integration');
-    const rcfile = path.join(integrationDir, 'ouijit-bash-integration.bash');
-
-    // Source the integration script (which sources .bashrc + fixes PATH)
-    // then run claude — verifies the PATH fix works end-to-end.
-    await exec('/bin/bash', ['-c', `source "${rcfile}" && claude`], {
-      env: {
-        PATH: `${binDir}:${process.env['PATH'] || ''}`,
-        HOME: tmpHome,
-        OUIJIT_API_URL: `http://127.0.0.1:${port}`,
-        OUIJIT_SESSION_ID: 'pty-e2e-2',
-        OUIJIT_API_TOKEN: issueToken('pty-e2e-2', 'host'),
-        OUIJIT_WRAPPER_DIR: binDir,
-        OUIJIT_SHELL_INTEGRATION_DIR: integrationDir,
-      },
-    });
-
-    await waitForIpc();
-    expect(mockSend).toHaveBeenCalledWith('agent-hook-status', 'pty-e2e-2', 'thinking');
-  });
-
-  test.skipIf(!hasZsh)('hooks fire in zsh when a start hook runs claude as the startup command', async () => {
-    const { execFile } = await import('node:child_process');
-    const { promisify } = await import('node:util');
-    const exec = promisify(execFile);
-
-    // npm-bin simulates the real claude binary (e.g. installed via npm -g).
-    const npmBinDir = path.join(tmpHome, 'npm-bin');
-    writeMockClaude(npmBinDir);
-
-    // .zshrc that prepends npm-bin (clobbers wrapper position in PATH).
-    fs.writeFileSync(path.join(tmpHome, '.zshrc'), `export PATH="${npmBinDir}:$PATH"\n`);
-
-    const integrationDir = path.join(tmpHome, '.config', 'Ouijit', 'shell-integration');
-
-    // The integration runs the startup command from the first prompt, after
-    // .zshrc. `-c` never draws a prompt, so the precmd hooks are fired by hand.
-    await exec('/bin/zsh', ['-ic', 'for fn in $precmd_functions; do $fn; done'], {
-      env: {
-        PATH: `${binDir}:${process.env['PATH'] || ''}`,
-        HOME: tmpHome,
-        ZDOTDIR: path.join(integrationDir, 'zsh'),
-        OUIJIT_API_URL: `http://127.0.0.1:${port}`,
-        OUIJIT_SESSION_ID: 'pty-e2e-zsh-hook',
-        OUIJIT_API_TOKEN: issueToken('pty-e2e-zsh-hook', 'host'),
-        OUIJIT_WRAPPER_DIR: binDir,
-        OUIJIT_SHELL_INTEGRATION_DIR: integrationDir,
-        OUIJIT_ZSH_ZDOTDIR: '',
-        OUIJIT_STARTUP_COMMAND: 'claude',
-      },
-    });
-
-    await waitForIpc();
-    expect(mockSend).toHaveBeenCalledWith('agent-hook-status', 'pty-e2e-zsh-hook', 'thinking');
   });
 });
 

@@ -1,8 +1,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { afterAll, describe, expect, test, vi } from 'vitest';
-import { shutDown, startOuid, tmpDir, type OuidProcess } from './ouidProcess';
-import type { HealthStatus } from '../../../healthCheck';
+import { describe, expect, test, vi } from 'vitest';
+import { tmpDir } from './ouidProcess';
 
 /** What launchd gives a job: the system's PATH and nothing the user's shell adds. */
 const LAUNCHD_PATH = '/usr/bin:/bin:/usr/sbin:/sbin';
@@ -20,17 +19,8 @@ for (const file of ['.zshrc', '.bash_profile', '.bashrc']) fs.writeFileSync(path
 
 const launchd = { PATH: LAUNCHD_PATH, HOME: home, SHELL, ZDOTDIR: home };
 
-let ouid: OuidProcess | undefined;
-afterAll(async () => {
-  if (ouid) await shutDown(ouid);
-});
-
 describe("a tool only the user's shell puts on PATH", () => {
-  test('is found by an ouid started with launchd’s bare PATH, and by a lookup made before the shell is read', async () => {
-    ouid = await startOuid(path.join(home, 'data'), launchd);
-    const health = (await ouid.connection.invoke('health:check', [])) as HealthStatus;
-    expect(health).toMatchObject({ git: true, claude: true, gh: true, ghVersion: '9.9.9' });
-
+  test('is found by a lookup made before the shell is read', async () => {
     const before = { ...process.env };
     try {
       Object.assign(process.env, launchd);
