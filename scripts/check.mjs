@@ -1,44 +1,61 @@
 #!/usr/bin/env node
 /**
- * The static checks, all at once, each reusing what it worked out last time.
+ * Types, lint, formatting and import cycles. The tools stay loaded in the
+ * background for ten minutes after the last run, so an edit is checked warm.
  *
- * Usage: node scripts/check.mjs [--fresh]   (--fresh ignores the caches)
+ * Usage: node scripts/check.mjs [--fresh | --stop]
+ *   --fresh  checks everything, in this process, remembering nothing
+ *   --stop   ends this worktree's background process
  */
 
-import { createHash } from 'node:crypto';
-import * as fs from 'node:fs';
-import * as path from 'node:path';
-import { ROOT, runAll } from './runAll.mjs';
+import { spawn } from 'node:child_process';
+import * as net from 'node:net';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { socketPath } from './check/socket.mjs';
 
-const CACHES = path.join(ROOT, 'node_modules', '.cache', 'check');
+const START_MS = 5_000;
 
-// ESLint's cache notices a changed config but not an upgraded plugin.
-const versions = createHash('sha256')
-  .update(fs.readFileSync(path.join(ROOT, 'package-lock.json')))
-  .update(process.version)
-  .digest('hex')
-  .slice(0, 16);
-const cache = path.join(CACHES, versions);
-if (fs.existsSync(CACHES)) {
-  for (const entry of fs.readdirSync(CACHES)) {
-    if (entry !== versions || process.argv.includes('--fresh')) {
-      fs.rmSync(path.join(CACHES, entry), { recursive: true, force: true });
+const ask = (socket) =>
+  new Promise((resolve, reject) => {
+    let reply = '';
+    net
+      .connect(socket)
+      .on('data', (chunk) => (reply += chunk))
+      .on('end', () => (reply ? resolve(JSON.parse(reply)) : reject(new Error('no reply'))))
+      .on('error', reject);
+  });
+
+async function resident() {
+  const socket = socketPath();
+  const deadline = Date.now() + START_MS;
+  let started = false;
+  for (;;) {
+    try {
+      const reply = await ask(socket);
+      if (!reply.outdated) return reply;
+      started = false;
+    } catch (error) {
+      if (Date.now() > deadline) throw error;
     }
+    if (!started) {
+      const { rmSync } = await import('node:fs');
+      rmSync(socket, { force: true });
+      spawn(process.execPath, [new URL('./check/server.mjs', import.meta.url).pathname], {
+        detached: true,
+        stdio: 'ignore',
+      }).unref();
+      started = true;
+    }
+    await sleep(10);
   }
 }
-fs.mkdirSync(cache, { recursive: true });
 
-const cached = (name) => ['--cache', '--cache-strategy', 'content', '--cache-location', path.join(cache, name)];
-const bin = (name) => path.join(ROOT, 'node_modules', '.bin', name);
+async function fresh() {
+  const { Engine } = await import('./check/engine.mjs');
+  return new Engine({ resident: false, remember: false }).run();
+}
 
-await runAll([
-  {
-    name: 'tsc',
-    command: bin('tsc'),
-    args: ['--noEmit', '--incremental', '--tsBuildInfoFile', path.join(cache, 'tsbuildinfo')],
-  },
-  // Passes with warnings, which are for reading.
-  { name: 'eslint', command: bin('eslint'), args: ['src/', ...cached('eslint')], show: 'always' },
-  { name: 'depcruise', command: bin('depcruise'), args: ['src', '--config', '.dependency-cruiser.cjs'] },
-  { name: 'prettier', command: bin('prettier'), args: ['--check', 'src/', ...cached('prettier')] },
-]);
+const { ok, output } =
+  process.argv.includes('--fresh') || process.env.CI ? await fresh() : await resident().catch(fresh);
+console.log(output);
+process.exit(ok ? 0 : 1);

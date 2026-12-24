@@ -1,0 +1,71 @@
+import { createHash } from 'node:crypto';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+export const CACHE = path.join(ROOT, 'node_modules', '.cache', 'check');
+
+/** What decides how a file is checked, besides the file. A change to any of it starts over. */
+const CONFIG = [
+  'package.json',
+  'package-lock.json',
+  'node_modules/.package-lock.json',
+  'tsconfig.json',
+  'eslint.config.js',
+  '.dependency-cruiser.cjs',
+  '.prettierrc',
+  '.prettierignore',
+  '.editorconfig',
+  '.gitignore',
+  'forge.env.d.ts',
+  'forge.dmg.ts',
+  ...fs.readdirSync(path.join(ROOT, 'scripts', 'check')).map((name) => `scripts/check/${name}`),
+];
+
+export const hashOf = (content) => createHash('sha256').update(content).digest('base64url').slice(0, 22);
+
+/** Changes whenever the file is written, even back to an earlier size and mtime, since ctime cannot be set. */
+function stamp(file) {
+  const stat = fs.statSync(file, { throwIfNoEntry: false });
+  return stat ? `${stat.size} ${stat.mtimeMs} ${stat.ctimeMs} ${stat.ino}` : '';
+}
+
+export class Config {
+  #stamps = '';
+  #key = '';
+
+  key() {
+    const stamps = CONFIG.map((file) => stamp(path.join(ROOT, file))).join('\n');
+    if (stamps !== this.#stamps) {
+      const hash = createHash('sha256').update(process.version);
+      for (const file of CONFIG) {
+        const full = path.join(ROOT, file);
+        hash.update(`\0${file}\0`).update(fs.existsSync(full) ? fs.readFileSync(full) : '');
+      }
+      this.#stamps = stamps;
+      this.#key = hash.digest('base64url').slice(0, 22);
+    }
+    return this.#key;
+  }
+}
+
+/** Every file under src, by path from the root, re-read only when its stamp has moved. */
+export class Sources {
+  files = new Map();
+
+  scan() {
+    const seen = new Map();
+    for (const entry of fs.readdirSync(path.join(ROOT, 'src'), { recursive: true, withFileTypes: true })) {
+      if (!entry.isFile()) continue;
+      const full = path.join(entry.parentPath, entry.name);
+      const file = path.relative(ROOT, full).split(path.sep).join('/');
+      // Stamped before it is read, so a write in between shows up on the next scan.
+      const now = stamp(full);
+      const before = this.files.get(file);
+      seen.set(file, now && before?.stamp === now ? before : { stamp: now, hash: hashOf(fs.readFileSync(full)) });
+    }
+    this.files = seen;
+    return seen;
+  }
+}
