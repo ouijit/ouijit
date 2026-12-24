@@ -9,8 +9,11 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { writeWhole } from './writeWhole.mjs';
 
-/** Says where it was built, and from which files. */
-export async function buildOuid(outfile = 'dist-ouid/ouid.cjs') {
+/**
+ * Says where it was built, and from which files.
+ * @param {string} [outfile] @param {{ first?: string, plugins?: import('esbuild').Plugin[] }} [extra]
+ */
+export async function buildOuid(outfile = 'dist-ouid/ouid.cjs', { first = '', plugins = [] } = {}) {
   const { metafile, outputFiles } = await build({
     entryPoints: ['src/ouid/node.ts'],
     outfile,
@@ -22,7 +25,8 @@ export async function buildOuid(outfile = 'dist-ouid/ouid.cjs') {
     external: ['better-sqlite3', 'koffi', 'postject'],
     mainFields: ['module', 'main'],
     alias: { electron: path.resolve(import.meta.dirname, '../src/ouid/electronShim.ts') },
-    banner: { js: 'var __importMetaUrl = require("node:url").pathToFileURL(__filename).href;' },
+    banner: { js: `${first}var __importMetaUrl = require("node:url").pathToFileURL(__filename).href;` },
+    plugins,
     define: { 'import.meta.url': '__importMetaUrl' },
     logLevel: 'warning',
     write: false,

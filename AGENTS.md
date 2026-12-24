@@ -52,11 +52,12 @@ should not exist still leaves a comment that should not exist.
   leaves a process for this worktree that answers the next ones in about 0.2s
   and ends after ten minutes unused; `npm run check -- --stop` ends it sooner,
   and `-- --fresh` checks everything without it.
-- `npm run test:changed` — the tests that import what you have changed and not
-  committed. For one file, `npx vitest run <path>` is faster still.
-- `npm run gate` — `check`, `docs:check` and all of vitest at once. Run it once,
-  when the work is done; `test:changed` cannot see a test that reads a changed
-  file rather than importing it.
+- `npm run test:changed` — the tests that anything changed since they last
+  passed could affect, whether by an import, a file they read or a function they
+  entered. Add part of a path for only those files. It leaves a server running
+  for ten minutes, for this worktree only; `-- --stop` ends it.
+- `npm run gate` — `check`, `docs:check` and `test:changed` at once. Run it once,
+  when the work is done. `npm run gate -- --full` runs every test, as CI does.
 - `npm run test:e2e` — on its own, when a change reaches a real window. Nothing
   it launches shows on the screen. The packaged smokes do show a Dock icon, and
   on a Mac they refuse to run without `OUIJIT_DOCK_ICON=1`.
@@ -100,6 +101,14 @@ A fake CLI is written with `writeFakeExecutable` (`src/__tests__/fakeExecutable.
 and takes its paths from the environment or `$0`. macOS checks every new
 executable file on its first run, one at a time across the machine, so a fresh
 one per test is slow, and times out while other tasks are testing too.
+
+`scripts/tests` records what each test file used when it passes, and leaves it
+out until some of that changes. A failure is never recorded, so a file runs
+again until it passes, a flaky one included. It sees modules, functions entered,
+files and folders looked at, and commands named by a path in the repo. A test
+that depends on anything else of the machine, such as another tool on `PATH` or
+an environment variable, has to have it added to the key in
+`scripts/tests/records.mjs`.
 
 Imports go at the top of the file, above `vi.mock` and `vi.hoisted` — vitest
 hoists those itself, so nothing has to move to accommodate them.

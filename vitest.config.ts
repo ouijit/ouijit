@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { defineConfig } from 'vitest/config';
+import { defineConfig, type Plugin } from 'vitest/config';
 
 /**
  * macOS's /usr/bin/git is a shim that finds the real one again on every call,
@@ -25,6 +25,26 @@ if (process.platform === 'darwin') {
   }
 }
 
+const TRACING = process.env.OUIJIT_TEST_TRACE === '1';
+
+/** Has every function of the app note that a test entered it, for `scripts/tests`. */
+function noteEnteredFunctions(): Plugin {
+  const root = import.meta.dirname;
+  return {
+    name: 'ouijit:note-entered-functions',
+    enforce: 'post',
+    async transform(code, id) {
+      const file = path.relative(root, id);
+      if (!/^(src|scripts)\/.*\.[cm]?[jt]sx?$/.test(file) || file.startsWith('src/__tests__/')) return;
+      const { instrument } = await import('./scripts/tests/units.mjs');
+      return { code: instrument(code, file), map: null };
+    },
+  };
+}
+
+const plugins = TRACING ? [noteEnteredFunctions()] : [];
+const trace = TRACING ? ['./scripts/tests/trace.mjs'] : [];
+
 /**
  * Files share a process, each in its own context, so an environment and its
  * modules load once per worker. Not vmThreads: a thread's process.env is a copy,
@@ -43,11 +63,13 @@ export default defineConfig({
     globalSetup: ['./src/__tests__/holderGuard.ts'],
     projects: [
       {
+        plugins,
         test: {
           name: 'unit',
           ...PROCESS_LIMITS,
           pool: SHARED_PROCESS,
           setupFiles: [
+            ...trace,
             './src/__tests__/agentGuard.ts',
             './src/__tests__/quickWaits.ts',
             './src/__tests__/leftoverTimers.ts',
@@ -59,11 +81,13 @@ export default defineConfig({
         },
       },
       {
+        plugins,
         test: {
           name: 'integration',
           ...PROCESS_LIMITS,
           globalSetup: ['./src/__tests__/integration/build.ts'],
           setupFiles: [
+            ...trace,
             './src/__tests__/agentGuard.ts',
             './src/__tests__/quickWaits.ts',
             './src/__tests__/integration/setup.ts',
@@ -74,6 +98,7 @@ export default defineConfig({
         },
       },
       {
+        plugins,
         test: {
           name: 'renderer',
           // The longest take 2s alone, and past the default 5s with several test runs at once.
@@ -83,6 +108,7 @@ export default defineConfig({
           // Mermaid reaches khroma, whose folder imports only Vite resolves.
           server: { deps: { inline: ['mermaid', 'khroma'] } },
           setupFiles: [
+            ...trace,
             './src/__tests__/agentGuard.ts',
             './src/__tests__/quickWaits.ts',
             './src/__tests__/leftoverTimers.ts',
