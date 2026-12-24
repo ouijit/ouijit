@@ -147,10 +147,32 @@ async function stopForUpdate(userData: string): Promise<void> {
   connection.close();
 }
 
+/**
+ * Closes the window and opens it again as the Dock does, its page's request
+ * left unanswered as Chromium's network service is killed. Killing it alone
+ * strands a load only some of the time.
+ */
+async function reopenCutOff(app: ElectronApplication): Promise<Page> {
+  const opened = app.waitForEvent('window');
+  await app.evaluate(({ app: electron, BrowserWindow, session }) => {
+    // On Linux the app quits with its last window.
+    electron.removeAllListeners('window-all-closed').on('window-all-closed', () => {});
+    for (const window of BrowserWindow.getAllWindows()) window.destroy();
+    const { webRequest } = session.defaultSession;
+    webRequest.onBeforeRequest({ urls: ['file://*/*'] }, () => {
+      webRequest.onBeforeRequest(null);
+      const network = electron.getAppMetrics().find((process) => process.serviceName?.includes('NetworkService'));
+      process.kill(network!.pid, 'SIGKILL');
+    });
+    electron.emit('activate');
+  });
+  return opened;
+}
+
 const chatStatus = (page: Page, id: string) =>
   page.evaluate(async (cid) => (await window.api.chat.snapshot(cid))?.info.status, id);
 
-test('reconnect: after ouid is killed, replaced for an update, or dropped mid-launch, the window shows what ouid has', async () => {
+test('reconnect: after ouid is killed, replaced for an update, dropped mid-launch, or its window cut off as it loads, the window shows what ouid has', async () => {
   test.setTimeout(QUITTING_MS);
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-e2e-reconnect-')));
   const userData = path.join(root, 'user-data');
@@ -211,6 +233,11 @@ test('reconnect: after ouid is killed, replaced for an update, or dropped mid-la
     // Replaced as an update replaces it: told to stop once its chats are done, and started again.
     await stopForUpdate(userData);
     pid = await nextOuid(app, userData, pid);
+    await expectInSync(page, 'Fix the build');
+
+    // Its window opened again, and the load cut off.
+    page = await reopenCutOff(app);
+    await watchErrorToasts(page);
     await expectInSync(page, 'Fix the build');
 
     // Dropped while the relaunched app is still putting the window back.
