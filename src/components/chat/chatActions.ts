@@ -74,8 +74,9 @@ export function initChat(): void {
 }
 
 export async function applyChatSettings(): Promise<void> {
-  const { enabled, taskAgent } = await loadChatSettings();
+  const { enabled, taskAgent, sendKey } = await loadChatSettings();
   useHomeChatStore.getState().setTaskAgent(taskAgent);
+  useHomeChatStore.getState().setSendKey(sendKey);
   await setChatEnabled(enabled);
 }
 
