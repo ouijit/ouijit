@@ -67,19 +67,6 @@
     justify-self: center;
   }
 
-  /* ─── Keeps working ─── */
-
-  .ct-rows .ct-automation {
-    grid-template-rows: minmax(0, 1fr);
-    padding-block: calc(36 * var(--ct-u));
-  }
-
-  .ct-rows .ct-automation .shot {
-    width: 100%;
-    height: 100%;
-    object-fit: contain;
-  }
-
   /* ─── Agents know Ouijit ─── */
 
   /* Three asks side by side, their parts lined up across: what you say, what
