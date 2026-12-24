@@ -13,7 +13,7 @@ import { useProjectStore } from '../stores/projectStore';
 import { useExperimentalStore } from '../stores/experimentalStore';
 import { useTerminalStore, DEFAULT_DISPLAY_STATE } from '../stores/terminalStore';
 import { useCanvasStore } from '../stores/canvasStore';
-import { PANEL_SPLIT_DEFAULT, SIDEBAR_DEFAULT_WIDTH, useUIStore } from '../stores/uiStore';
+import { PANEL_SPLIT_DEFAULT, useUIStore } from '../stores/uiStore';
 import { useGithubStore } from '../stores/githubStore';
 import { useLinearStore } from '../stores/linearStore';
 import { freezeForCapture } from './frozen';
@@ -147,12 +147,6 @@ async function waitFor<T>(get: () => T | null | undefined, timeoutMs = 5000): Pr
   return null;
 }
 
-async function clickWhenPresent(selector: string, timeoutMs = 5000): Promise<void> {
-  const button = await waitFor(() => document.querySelector<HTMLButtonElement>(selector), timeoutMs);
-  if (button) button.click();
-  else captureLog.warn('control never appeared', { selector });
-}
-
 /**
  * The composing state is internal to DiffPanel, so the only way to open the
  * note composer is the reader's own gesture: the plus button is only built
@@ -244,10 +238,7 @@ export function installCaptureNavigator(): void {
     useUIStore.getState().setPaletteOpen(false);
     if (payload.scene !== 'overview') closeOverviewSessions();
     if (!payload.ask) useWaitingStore.setState({ items: [] });
-    useUIStore.setState({
-      sidebarShown: payload.sidebar ?? true,
-      sidebarWidth: payload.sidebarWidth ?? SIDEBAR_DEFAULT_WIDTH,
-    });
+    useUIStore.setState({ sidebarShown: payload.sidebar ?? true });
     useUIStore.getState().setPanelSplit(payload.panelSplit ?? PANEL_SPLIT_DEFAULT);
     for (const term of terminalInstances.values()) {
       term.setDiffPanelOpen(false);
@@ -376,17 +367,6 @@ export function installCaptureNavigator(): void {
         }
         break;
       }
-      case 'home-chat':
-        if (payload.homeChat) {
-          await seedHomeChat(projectPath, payload.homeChat);
-          for (const seed of payload.chatSeeds ?? []) seedChat(projectPath, seed);
-          app.select({ kind: 'chat' });
-          await clickWhenPresent('[aria-label="Following"] > button[aria-expanded="false"]');
-          const planPath = payload.homeChat.plan?.path;
-          const host = planPath ? await waitFor(() => terminalInstances.get(payload.homeChat!.info.id)) : null;
-          if (host && planPath && !host.panels.some((p) => p.kind === 'plan')) host.addPlanPanel(planPath);
-        }
-        break;
       case 'overview':
         if (payload.homeChat && payload.overview) {
           await seedHomeChat(projectPath, payload.homeChat);

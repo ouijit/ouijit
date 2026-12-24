@@ -1,10 +1,6 @@
 ---
 import { DeskWash } from '../../demo/DeskWash';
 import { Screenshot } from '../../site/Screenshot';
-
-/* The main image: 'overview', or 'overview-sidebar' for the same window with its sidebar.
-   On the dev server, /?hero-image=<name> shows either one. */
-const IMAGE = 'overview';
 ---
 <section
   class="glass-bevel relative border border-bezel ct-tile ct-recess ct-span-8 ct-hv desk-wash desk-wash--prism"
@@ -18,7 +14,7 @@ const IMAGE = 'overview';
   <div class="ct-hv-sweep ct-hv-sweep--wash"><DeskWash /></div>
   <div class="ct-hv-cam" inert>
     <div class="ct-hv-obj">
-      <div class="ct-hv-window"><Screenshot name={IMAGE} alt="" fetchPriority="high" hero="(min-width: 1101px) 70vw, 108vw" /></div>
+      <div class="ct-hv-window"><Screenshot name="overview" alt="" fetchPriority="high" hero="(min-width: 1101px) 70vw, 108vw" /></div>
     </div>
   </div>
   <div class="ct-hv-light"></div>
@@ -56,13 +52,3 @@ const IMAGE = 'overview';
     });
   })();
 </script>
-
-{import.meta.env.DEV && (
-  <script is:inline>
-    const chosen = new URLSearchParams(location.search).get('hero-image');
-    if (chosen === 'overview' || chosen === 'overview-sidebar')
-      document.querySelectorAll('.ct-hv .shot').forEach((img) => {
-        img.srcset = img.srcset.replaceAll(/overview(-sidebar)?-(?=light|dark)/g, `${chosen}-`);
-      });
-  </script>
-)}

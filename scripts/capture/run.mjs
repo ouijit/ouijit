@@ -540,7 +540,7 @@ const MIGRATE_ASK = {
   cwd: path.join(worktreesPath, `T-${REVIEW_TASKS.hooks.taskId}`),
 };
 
-function hookHistoryChat({ asking }) {
+function hookHistoryChat() {
   const { at, tool, say, user } = transcript(Date.now() - 5 * 60_000);
   const nodes = [
     user('u1', 0, 'Record each hook run with its exit code, so a task shows what ran and when.'),
@@ -552,106 +552,34 @@ function hookHistoryChat({ asking }) {
     tool('t4', 71, 'edit', 'Add the hook runs migration', {
       files: [{ path: 'src/db/migrations/hook-runs.ts', change: 'add' }],
     }),
+    say(
+      's1',
+      96,
+      'The runner now records each run in a **hook_runs** table, with its exit code and how long it took. The dev database doesn’t have that table yet, so the migration has to run first.',
+    ),
+    tool('t5', 101, 'command', 'Ask to run the migration', {
+      command: 'ouijit ask run --wait "npm run db:seed"',
+      status: 'running',
+    }),
+    {
+      id: 'ask-capture-1',
+      kind: 'ask',
+      parentId: null,
+      createdAt: at(102),
+      askId: MIGRATE_ASK.askId,
+      command: MIGRATE_ASK.command,
+      name: MIGRATE_ASK.command,
+      state: 'pending',
+    },
   ];
-  if (!asking) {
-    nodes.push(
-      tool('t5', 98, 'edit', 'Show the runs on the task', {
-        status: 'running',
-        files: [{ path: 'src/hooks/hookRunner.ts', change: 'modify' }],
-      }),
-    );
-  } else {
-    nodes.push(
-      say(
-        's1',
-        96,
-        'The runner now records each run in a **hook_runs** table, with its exit code and how long it took. The dev database doesn’t have that table yet, so the migration has to run first.',
-      ),
-      tool('t5', 101, 'command', 'Ask to run the migration', {
-        command: 'ouijit ask run --wait "npm run db:seed"',
-        status: 'running',
-      }),
-      {
-        id: 'ask-capture-1',
-        kind: 'ask',
-        parentId: null,
-        createdAt: at(102),
-        askId: MIGRATE_ASK.askId,
-        command: MIGRATE_ASK.command,
-        name: MIGRATE_ASK.command,
-        state: 'pending',
-      },
-    );
-  }
   return reviewChat('hooks', { status: 'running', contextTokens: 47_000, nodes });
 }
 
-const REVIEW_PLAN = `# Review work
-
-Three tasks in **ouijit**, each on its own branch so they can be reviewed apart.
-
-1. **Copy diff notes as Markdown.** A Copy button in the notes bar, writing each note with its file and line.
-2. **Select several diff notes at once.** A checkbox on each note, and one on the file for all of its notes.
-3. **Keep a history of hook runs.** Record each run with its exit code, and list them on the task.
-
-## Why apart
-
-Copying and selecting both change \`DiffNotes.tsx\`, but neither needs the other. Kept apart, copying can ship while selecting gets another pass, and whichever lands second rebases.
-
-## What needs you
-
-- Review each task as it moves to In Review.
-- The hook history needs \`npm run db:seed\` before its tests pass. It will ask.
-`;
-
-/**
- * Chat's conversation that split the review work into tasks 13 to 15, and
- * heard back when the first finished its turn. It ends idle, the reply read.
- */
+/** Chat with its conversations, following tasks 13 to 15, as the sidebar lists them. */
 function buildHomeChatSeed() {
-  const { tool, say, user } = transcript(Date.now() - 6 * 60_000);
-  const id = 'home-capture';
-  const project = '~/Code/ouijit';
-  const create = (n, seconds, key, prompt) => {
-    const { label } = REVIEW_TASKS[key];
-    return tool(`c${n}`, seconds, 'command', `Create ${label}`, {
-      command: `ouijit task create "${label}" --prompt "${prompt}" --project ${project}`,
-      output: `{"success":true,"task":{"taskNumber":${REVIEW_TASKS[key].taskId}}}`,
-      exitCode: 0,
-    });
-  };
-  const start = (n, seconds, key) =>
-    tool(`s${n}`, seconds, 'command', `Start task ${REVIEW_TASKS[key].taskId}`, {
-      command: `ouijit task start ${REVIEW_TASKS[key].taskId} --run-hook --project ${project}`,
-      output: `{"success":true,"branch":"${REVIEW_TASKS[key].branch}"}`,
-      exitCode: 0,
-    });
-  const nodes = [
-    user('u1', 0, 'Split the review work into tasks and start them. Keep copying notes apart from selecting them.'),
-    create(1, 3, 'copy', 'Copy the notes on a diff as Markdown, each with its file and line.'),
-    create(
-      2,
-      4,
-      'select',
-      'Let the notes on a diff be selected one at a time, with a checkbox on each file for all of its notes.',
-    ),
-    create(3, 5, 'hooks', 'Record each hook run with its exit code, so a task shows what ran and when.'),
-    start(4, 7, 'copy'),
-    start(5, 9, 'select'),
-    start(6, 12, 'hooks'),
-    say(
-      'a1',
-      14,
-      'Started three tasks, each on its own branch: **Copy diff notes as Markdown**, **Select several diff notes at once** and **Keep a history of hook runs**. I’ll tell you when one needs you.',
-    ),
-    user('w1', 260, `${REVIEW_TASKS.copy.label} (task 13 in ouijit) finished its turn.`, {
-      wake: true,
-      notes: [{ kind: 'event', text: `${REVIEW_TASKS.copy.label} finished its turn` }],
-    }),
-    say('a2', 266, 'Copying notes is done and in review. Selecting them is still running its tests.'),
-  ];
+  const { user } = transcript(Date.now() - 6 * 60_000);
   return {
-    info: chatInfo(id, {
+    info: chatInfo('home-capture', {
       role: 'home',
       label: 'Review work',
       cwd: '',
@@ -659,13 +587,12 @@ function buildHomeChatSeed() {
       status: 'idle',
       contextTokens: 24_000,
     }),
-    nodes,
+    nodes: [user('u1', 0, 'Split the review work into tasks and start them.')],
     others: [
       { id: 'home-capture-2', title: 'Release notes' },
       { id: 'home-capture-3', title: 'Why CI is slow on main' },
     ],
     following: Object.values(REVIEW_TASKS).map((task) => task.taskId),
-    plan: { filename: 'review-plan.md', markdown: REVIEW_PLAN },
   };
 }
 
@@ -1060,19 +987,20 @@ function buildIssuesSeed() {
 // scripts/docs-check.mjs reads these names from this file.
 const SCENE_THEMES = ['light', 'dark'];
 
-const RELEASE_SCENE = {
-  scene: 'overview',
-  needsProject: true,
-  homeChat: buildReleaseChat(),
-  chatSeeds: releaseChatSeeds(),
-  overview: buildOverviewSeed(),
-  settleMs: 3500,
-};
-
 const SCENES = [
-  // First, while only the chats these two show are open.
-  { ...RELEASE_SCENE, hero: true, file: 'overview', sidebar: false, panelSplit: 0.67 },
-  { ...RELEASE_SCENE, hero: true, file: 'overview-sidebar', panelSplit: 0.68, sidebarWidth: 220 },
+  // First, while only the chats it shows are open.
+  {
+    scene: 'overview',
+    file: 'overview',
+    needsProject: true,
+    hero: true,
+    sidebar: false,
+    panelSplit: 0.67,
+    homeChat: buildReleaseChat(),
+    chatSeeds: releaseChatSeeds(),
+    overview: buildOverviewSeed(),
+    settleMs: 3500,
+  },
   {
     scene: 'automation',
     file: 'automation',
@@ -1150,21 +1078,12 @@ const SCENES = [
     settleMs: 1600,
   },
   {
-    scene: 'home-chat',
-    file: 'home-chat',
-    needsProject: true,
-    seeds: buildTerminalSeeds(),
-    homeChat: buildHomeChatSeed(),
-    chatSeeds: [copyNotesChat(), selectNotesChat(), hookHistoryChat({ asking: false })],
-    settleMs: 2500,
-  },
-  {
     scene: 'task-ask',
     file: 'task-ask',
     needsProject: true,
     seeds: buildTerminalSeeds(),
     homeChat: buildHomeChatSeed(),
-    chatSeeds: [hookHistoryChat({ asking: true }), copyNotesChat(), selectNotesChat()],
+    chatSeeds: [hookHistoryChat(), copyNotesChat(), selectNotesChat()],
     ask: MIGRATE_ASK,
     previewPath: 'hook-runs',
     settleMs: 2500,
@@ -1345,7 +1264,6 @@ async function main() {
       if (scene.overview) payload.overview = scene.overview;
       if (scene.automation) payload.automation = scene.automation;
       if (scene.sidebar === false) payload.sidebar = false;
-      if (scene.sidebarWidth) payload.sidebarWidth = scene.sidebarWidth;
       if (scene.previewPtyId) {
         payload.previewPtyId = scene.previewPtyId;
         payload.previewUrl = previewUrl;

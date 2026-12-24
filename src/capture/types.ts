@@ -29,8 +29,6 @@ export interface CaptureHomeChatSeed {
   nodes: ChatNode[];
   others: { id: string; title: string }[];
   following: number[];
-  /** A markdown file the conversation wrote into its folder, open beside it. `path` is set by the main process. */
-  plan?: { filename: string; markdown: string; path?: string };
 }
 
 /** What the Overview panel beside Chat draws, and what each chat follows. */
@@ -59,7 +57,6 @@ export type CaptureScene =
   | 'preview'
   | 'issues'
   | 'chat'
-  | 'home-chat'
   | 'overview'
   | 'automation'
   | 'task-ask';
@@ -92,7 +89,7 @@ export interface CaptureNavigatePayload {
   canvasViewport?: { x: number; y: number; zoom: number };
   /** Chat cards, the first of which the chat and task-ask scenes show */
   chatSeeds?: CaptureChatSeed[];
-  /** Chat's conversation the home-chat scene shows */
+  /** Chat's conversation, shown by the overview scene and listed in the task-ask scene's sidebar */
   homeChat?: CaptureHomeChatSeed;
   /** The panel the overview scene opens beside Chat */
   overview?: CaptureOverviewSeed;
@@ -100,7 +97,6 @@ export interface CaptureNavigatePayload {
   automation?: string;
   /** False hides the sidebar for this scene. */
   sidebar?: boolean;
-  sidebarWidth?: number;
   ask?: CaptureAskSeed;
   /** Terminal whose diff takeover opens — only consumed by the diff scene */
   diffPtyId?: string;

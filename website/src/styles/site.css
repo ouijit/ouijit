@@ -226,14 +226,8 @@ body.ct-body {
 .ct-span-4 {
   grid-column: span 4;
 }
-.ct-span-5 {
-  grid-column: span 5;
-}
 .ct-span-6 {
   grid-column: span 6;
-}
-.ct-span-7 {
-  grid-column: span 7;
 }
 .ct-span-8 {
   grid-column: span 8;
@@ -1018,8 +1012,6 @@ body.ct-body {
     --ct-pad: 44px;
   }
   .ct-span-4,
-  .ct-span-5,
-  .ct-span-7,
   .ct-span-8 {
     grid-column: span 12;
   }
