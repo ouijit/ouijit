@@ -21,12 +21,17 @@ const full = flag('--full') || !!process.env.CI;
 const alone = flag('--alone') || !!process.env.CI;
 const environment = environmentKey();
 
-function report({ total, ran, failed, unhandled }) {
+function report({ total, ran, failed, unhandled, unrecorded = {} }) {
   if (!ran.length) console.log(`${total} test files unchanged since they passed`);
   else if (!full) {
     const causes = [...new Set(ran.map(({ reason }) => reason))];
     const shown = causes.slice(0, 3).join(', ') + (causes.length > 3 ? ` and ${causes.length - 3} more` : '');
     console.log(`Ran ${ran.length} of ${total} test files, for ${shown}`);
+  }
+  const [[file, why] = [], ...others] = Object.entries(unrecorded);
+  if (file) {
+    const more = others.length ? ` and ${others.length} more` : '';
+    console.log(`${file}${more} will run again next time: ${why.slice(0, 200)}`);
   }
   return failed || unhandled ? 1 : 0;
 }

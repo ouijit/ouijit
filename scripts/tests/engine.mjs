@@ -122,7 +122,7 @@ export class Engine {
     if (external) await endWaiting();
   }
 
-  /** `{ total, ran: [{ file, reason }], failed, unhandled }` */
+  /** `{ total, ran: [{ file, reason }], failed, unhandled, unrecorded: { file: why } }` */
   async run({ full = false, only = null } = {}) {
     this.tree.refresh();
     const records = new Records(this.environment);
@@ -157,7 +157,14 @@ export class Engine {
     this.tree.refresh();
     records.refresh();
     const now = await this.now(records);
-    const outcomes = { total: files.length, ran: selected, failed: 0, failures: [], unhandled: unhandledErrors.length };
+    const outcomes = {
+      total: files.length,
+      ran: selected,
+      failed: 0,
+      failures: [],
+      unhandled: unhandledErrors.length,
+      unrecorded: {},
+    };
     for (const module of testModules) {
       const file = path.relative(ROOT, module.moduleId);
       if (!wanted.has(file)) continue;
@@ -170,8 +177,9 @@ export class Engine {
         records.failed(file, ...now);
         continue;
       }
-      const record = await this.record(records, file, trace, before);
+      const { record, why } = await this.record(records, file, trace, before);
       if (record) records.passed(file, record);
+      else outcomes.unrecorded[file] = why;
     }
     records.save();
     this.tree.save();
@@ -199,7 +207,7 @@ export class Engine {
     return { modules: [...modules], paths: [], commands: [], entered: {}, started: { ran: [], entered: {} } };
   }
 
-  /** What `file` used, or null where that cannot be said and it has to run every time. */
+  /** What `file` used, as a `record`, or `why` that cannot be said and it has to run again. */
   async record(records, file, trace, before) {
     // Anything saved while the tests ran may have been read either way.
     const settled = (name, kind = 'file') => {
@@ -211,7 +219,7 @@ export class Engine {
     for (const id of trace.modules) loaded.add(moduleFile(id));
     loaded.delete(null);
     for (const name of loaded) {
-      if (!settled(name)) return null;
+      if (!settled(name)) return { why: `${name} changed meanwhile` };
       const units = await this.unitsNow(name);
       const noted = trace.entered[name] ?? { of: units?.bodies.length, bodies: [] };
       // The numbers mean the same functions only while the code that ran split as this did.
@@ -221,7 +229,7 @@ export class Engine {
     }
     if (trace.started.ran.some((script) => script.endsWith('ouid.cjs'))) {
       for (const name of this.builds.ouid) {
-        if (!settled(name)) return null;
+        if (!settled(name)) return { why: `${name} changed meanwhile` };
         const units = await this.unitsNow(name);
         const index = records.moduleIndex(name, this.tree.signature(name), this.tree.shadows(name), units);
         const here = modules.find(([i]) => i === index);
@@ -252,17 +260,17 @@ export class Engine {
           const { dir, base } = path.parse(name);
           read(dir, 'list');
           for (const other of this.tree.names(dir)) if (other.startsWith(base)) read(`${dir}/${other}`, 'file');
-        } else if (!this.readsNoMore(name, trace.started.ran)) return this.unknown(file, command);
+        } else if (!this.readsNoMore(name, trace.started.ran)) return { why: `it ran ${command}` };
         read(name, 'file');
       }
     }
     const list = [];
     for (const [name, kind] of reads.values()) {
       if (loaded.has(name)) continue;
-      if (!settled(name, kind)) return null;
+      if (!settled(name, kind)) return { why: `${name} changed meanwhile` };
       list.push([name, kind, this.tree.signature(name, kind)]);
     }
-    return { modules, reads: list };
+    return { record: { modules, reads: list } };
   }
 
   /** The paths of the repo in a command, or `['']` where it stands in it. */
@@ -282,11 +290,6 @@ export class Engine {
     fs.readSync(descriptor, start, 0, 2, 0);
     fs.closeSync(descriptor);
     return start.toString() !== '#!' && !/\.[cm]?[jt]sx?$/.test(name);
-  }
-
-  unknown(file, command) {
-    (this.unknowns ??= new Map()).set(file, command);
-    return null;
   }
 
   async close() {
