@@ -1,0 +1,1199 @@
+namespace ouid.linear
+
+// Linear: the key and who it belongs to, a project's scope and issues, comments and their
+// drafts, and links to tasks, as `src/linear/service.ts` and its routes have them. A machine
+// reached over SSH keeps no key: its requests are pushed to the ouid it is reached from as
+// `linear:relay`, which sends them with its own key and answers with `linear:relay-answer`.
+
+pub enum Target {
+    Socket { call: ouid.Call },
+    Http { call: ouid.HttpCall },
+}
+
+pub enum Op {
+    Connection { project: Option<str> },
+    Availability { project: str },
+    SetScope { project: str, scope: std.json.Value },
+    Issues { project: str },
+    IssuePage { project: str, group: str, after: str },
+    Search { project: str, term: str },
+    Issue { project: str, id: str },
+    Comment { project: str, issue_id: str, body: str },
+    Move { project: str, issue_id: str, state_id: str },
+    SendDraft { project: str, draft_id: str },
+    LinkTask { project: str, task: i64, identifier: str },
+    TaskFromIssue { project: str, identifier: str },
+    Drafts { project: str, issue: str },
+    SaveDraft { project: str, issue: str, body: str, origin: str },
+}
+
+/// Who a key resolves to: `NoKey` where there is none to ask with.
+pub enum Lookup {
+    Found(std.json.Value),
+    Failed(Failure),
+    NoKey,
+}
+
+pub enum Cached {
+    Known(Lookup),
+    Pending(Vec<u64>),
+}
+
+pub enum CachedOptions {
+    Known(std.json.Value),
+    Pending(Vec<u64>),
+}
+
+pub struct Job {
+    pub target: Target
+    pub op: Op
+    pub recheck: bool
+    pub viewer: Option<Lookup>
+    pub options: Option<Result<std.json.Value, Failure>>
+    pub results: Vec<Result<std.json.Value, Failure>>
+    pub waiting: bool
+}
+
+pub enum Then {
+    Viewer { entry: str },
+    Options { project: str },
+    Job { id: u64 },
+    Relay { host: str, id: u64 },
+}
+
+pub struct Req {
+    pub then: Then
+    pub key: str
+    pub body: str
+    pub idempotent: bool
+    pub attempt: u64
+    pub out: std.bytes.Bytes
+}
+
+pub struct Credential {
+    pub key: str
+    pub storage: str
+    pub source: str
+}
+
+pub struct State {
+    pub jobs: Map<u64, Job>
+    pub reqs: Map<u64, Req>
+    pub next: u64
+    pub viewers: Map<str, Cached>
+    pub options: Map<str, CachedOptions>
+    pub local: bool
+}
+
+pub fn State.new() -> State {
+    State { jobs: Map.new(), reqs: Map.new(), next: 1, viewers: Map.new(), options: Map.new(), local: false }
+}
+
+/// The viewer entry for no project at all, which is what App Settings asks about.
+priv const APP: str = "\u{0}app"
+priv const CREDENTIAL_KEY: str = "linear:credential"
+
+pub fn invoke(st: ouid.State) -> Vec<str> {
+    [
+        "linear:connection", "linear:set-credential", "linear:availability", "linear:set-scope",
+        "linear:issues", "linear:issue-page", "linear:search", "linear:issue",
+        "linear:comment", "linear:move-issue", "linear:drafts", "linear:discard-draft", "linear:send-draft",
+        "linear:link-task", "linear:task-from-issue", "linear:relay-answer", "linear:legacy-keys", "linear:adopt-key",
+    ]
+}
+
+pub fn sends(st: ouid.State) -> Vec<str> {
+    []
+}
+
+pub fn routes(st: ouid.State) -> Vec<ouid.Route> {
+    [
+        ouid.route("GET", "linear/issues", "linear"),
+        ouid.route("GET", "linear/issues/:id", "linear"),
+        ouid.route("POST", "linear/issues/:id/link", "linear"),
+        ouid.route("GET", "linear/issues/:id/drafts", "linear"),
+        ouid.route("POST", "linear/issues/:id/drafts", "linear"),
+        ouid.route("DELETE", "linear/issues/:id/drafts/:draftId", "linear"),
+    ]
+}
+
+pub fn start(mut st: ouid.State) needs { ouid.Os } {
+    st.linear.local = std.os.args().contains("--local")
+}
+
+pub fn stop(mut st: ouid.State, how: str) needs { ouid.Os } {}
+
+pub fn holds_restart(st: ouid.State) -> bool {
+    false
+}
+
+pub fn send(mut st: ouid.State, channel: str, args: std.json.Value) needs { ouid.Os } {}
+
+// ── Channels and routes ─────────────────────────────────────────────────
+
+pub fn call(mut st: ouid.State, c: ouid.Call, channel: str, args: std.json.Value) -> ouid.Reply needs { ouid.Os } {
+    let project = ouid.arg_str(args, 0) ?? ""
+    let target = Target.Socket { call: c.clone() }
+    if channel == "linear:connection" {
+        let p: Option<str> = if project.len() > 0 { .Some(project) } else { .None }
+        return begin(mut st, move target, .Connection { project: p }, ouid.arg_bool(args, 1))
+    }
+    if channel == "linear:availability" {
+        return begin(mut st, move target, .Availability { project }, ouid.arg_bool(args, 1))
+    }
+    if channel == "linear:set-scope" {
+        return begin(mut st, move target, .SetScope { project, scope: ouid.arg(args, 1) }, false)
+    }
+    if channel == "linear:issues" {
+        return begin(mut st, move target, .Issues { project }, false)
+    }
+    if channel == "linear:issue-page" {
+        return begin(mut st, move target, .IssuePage { project, group: ouid.arg_str(args, 1) ?? "", after: ouid.arg_str(args, 2) ?? "" }, false)
+    }
+    if channel == "linear:search" {
+        return begin(mut st, move target, .Search { project, term: ouid.arg_str(args, 1) ?? "" }, false)
+    }
+    if channel == "linear:issue" {
+        return begin(mut st, move target, .Issue { project, id: ouid.arg_str(args, 1) ?? "" }, false)
+    }
+    if channel == "linear:comment" {
+        return begin(mut st, move target, .Comment { project, issue_id: ouid.arg_str(args, 1) ?? "", body: ouid.arg_str(args, 2) ?? "" }, false)
+    }
+    if channel == "linear:move-issue" {
+        return begin(mut st, move target, .Move { project, issue_id: ouid.arg_str(args, 1) ?? "", state_id: ouid.arg_str(args, 2) ?? "" }, false)
+    }
+    if channel == "linear:send-draft" {
+        return begin(mut st, move target, .SendDraft { project, draft_id: ouid.arg_str(args, 1) ?? "" }, false)
+    }
+    if channel == "linear:link-task" {
+        return begin(mut st, move target, .LinkTask { project, task: ouid.arg(args, 1).as_i64() ?? 0, identifier: ouid.arg_str(args, 2) ?? "" }, false)
+    }
+    if channel == "linear:task-from-issue" {
+        return begin(mut st, move target, .TaskFromIssue { project, identifier: ouid.arg_str(args, 1) ?? "" }, false)
+    }
+    if channel == "linear:relay-answer" {
+        relay_answered(mut st, ouid.arg(args, 0).as_u64() ?? 0, ouid.arg(args, 1))
+        return .Done { value: std.json.Value.Null }
+    }
+    let answered = try {
+        Result<std.json.Value, str>.Ok(local_call(mut st, channel, project, args)?)
+    } catch {
+        ouid.db.DbError { message, .. } => Result<std.json.Value, str>.Err(message),
+    }
+    match answered {
+        .Ok(value) => .Done { value },
+        .Err(message) => .Failed { message },
+    }
+}
+
+priv fn local_call(mut st: ouid.State, channel: str, project: str, args: std.json.Value) -> std.json.Value needs { ouid.Os } fails { ouid.db.DbError } {
+    if channel == "linear:set-credential" {
+        let p: Option<str> = match ouid.arg_str(args, 1) {
+            .Some(given) => if given.len() > 0 { .Some(given) } else { .None },
+            .None => .None,
+        }
+        return set_credential(mut st, project, p)?
+    }
+    if channel == "linear:drafts" {
+        return drafts_json(st.db, project, ouid.arg_str(args, 1) ?? "")?
+    }
+    if channel == "linear:discard-draft" {
+        return discard_draft(st.db, project, ouid.arg_str(args, 1) ?? "")?
+    }
+    if channel == "linear:legacy-keys" {
+        return legacy_keys(st)?
+    }
+    if channel == "linear:adopt-key" {
+        return ouid.object1("adopted", ouid.flag(adopt_key(mut st, project, ouid.arg_str(args, 1) ?? "")?))
+    }
+    std.json.Value.Null
+}
+
+pub fn http(mut st: ouid.State, req: ouid.Request) -> ouid.HttpReply needs { ouid.Os } {
+    let project = req.query_value("project") ?? ""
+    if project.len() == 0 { return ouid.http_error(400, "Missing ?project= query parameter") }
+    let r = req.route.clone()
+    let id = req.param("id")
+    let target = Target.Http { call: req.call }
+    if r == "linear/issues" {
+        begin(mut st, move target, .Issues { project }, false)
+        return .Later
+    }
+    if id.len() == 0 { return ouid.http_error(400, "Missing issue identifier") }
+    if r == "linear/issues/:id" {
+        begin(mut st, move target, .Issue { project, id }, false)
+        return .Later
+    }
+    if r == "linear/issues/:id/link" {
+        let task = ouid.field(req.body, "taskNumber")
+        if !task.is_number() { return ouid.http_error(400, "Missing taskNumber in body") }
+        begin(mut st, move target, .LinkTask { project, task: task.as_i64() ?? 0, identifier: id }, false)
+        return .Later
+    }
+    if r == "linear/issues/:id/drafts" && req.method == "GET" {
+        begin(mut st, move target, .Drafts { project, issue: id }, false)
+        return .Later
+    }
+    if r == "linear/issues/:id/drafts" {
+        let body = ouid.field_str(req.body, "body") ?? ""
+        if body.trim().len() == 0 { return ouid.http_error(400, "Missing body") }
+        let origin = if req.auth.host { ouid.field_str(req.body, "origin") ?? "cli" } else { "sandbox" }
+        begin(mut st, move target, .SaveDraft { project, issue: id, body, origin }, false)
+        return .Later
+    }
+    let draft_id = req.param("draftId")
+    if draft_id.len() == 0 { return ouid.http_error(400, "Missing draft id") }
+    let discarded = try {
+        let draft = ouid.db.linear_drafts.find(st.db, project, draft_id)?
+        if !req.auth.host && draft is .Some(d) && d.origin != "sandbox" {
+            return ouid.http_error(403, "A sandboxed terminal cannot change the user's own drafts")
+        }
+        Result<std.json.Value, str>.Ok(discard_draft(st.db, project, draft_id)?)
+    } catch {
+        ouid.db.DbError { message, .. } => Result<std.json.Value, str>.Err(message),
+    }
+    match discarded {
+        .Ok(result) => {
+            if ouid.field_str(result, "issueId") is .Some(issue) { drafts_changed(mut st, project, issue) }
+            ouid.data(result)
+        },
+        .Err(message) => ouid.http_error(500, message),
+    }
+}
+
+/// Told rather than refetched: a window holding the issue reads its drafts again, and only those.
+priv fn drafts_changed(mut st: ouid.State, project: str, issue_id: str) {
+    let o = std.json.object()
+    o.push("projectPath", ouid.text(project))
+    o.push("issueId", ouid.text(issue_id))
+    st.push("linear:drafts-changed", [o.finish()])
+}
+
+// ── The key ─────────────────────────────────────────────────────────────
+
+priv fn credential_key(project: Option<str>) -> str {
+    match project {
+        .Some(p) => "$CREDENTIAL_KEY:$p",
+        .None => CREDENTIAL_KEY,
+    }
+}
+
+priv fn is_credential_key(key: str) -> bool {
+    key == CREDENTIAL_KEY || key.starts_with("$CREDENTIAL_KEY:")
+}
+
+/// One account per user-data directory, so a dev checkout pasting a key leaves the installed
+/// app's alone.
+priv fn account(st: ouid.State, key: str) -> str {
+    let digest = std.crypto.sha256(std.bytes.of_str(st.paths.user_data))
+    let hash: str = ""
+    std.enc.push_hex_in(mut hash, digest, 4, std.enc.Case.Lower)
+    "$key@$hash"
+}
+
+priv fn stored(st: ouid.State, key: str) -> Option<str> needs { ouid.Os } {
+    let found = keychain_read(account(st, key))
+    match found {
+        .Found(secret) => if secret.len() > 0 { .Some(secret) } else { .None },
+        .Missing => .None,
+        .Unavailable => {
+            st.warn("Keychain unavailable; reading Linear key elsewhere", ouid.object1("key", ouid.text(key)))
+            .None
+        },
+    }
+}
+
+/// Requests can go through the machine this one is reached from only while something reached it.
+priv fn relay_ready(st: ouid.State) -> bool {
+    if st.linear.local { return false }
+    let ready = false
+    st.conns.for_each { _fd, c =>
+        if c.kind == .Wire { ready = true }
+    }
+    ready
+}
+
+/// The key a project reads Linear with: its own, else the app's, else the environment's, else
+/// the relay to the machine this one is reached from.
+pub fn read_credential(st: ouid.State, project: Option<str>) -> Option<Credential> needs { ouid.Os } {
+    if project is .Some(p) && stored(st, credential_key(.Some(p.clone()))) is .Some(own) {
+        return .Some(Credential { key: own, storage: "keychain", source: "project" })
+    }
+    if stored(st, CREDENTIAL_KEY) is .Some(shared) {
+        return .Some(Credential { key: shared, storage: "keychain", source: "app" })
+    }
+    let from_env = (std.sys.Env.var("LINEAR_API_KEY") ?? "").trim().clone()
+    if from_env.len() > 0 {
+        return .Some(Credential { key: from_env, storage: "environment", source: "app" })
+    }
+    if relay_ready(st) {
+        return .Some(Credential { key: "$RELAYED${project ?? ""}", storage: "relayed", source: "app" })
+    }
+    .None
+}
+
+priv fn forget(mut st: ouid.State, project: Option<str>) {
+    match project {
+        .Some(p) => {
+            let _ = st.linear.viewers.remove(p.clone())
+            let _ = st.linear.options.remove(p)
+        },
+        .None => {
+            st.linear.viewers = Map.new()
+            st.linear.options = Map.new()
+        },
+    }
+}
+
+priv fn result_json(error: Option<str>) -> std.json.Value {
+    let o = std.json.object()
+    o.push("success", ouid.flag(error.is_none()))
+    if error is .Some(e) { o.push("error", ouid.text(e)) }
+    o.finish()
+}
+
+priv fn handed_over_key(key: str) -> str {
+    "linear:handed-over:$key"
+}
+
+priv fn fingerprint(ciphertext: str) -> str {
+    let hex: str = ""
+    std.enc.push_hex_in(mut hex, std.crypto.sha256(std.bytes.of_str(ciphertext)), 32, std.enc.Case.Lower)
+    hex
+}
+
+/// Stores a key, or clears it with an empty one. Cleared here, it is cleared for an older app
+/// too, and never handed over again.
+priv fn set_credential(mut st: ouid.State, api_key: str, project: Option<str>) -> std.json.Value needs { ouid.Os } fails { ouid.db.DbError } {
+    let key = credential_key(project.clone())
+    let trimmed = api_key.trim().clone()
+    let failed = keychain_write(account(st, key), trimmed)
+    if failed.is_none() && trimmed.len() == 0 {
+        ouid.db.settings.delete(st.db, key)?
+        ouid.db.settings.delete(st.db, handed_over_key(key))?
+    }
+    forget(mut st, project)
+    result_json(failed)
+}
+
+/// Keys an Electron ouid left encrypted in `global_settings`, which only the app can decrypt.
+priv fn legacy_keys(st: ouid.State) -> std.json.Value needs { ouid.Os } fails { ouid.db.DbError } {
+    let out: Vec<std.json.Value> = []
+    for s in ouid.db.settings.starting_with(st.db, CREDENTIAL_KEY)? {
+        if !is_credential_key(s.key) || s.value.len() == 0 { continue }
+        if ouid.db.settings.get(st.db, handed_over_key(s.key))? == .Some(fingerprint(s.value)) { continue }
+        let o = std.json.object()
+        o.push("key", ouid.text(s.key))
+        o.push("ciphertext", ouid.text(s.value))
+        out.push(o.finish())
+    }
+    ouid.list(move out)
+}
+
+/// Keeps a key the app decrypted. One already kept wins over a row seen for the first time; a
+/// row changed since it was last handed over was pasted into an older app later.
+priv fn adopt_key(mut st: ouid.State, key: str, api_key: str) -> bool needs { ouid.Os } fails { ouid.db.DbError } {
+    if !is_credential_key(key) { return false }
+    let row = ouid.db.settings.get(st.db, key)?
+    let handed = ouid.db.settings.get(st.db, handed_over_key(key))?
+    let changed_since = row is .Some(r) && handed is .Some(h) && h != fingerprint(r)
+    if changed_since || stored(st, key).is_none() {
+        let failed = keychain_write(account(st, key), api_key.trim())
+        if failed.is_some() {
+            st.warn("could not keep the Linear key handed over", ouid.object1("key", ouid.text(key)))
+            return false
+        }
+    }
+    if stored(st, key).is_none() { return false }
+    if row is .Some(r) { ouid.db.settings.set(st.db, handed_over_key(key), fingerprint(r))? }
+    forget(mut st, .None)
+    true
+}
+
+priv fn linear_enabled(st: ouid.State, project: str) -> bool needs { ouid.Os } {
+    let raw = ouid.db.settings.get(st.db, "experimental:$project") ?? .None
+    let .Some(text) = raw else { return false }
+    let flags = std.json.Value.parse(text) ?? std.json.Value.Null
+    ouid.field_bool(flags, "linear") == .Some(true)
+}
+
+priv fn require_key(st: ouid.State, project: str) -> Result<str, Failure> needs { ouid.Os } {
+    if !linear_enabled(st, project) {
+        return .Err(failure("no-credential", "Linear isn't enabled for this project."))
+    }
+    match read_credential(st, .Some(project.clone())) {
+        .Some(c) => .Ok(c.key),
+        .None => .Err(failure("no-credential", "No API key. Add one in App Settings.")),
+    }
+}
+
+// ── Scope ───────────────────────────────────────────────────────────────
+
+priv fn read_scope(st: ouid.State, project: str) -> Option<std.json.Value> needs { ouid.Os } {
+    let raw = ouid.db.settings.get(st.db, "linear:$project") ?? .None
+    let .Some(text) = raw else { return .None }
+    if text.len() == 0 { return .None }
+    let parsed = std.json.Value.parse(text) ?? std.json.Value.Null
+    let ws = ouid.field_str(parsed, "workspaceId") ?? ""
+    if ws.len() == 0 || !ouid.field(parsed, "scope").is_object() { return .None }
+    .Some(parsed)
+}
+
+priv fn write_scope(st: ouid.State, project: str, scope: Option<std.json.Value>) needs { ouid.Os } {
+    let text = match scope {
+        .Some(s) => s.encode(),
+        .None => "",
+    }
+    ouid.db.settings.set(st.db, "linear:$project", text) ?? ()
+}
+
+priv fn repo_slug(project: str) -> Option<str> needs { ouid.Os } {
+    let r = ouid.run(["git", "remote", "get-url", "origin"], project, .None, "") catch {
+        std.sys.IoError { .. } => ouid.RunResult { code: -1, stdout: "", stderr: "" },
+    }
+    if r.code != 0 { return .None }
+    ouid.github.parse_remote_url(r.stdout.trim()).map { move i => i.slug() }
+}
+
+// ── Jobs ────────────────────────────────────────────────────────────────
+
+priv fn begin(mut st: ouid.State, move target: Target, move op: Op, recheck: bool) -> ouid.Reply needs { ouid.Os } {
+    let id = st.linear.next
+    st.linear.next += 1
+    st.linear.jobs.insert(id, Job { target, op, recheck, viewer: .None, options: .None, results: [], waiting: false })
+    advance(mut st, id)
+    .Later
+}
+
+/// The viewer the job's project resolves to, kept for the life of the process per project, or
+/// `.None` while it is being asked for. A recheck asks again.
+priv fn need_viewer(mut st: ouid.State, id: u64, mut job: Job, project: Option<str>) -> Option<Lookup> needs { ouid.Os } {
+    if job.viewer is .Some(v) { return .Some(v.clone()) }
+    let entry = project.clone() ?? APP
+    let recheck = job.recheck
+    job.recheck = false
+    let waiters: Vec<u64> = [id]
+    match st.linear.viewers.remove(entry.clone()) {
+        .Some(.Known(v)) => {
+            if !recheck {
+                st.linear.viewers.insert(entry, .Known(v.clone()))
+                return .Some(v)
+            }
+        },
+        .Some(.Pending(earlier)) => {
+            for w in earlier { waiters.push(w) }
+            if !recheck {
+                st.linear.viewers.insert(entry, .Pending(waiters))
+                job.waiting = true
+                return .None
+            }
+        },
+        .None => {},
+    }
+    let .Some(credential) = read_credential(st, project) else {
+        st.linear.viewers.insert(entry, .Known(.NoKey))
+        return .Some(.NoKey)
+    }
+    st.linear.viewers.insert(entry.clone(), .Pending(waiters))
+    job.waiting = true
+    send_request(mut st, .Viewer { entry: entry.clone() }, credential.key, request_body(viewer_query(), std.json.object().finish()), true)
+    .None
+}
+
+/// The key's teams and `repo` labels, kept per project until the key changes.
+priv fn need_options(mut st: ouid.State, id: u64, mut job: Job, project: str) -> Option<Result<std.json.Value, Failure>> needs { ouid.Os } {
+    if job.options is .Some(o) { return .Some(o.clone()) }
+    match st.linear.options.remove(project.clone()) {
+        .Some(.Known(v)) => {
+            st.linear.options.insert(project.clone(), .Known(v.clone()))
+            return .Some(.Ok(v))
+        },
+        .Some(.Pending(waiters)) => {
+            waiters.push(id)
+            st.linear.options.insert(project.clone(), .Pending(waiters))
+            job.waiting = true
+            return .None
+        },
+        .None => {},
+    }
+    let .Some(credential) = read_credential(st, .Some(project.clone())) else {
+        return .Some(.Err(failure("no-credential", "No API key.")))
+    }
+    st.linear.options.insert(project.clone(), .Pending([id]))
+    job.waiting = true
+    send_request(mut st, .Options { project: project.clone() }, credential.key, request_body(scope_options_query(), std.json.object().finish()), true)
+    .None
+}
+
+priv fn request(mut st: ouid.State, id: u64, mut job: Job, key: str, document: str, variables: std.json.Value, idempotent: bool) needs { ouid.Os } {
+    job.waiting = true
+    send_request(mut st, .Job { id }, key, request_body(document, variables), idempotent)
+}
+
+priv fn vars(pairs: Vec<(str, std.json.Value)>) -> std.json.Value {
+    let o = std.json.object()
+    for p in pairs {
+        let (k, v) = p
+        o.push(k, v)
+    }
+    o.finish()
+}
+
+/// Runs the job as far as it can go: each op checks what it has and asks for the next thing it
+/// lacks, so a job parked on a lookup or a request comes back here with one more answer.
+priv fn advance(mut st: ouid.State, id: u64) needs { ouid.Os } {
+    let .Some(job) = st.linear.jobs.remove(id) else { return }
+    job.waiting = false
+    let done = step(mut st, id, mut job)
+    match done {
+        .Some(result) => deliver(mut st, move job, result),
+        .None => st.linear.jobs.insert(id, move job),
+    }
+}
+
+/// An answer for the job's caller, or `.None` while it waits. A failure is the message, with the
+/// HTTP status a route answers it with.
+priv fn step(mut st: ouid.State, id: u64, mut job: Job) -> Option<Result<std.json.Value, (u16, str)>> needs { ouid.Os } {
+    let op = job.op.clone()
+    match op {
+        .Connection { project } => {
+            let .Some(c) = connection(mut st, id, mut job, project) else { return .None }
+            .Some(.Ok(c))
+        },
+        .Availability { project } => availability(mut st, id, mut job, project),
+        .SetScope { project, scope } => {
+            let .Some(viewer) = need_viewer(mut st, id, mut job, .Some(project.clone())) else { return .None }
+            let .Found(v) = viewer else { return .Some(.Ok(result_json(.Some("This API key isn't working.")))) }
+            let stamped: Option<std.json.Value> = .None
+            if scope.is_object() {
+                let o = std.json.object()
+                o.push("workspaceId", ouid.field(v, "workspaceId"))
+                o.push("scope", scope)
+                stamped = .Some(o.finish())
+            }
+            write_scope(st, project, stamped)
+            .Some(.Ok(result_json(.None)))
+        },
+        .Issues { project } => issues(mut st, id, mut job, project),
+        .IssuePage { project, group, after } => {
+            let scoped = match scoped(mut st, id, mut job, project) {
+                .Wait => return .None,
+                .Fail(f) => return .Some(.Err((500, f.message))),
+                .Unscoped => return .Some(.Ok(page_json([], std.json.Value.Null))),
+                .Ready(k, s) => (k, s),
+            }
+            let (key, scope) = scoped
+            if job.results.len() == 0 {
+                let pairs: Vec<(str, std.json.Value)> = [("scope", scope_filter(scope)), ("first", ouid.int(GROUP_LIMIT))]
+                if after.len() > 0 { pairs.push(("after", ouid.text(after))) }
+                request(mut st, id, mut job, key, issue_group_query(group), vars(pairs), true)
+                return .None
+            }
+            match job.results[0].clone() {
+                .Ok(data) => .Some(.Ok(page_json(map_issues(ouid.field(data, "issues")), next_cursor(ouid.field(data, "issues"))))),
+                .Err(f) => .Some(.Err((500, f.message))),
+            }
+        },
+        .Search { project, term } => {
+            let scoped = match scoped(mut st, id, mut job, project) {
+                .Wait => return .None,
+                .Fail(f) => return .Some(.Err((500, f.message))),
+                .Unscoped => return .Some(.Ok(ouid.list([]))),
+                .Ready(k, s) => (k, s),
+            }
+            let (key, scope) = scoped
+            if job.results.len() == 0 {
+                request(mut st, id, mut job, key, issue_search_query(), vars([("term", ouid.text(term)), ("scope", scope_filter(scope)), ("first", ouid.int(SEARCH_LIMIT))]), true)
+                return .None
+            }
+            match job.results[0].clone() {
+                .Ok(data) => .Some(.Ok(ouid.list(map_issues(ouid.field(data, "searchIssues"))))),
+                .Err(f) => .Some(.Err((500, f.message))),
+            }
+        },
+        .Issue { project, id: issue } => {
+            if job.results.len() == 0 {
+                let key = match require_key(st, project) {
+                    .Ok(k) => k,
+                    .Err(f) => return .Some(.Err((500, f.message))),
+                }
+                request(mut st, id, mut job, key, issue_detail_query(), vars([("id", ouid.text(issue))]), true)
+                return .None
+            }
+            match job.results[0].clone() {
+                .Ok(data) => {
+                    let found = ouid.field(data, "issue")
+                    if !found.is_object() { return .Some(.Err((500, "$issue doesn't exist in Linear."))) }
+                    .Some(.Ok(map_issue_detail(found, ouid.field(data, "viewer"))))
+                },
+                .Err(f) => .Some(.Err((500, f.message))),
+            }
+        },
+        .Comment { project, issue_id, body } => {
+            let .Some(outcome) = comment(mut st, id, mut job, project, issue_id, body, 0) else { return .None }
+            .Some(.Ok(result_json(outcome)))
+        },
+        .Move { project, issue_id, state_id } => {
+            if job.results.len() == 0 {
+                let key = match require_key(st, project) {
+                    .Ok(k) => k,
+                    .Err(f) => return .Some(.Ok(result_json(.Some(f.message)))),
+                }
+                request(mut st, id, mut job, key, set_state_mutation(), vars([("id", ouid.text(issue_id)), ("stateId", ouid.text(state_id))]), true)
+                return .None
+            }
+            .Some(.Ok(result_json(match job.results[0].clone() {
+                .Ok(data) => if ouid.field_bool(ouid.field(data, "issueUpdate"), "success") == .Some(true) { .None } else { .Some("Linear rejected the status change.") },
+                .Err(f) => .Some(f.message),
+            })))
+        },
+        .SendDraft { project, draft_id } => {
+            let draft = ouid.db.linear_drafts.find(st.db, project, draft_id) ?? .None
+            let .Some(d) = draft else { return .Some(.Ok(result_json(.Some("This comment no longer exists.")))) }
+            let .Some(outcome) = comment(mut st, id, mut job, project, d.issue_id, d.body, 0) else { return .None }
+            if outcome.is_none() { ouid.db.linear_drafts.delete(st.db, draft_id) ?? () }
+            .Some(.Ok(result_json(outcome)))
+        },
+        .LinkTask { project, task, identifier } => link_task(mut st, id, mut job, project, task, identifier),
+        .TaskFromIssue { project, identifier } => task_from_issue(mut st, id, mut job, project, identifier),
+        .Drafts { project, issue } => {
+            let resolved = match resolve_issue_id(mut st, id, mut job, project, issue) {
+                .None => return .None,
+                .Some(.Err(f)) => return .Some(.Err((500, f.message))),
+                .Some(.Ok(i)) => i,
+            }
+            let listed = try { Result<std.json.Value, str>.Ok(drafts_json(st.db, project, resolved)?) } catch {
+                ouid.db.DbError { message, .. } => Result<std.json.Value, str>.Err(message),
+            }
+            match listed {
+                .Ok(v) => .Some(.Ok(v)),
+                .Err(m) => .Some(.Err((500, m))),
+            }
+        },
+        .SaveDraft { project, issue, body, origin } => {
+            let resolved = match resolve_issue_id(mut st, id, mut job, project, issue) {
+                .None => return .None,
+                .Some(.Err(f)) => return .Some(.Err((500, f.message))),
+                .Some(.Ok(i)) => i,
+            }
+            let saved = try { Result<std.json.Value, str>.Ok(ouid.db.linear_drafts.save(st.db, ouid.github.new_uuid(), project, resolved, body, origin)?.to_json()) } catch {
+                ouid.db.DbError { message, .. } => Result<std.json.Value, str>.Err(message),
+            }
+            match saved {
+                .Ok(v) => {
+                    drafts_changed(mut st, project, resolved)
+                    .Some(.Ok(v))
+                },
+                .Err(m) => .Some(.Err((500, m))),
+            }
+        },
+    }
+}
+
+priv fn where_to_fix(c: Credential) -> str {
+    if c.storage == "environment" { return "Check LINEAR_API_KEY." }
+    if c.source == "project" { "Check it in Project Settings." } else { "Check it in App Settings." }
+}
+
+priv fn not_connected(reason: str) -> std.json.Value {
+    let o = std.json.object()
+    o.push("connected", ouid.flag(false))
+    o.push("reason", ouid.text(reason))
+    o.finish()
+}
+
+/// `LinearConnection`: whether the key works and who it belongs to. A relayed key is not shown
+/// even masked, being only the name of the machine that holds one.
+priv fn connection(mut st: ouid.State, id: u64, mut job: Job, project: Option<str>) -> Option<std.json.Value> needs { ouid.Os } {
+    let .Some(credential) = read_credential(st, project.clone()) else { return .Some(not_connected("no-credential")) }
+    let .Some(viewer) = need_viewer(mut st, id, mut job, project) else { return .None }
+    let o = std.json.object()
+    o.push("storage", ouid.text(credential.storage))
+    o.push("source", ouid.text(credential.source))
+    if credential.storage != "relayed" { o.push("masked", ouid.text(mask(credential.key))) }
+    match viewer {
+        .Found(v) => {
+            o.push("connected", ouid.flag(true))
+            o.push("viewer", v)
+        },
+        .Failed(f) => {
+            o.push("connected", ouid.flag(false))
+            o.push("reason", ouid.text(f.kind))
+            o.push("message", ouid.text(if f.kind == "unauthorized" { "${f.message} ${where_to_fix(credential)}" } else { f.message.clone() }))
+        },
+        .NoKey => return .Some(not_connected("no-credential")),
+    }
+    .Some(o.finish())
+}
+
+priv fn with_fields(base: std.json.Value, extra: Vec<(str, std.json.Value)>) -> std.json.Value {
+    let o = std.json.object()
+    let replaced: Vec<str> = []
+    for p in extra.clone() {
+        let (k, _) = p
+        replaced.push(k.clone())
+    }
+    if base is .Object { keys, values } {
+        for i in 0..keys.len() {
+            if !replaced.contains(keys[i]) { o.push(keys[i], values[i]) }
+        }
+    }
+    for p in extra {
+        let (k, v) = p
+        o.push(k, v)
+    }
+    o.finish()
+}
+
+priv fn availability(mut st: ouid.State, id: u64, mut job: Job, project: str) -> Option<Result<std.json.Value, (u16, str)>> needs { ouid.Os } {
+    let empty: Vec<(str, std.json.Value)> = [("repoLabels", ouid.list([])), ("teams", ouid.list([]))]
+    if !linear_enabled(st, project) {
+        return .Some(.Ok(with_fields(not_connected("flag-off"), empty)))
+    }
+    if job.recheck && job.viewer.is_none() {
+        let _ = st.linear.options.remove(project.clone())
+    }
+    let .Some(conn) = connection(mut st, id, mut job, .Some(project.clone())) else { return .None }
+    if ouid.field_bool(conn, "connected") != .Some(true) {
+        return .Some(.Ok(with_fields(conn, empty)))
+    }
+    let .Some(options) = need_options(mut st, id, mut job, project) else { return .None }
+    let opts = match options {
+        .Ok(o) => o,
+        .Err(f) => {
+            let failed: Vec<(str, std.json.Value)> = [("connected", ouid.flag(false)), ("message", ouid.text(f.message)), ("reason", ouid.text(f.kind)), ("repoLabels", ouid.list([])), ("teams", ouid.list([]))]
+            return .Some(.Ok(with_fields(conn, failed)))
+        },
+    }
+    let workspace = ouid.field_str(ouid.field(conn, "viewer"), "workspaceId") ?? ""
+    let stored = read_scope(st, project)
+    let extra: Vec<(str, std.json.Value)> = []
+    if stored is .Some(s) {
+        if ouid.field_str(s, "workspaceId") == .Some(workspace.clone()) {
+            extra.push(("scope", ouid.field(s, "scope")))
+        } else {
+            st.info("dropping a scope stored under another workspace", ouid.object1("projectPath", ouid.text(project)))
+            write_scope(st, project, .None)
+        }
+    }
+    if match_repo_label(ouid.field(opts, "repoLabels"), repo_slug(project)) is .Some(label) {
+        extra.push(("suggestedLabel", label))
+    }
+    extra.push(("repoLabels", ouid.field(opts, "repoLabels")))
+    extra.push(("teams", ouid.field(opts, "teams")))
+    .Some(.Ok(with_fields(conn, extra)))
+}
+
+pub enum Scoped {
+    Wait,
+    Fail(Failure),
+    Unscoped,
+    Ready(str, std.json.Value),
+}
+
+/// The key and the scope this project's issues come from; `Unscoped` where it has none in the
+/// key's workspace.
+priv fn scoped(mut st: ouid.State, id: u64, mut job: Job, project: str) -> Scoped needs { ouid.Os } {
+    let key = match require_key(st, project) {
+        .Ok(k) => k,
+        .Err(f) => return .Fail(f),
+    }
+    let .Some(viewer) = need_viewer(mut st, id, mut job, .Some(project.clone())) else { return .Wait }
+    let workspace = match viewer {
+        .Found(v) => ouid.field_str(v, "workspaceId") ?? "",
+        .Failed(f) => return .Fail(f),
+        .NoKey => return .Fail(failure("no-credential", "No API key.")),
+    }
+    let .Some(stored) = read_scope(st, project) else { return .Unscoped }
+    if ouid.field_str(stored, "workspaceId") != .Some(workspace) { return .Unscoped }
+    .Ready(key, ouid.field(stored, "scope"))
+}
+
+priv fn page_json(move issues: Vec<std.json.Value>, next: std.json.Value) -> std.json.Value {
+    let o = std.json.object()
+    o.push("issues", ouid.list(move issues))
+    o.push("next", next)
+    o.finish()
+}
+
+/// Current cycle falls back to every incomplete issue where no cycle is active, as a second
+/// request: a fifth group on the first would spend complexity most workspaces never need.
+priv fn issues(mut st: ouid.State, id: u64, mut job: Job, project: str) -> Option<Result<std.json.Value, (u16, str)>> needs { ouid.Os } {
+    let scoped = match scoped(mut st, id, mut job, project) {
+        .Wait => return .None,
+        .Fail(f) => return .Some(.Err((500, f.message))),
+        .Unscoped => return .Some(.Ok(std.json.Value.Null)),
+        .Ready(k, s) => (k, s),
+    }
+    let (key, scope) = scoped
+    let .Some(options) = need_options(mut st, id, mut job, project) else { return .None }
+    let teams = match options {
+        .Ok(o) => ouid.field(o, "teams"),
+        .Err(f) => return .Some(.Err((500, f.message))),
+    }
+    if job.results.len() == 0 {
+        request(mut st, id, mut job, key, issue_groups_query(), vars([("scope", scope_filter(scope)), ("first", ouid.int(GROUP_LIMIT))]), true)
+        return .None
+    }
+    let data = match job.results[0].clone() {
+        .Ok(d) => d,
+        .Err(f) => return .Some(.Err((500, f.message))),
+    }
+    let cycle = map_issues(ouid.field(data, "cycle"))
+    if cycle.len() > 0 {
+        return .Some(.Ok(issue_groups(data, cycle, next_cursor(ouid.field(data, "cycle")), false, triage_enabled(teams, scope))))
+    }
+    if job.results.len() == 1 {
+        request(mut st, id, mut job, key, issue_group_query("incomplete"), vars([("scope", scope_filter(scope)), ("first", ouid.int(GROUP_LIMIT))]), true)
+        return .None
+    }
+    match job.results[1].clone() {
+        .Ok(page) => {
+            let issues = ouid.field(page, "issues")
+            .Some(.Ok(issue_groups(data, map_issues(issues), next_cursor(issues), true, triage_enabled(teams, scope))))
+        },
+        .Err(f) => .Some(.Err((500, f.message))),
+    }
+}
+
+/// Posts a comment, which must not be sent twice: a lost answer may still have posted it.
+/// `.Some(.None)` once posted, `.Some(.Some(message))` once refused.
+priv fn comment(mut st: ouid.State, id: u64, mut job: Job, project: str, issue_id: str, body: str, at: u64) -> Option<Option<str>> needs { ouid.Os } {
+    if job.results.len() == at {
+        let key = match require_key(st, project) {
+            .Ok(k) => k,
+            .Err(f) => return .Some(.Some(f.message)),
+        }
+        request(mut st, id, mut job, key, create_comment_mutation(), vars([("issueId", ouid.text(issue_id)), ("body", ouid.text(body))]), false)
+        return .None
+    }
+    match job.results[at].clone() {
+        .Ok(data) => .Some(if ouid.field_bool(ouid.field(data, "commentCreate"), "success") == .Some(true) { .None } else { .Some("Linear rejected the comment.") }),
+        .Err(f) => .Some(.Some(f.message)),
+    }
+}
+
+priv fn issue_ref(mut st: ouid.State, id: u64, mut job: Job, project: str, identifier: str) -> Option<Result<std.json.Value, Failure>> needs { ouid.Os } {
+    if job.results.len() == 0 {
+        let key = match require_key(st, project) {
+            .Ok(k) => k,
+            .Err(f) => return .Some(.Err(f)),
+        }
+        request(mut st, id, mut job, key, issue_ref_query(), vars([("id", ouid.text(identifier))]), true)
+        return .None
+    }
+    match job.results[0].clone() {
+        .Ok(data) => {
+            let issue = ouid.field(data, "issue")
+            if !issue.is_object() { return .Some(.Err(failure("not-found", "$identifier doesn't exist in Linear."))) }
+            .Some(.Ok(map_issue_ref(issue)))
+        },
+        .Err(f) => .Some(.Err(f)),
+    }
+}
+
+/// Drafts are keyed by the issue's id; the CLI holds its identifier, `ENG-214`.
+priv fn resolve_issue_id(mut st: ouid.State, id: u64, mut job: Job, project: str, given: str) -> Option<Result<str, Failure>> needs { ouid.Os } {
+    if require_key(st, project) is .Err(f) { return .Some(.Err(f)) }
+    if is_uuid(given) { return .Some(.Ok(given.lower())) }
+    let .Some(found) = issue_ref(mut st, id, mut job, project, given) else { return .None }
+    .Some(found.map { move r => ouid.field_str(r, "id") ?? "" })
+}
+
+/// The task already holding this issue, so a second cannot start on its branch.
+priv fn claimed_by(st: ouid.State, project: str, issue_id: str, except: i64) -> Option<i64> needs { ouid.Os } {
+    let tasks = ouid.db.tasks.all_for_project(st.db, project) ?? []
+    for t in tasks {
+        if t.linear_issue_id == .Some(issue_id.clone()) && t.task_number != except { return .Some(t.task_number) }
+    }
+    .None
+}
+
+priv fn set_task_issue(st: ouid.State, project: str, task: i64, issue: Option<ouid.db.tasks.LinearIssue>) -> std.json.Value needs { ouid.Os } {
+    let done = try {
+        if (ouid.db.tasks.by_number(st.db, project, task)?).is_none() { return result_json(.Some("Task not found")) }
+        ouid.db.tasks.update_linear_issue(st.db, project, task, issue)?
+        Result<(), str>.Ok(())
+    } catch {
+        ouid.db.DbError { message, .. } => Result<(), str>.Err(message),
+    }
+    match done {
+        .Ok(_) => result_json(.None),
+        .Err(m) => result_json(.Some(m)),
+    }
+}
+
+priv fn link_task(mut st: ouid.State, id: u64, mut job: Job, project: str, task: i64, identifier: str) -> Option<Result<std.json.Value, (u16, str)>> needs { ouid.Os } {
+    let http = job.target is .Http { .. }
+    let result = if identifier.len() == 0 {
+        set_task_issue(st, project, task, .None)
+    } else {
+        let .Some(found) = issue_ref(mut st, id, mut job, project, identifier) else { return .None }
+        match found {
+            .Err(f) => result_json(.Some(f.message)),
+            .Ok(r) => {
+                let issue_id = ouid.field_str(r, "id") ?? ""
+                let shown = ouid.field_str(r, "identifier") ?? ""
+                match claimed_by(st, project, issue_id, task) {
+                    .Some(n) => result_json(.Some("$shown is already linked to task #$n")),
+                    .None => set_task_issue(st, project, task, .Some(ouid.db.tasks.LinearIssue { id: issue_id, identifier: shown, suggested_branch: ouid.field_str(r, "branchName") })),
+                }
+            },
+        }
+    }
+    if !http { return .Some(.Ok(result)) }
+    if ouid.field_bool(result, "success") != .Some(true) {
+        return .Some(.Err((400, ouid.field_str(result, "error") ?? "Failed to link")))
+    }
+    let o = std.json.object()
+    o.push("success", ouid.flag(true))
+    o.push("taskNumber", ouid.int(task))
+    o.push("issue", ouid.text(identifier))
+    .Some(.Ok(o.finish()))
+}
+
+/// A todo carrying the issue's description, linked back so its branch and pull request point
+/// Linear at the work.
+priv fn task_from_issue(mut st: ouid.State, id: u64, mut job: Job, project: str, identifier: str) -> Option<Result<std.json.Value, (u16, str)>> needs { ouid.Os } {
+    let .Some(found) = issue_ref(mut st, id, mut job, project, identifier) else { return .None }
+    let r = match found {
+        .Ok(r) => r,
+        .Err(f) => return .Some(.Ok(result_json(.Some(f.message)))),
+    }
+    let issue_id = ouid.field_str(r, "id") ?? ""
+    let shown = ouid.field_str(r, "identifier") ?? ""
+    if claimed_by(st, project, issue_id, -1) is .Some(n) {
+        return .Some(.Ok(result_json(.Some("$shown is already linked to task #$n"))))
+    }
+    let url = ouid.field_str(r, "url") ?? ""
+    let description = (ouid.field_str(r, "description") ?? "").trim().clone()
+    let prompt = if description.len() > 0 { "$description\n\n$url" } else { url }
+    let created = try {
+        let number = ouid.db.tasks.next_task_number(st.db, project)?
+        let _ = ouid.db.tasks.create(st.db, project, number, ouid.field_str(r, "title") ?? "", ouid.db.tasks.NewTask {
+            status: "todo",
+            prompt: .Some(prompt),
+            linear_issue_id: .Some(issue_id),
+            linear_issue_identifier: .Some(shown),
+            suggested_branch: ouid.field_str(r, "branchName"),
+        })?
+        Result<i64, str>.Ok(number)
+    } catch {
+        ouid.db.DbError { message, .. } => Result<i64, str>.Err(message),
+    }
+    match created {
+        .Ok(n) => {
+            let o = std.json.object()
+            o.push("success", ouid.flag(true))
+            o.push("taskNumber", ouid.int(n))
+            .Some(.Ok(o.finish()))
+        },
+        .Err(m) => .Some(.Err((500, m))),
+    }
+}
+
+priv fn drafts_json(db: ouid.db.Db, project: str, issue_id: str) -> std.json.Value needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    let out: Vec<std.json.Value> = []
+    for d in ouid.db.linear_drafts.for_issue(db, project, issue_id)? {
+        out.push(d.to_json())
+    }
+    ouid.list(move out)
+}
+
+/// Answers with the issue it was staged against, so a caller can refresh it.
+priv fn discard_draft(db: ouid.db.Db, project: str, draft_id: str) -> std.json.Value needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    let .Some(d) = ouid.db.linear_drafts.find(db, project, draft_id)? else { return ouid.object1("success", ouid.flag(false)) }
+    ouid.db.linear_drafts.delete(db, draft_id)?
+    let o = std.json.object()
+    o.push("success", ouid.flag(true))
+    o.push("issueId", ouid.text(d.issue_id))
+    o.finish()
+}
+
+priv fn deliver(mut st: ouid.State, move job: Job, move result: Result<std.json.Value, (u16, str)>) {
+    match job.target {
+        .Socket { call } => st.answer(call, match result {
+            .Ok(value) => .Done { value },
+            .Err(e) => {
+                let (_, message) = e
+                .Failed { message }
+            },
+        }),
+        .Http { call } => match result {
+            .Ok(value) => st.respond(call, 200, ouid.object1("data", value)),
+            .Err(e) => {
+                let (status, message) = e
+                st.respond(call, status, ouid.object1("error", ouid.text(message)))
+            },
+        },
+    }
+}
+
+// ── Requests ────────────────────────────────────────────────────────────
+
+priv fn send_request(mut st: ouid.State, move then: Then, key: str, body: str, idempotent: bool) needs { ouid.Os } {
+    let n = st.linear.next
+    st.linear.next += 1
+    st.linear.reqs.insert(n, Req { then, key: key.clone(), body: body.clone(), idempotent, attempt: 1, out: std.bytes.Bytes.new() })
+    transmit(mut st, n)
+}
+
+/// A relayed key names the project as the machine sending it names it; the machine reached
+/// from maps it to its own.
+priv fn transmit(mut st: ouid.State, n: u64) needs { ouid.Os } {
+    let .Some(r) = st.linear.reqs.get_view(n) else { return }
+    let key = r.key.clone()
+    let body = r.body.clone()
+    if key.starts_with(RELAYED) {
+        let o = std.json.object()
+        o.push("id", ouid.number(n))
+        o.push("project", ouid.text(key[RELAYED.len()..].clone()))
+        o.push("body", ouid.text(body))
+        st.push("linear:relay", [o.finish()])
+        st.after(TIMEOUT_MS, "linear", "relay\t$n")
+        return
+    }
+    let started = try st.start_child("linear", "req\t$n", ["curl", "--config", "-"], "/", std.sys.inherited_env())
+    match started {
+        .Ok(child) => {
+            st.write_child(child, std.bytes.of_str(curl_config(api_url(), key, body)))
+            st.end_child_input(child)
+        },
+        .Err(_) => answered(mut st, n, .None),
+    }
+}
+
+pub fn child(mut st: ouid.State, key: str, event: ouid.ChildEvent) needs { ouid.Os } {
+    let n = std.num.parse_u64(key["req\t".len()..]) ?? 0
+    match event {
+        .Output { stream, bytes } => {
+            if stream != .Stdout { return }
+            let .Some(r) = st.linear.reqs.remove(n) else { return }
+            r.out.push_bytes(bytes)
+            st.linear.reqs.insert(n, move r)
+        },
+        .Exited { code, signal } => {
+            let .Some(r) = st.linear.reqs.get_view(n) else { return }
+            let out = std.text.from_utf8_lossy(r.out.view_of())
+            let response: Option<Response> = .None
+            if code == 0 && signal == 0 { response = parse_curl_output(out) }
+            answered(mut st, n, response)
+        },
+    }
+}
+
+pub fn timer(mut st: ouid.State, key: str) needs { ouid.Os } {
+    if key.starts_with("relay\t") {
+        answered(mut st, std.num.parse_u64(key["relay\t".len()..]) ?? 0, .None)
+    } else if key.starts_with("retry\t") {
+        let n = std.num.parse_u64(key["retry\t".len()..]) ?? 0
+        let .Some(r) = st.linear.reqs.remove(n) else { return }
+        r.out.clear()
+        st.linear.reqs.insert(n, move r)
+        transmit(mut st, n)
+    }
+}
+
+priv fn relay_answered(mut st: ouid.State, n: u64, answer: std.json.Value) needs { ouid.Os } {
+    let .Some(r) = st.linear.reqs.get_view(n) else { return }
+    if !r.key.starts_with(RELAYED) { return }
+    st.cancel_timer("linear", "relay\t$n")
+    answered(mut st, n, .Some(response_of_relay(answer)))
+}
+
+/// A request's answer, `.None` for one that never came: retried where `retry_wait` says so,
+/// otherwise handed to whatever asked.
+priv fn answered(mut st: ouid.State, n: u64, response: Option<Response>) needs { ouid.Os } {
+    let .Some(req) = st.linear.reqs.remove(n) else { return }
+    if req.then is .Relay { host, id } {
+        let answer = response ?? Response { status: 502, headers: [], body: "" }
+        ouid.machines.remote_call(mut st, host, "linear:relay-answer", ouid.list([ouid.number(id), relay_answer_json(answer)]), ouid.machines.Purpose.Ignore)
+        return
+    }
+    let outcome: Result<std.json.Value, Failure> = match response {
+        .Some(r) => outcome_of(r, now_ms()),
+        .None => Result<std.json.Value, Failure>.Err(network_failure()),
+    }
+    if outcome is .Err(f) && retry_wait(f, req.attempt, req.idempotent) is .Some(ms) {
+        st.warn("retrying after a failed request", ouid.object1("kind", ouid.text(f.kind)))
+        req.attempt += 1
+        st.linear.reqs.insert(n, move req)
+        st.after(ms, "linear", "retry\t$n")
+        return
+    }
+    match req.then {
+        .Job { id } => {
+            if st.linear.jobs.remove(id) is .Some(job) {
+                job.results.push(outcome)
+                st.linear.jobs.insert(id, move job)
+            }
+            advance(mut st, id)
+        },
+        .Viewer { entry } => viewer_answered(mut st, entry, outcome),
+        .Options { project } => options_answered(mut st, project, outcome),
+        .Relay { .. } => {},
+    }
+}
+
+/// A rate limit passes, so it is handed to whoever waited and not kept for the next caller.
+priv fn viewer_answered(mut st: ouid.State, entry: str, outcome: Result<std.json.Value, Failure>) needs { ouid.Os } {
+    let lookup = match outcome {
+        .Ok(data) => Lookup.Found(map_viewer(data)),
+        .Err(f) => Lookup.Failed(f.clone()),
+    }
+    let waiters: Vec<u64> = match st.linear.viewers.remove(entry.clone()) {
+        .Some(.Pending(w)) => w,
+        _ => [],
+    }
+    if !(lookup is .Failed(f) && f.kind == "rate-limited") {
+        st.linear.viewers.insert(entry.clone(), .Known(lookup.clone()))
+    }
+    for w in waiters {
+        if st.linear.jobs.remove(w) is .Some(job) {
+            job.viewer = .Some(lookup.clone())
+            st.linear.jobs.insert(w, move job)
+        }
+        advance(mut st, w)
+    }
+}
+
+priv fn options_answered(mut st: ouid.State, project: str, outcome: Result<std.json.Value, Failure>) needs { ouid.Os } {
+    let result: Result<std.json.Value, Failure> = match outcome {
+        .Ok(d) => .Ok(map_scope_options(d)),
+        .Err(f) => .Err(f.clone()),
+    }
+    let waiters: Vec<u64> = match st.linear.options.remove(project.clone()) {
+        .Some(.Pending(w)) => w,
+        _ => [],
+    }
+    if result is .Ok(v) { st.linear.options.insert(project.clone(), .Known(v.clone())) }
+    for w in waiters {
+        if st.linear.jobs.remove(w) is .Some(job) {
+            job.options = .Some(result.clone())
+            st.linear.jobs.insert(w, move job)
+        }
+        advance(mut st, w)
+    }
+}
+
+/// A request another machine pushed, sent with this machine's key for the project as this
+/// machine names it. The key itself stays here.
+pub fn relay_for(mut st: ouid.State, host: str, request: std.json.Value) needs { ouid.Os } {
+    let id = ouid.field_u64(request, "id") ?? 0
+    let remote_project = ouid.field_str(request, "project") ?? ""
+    let project: Option<str> = if remote_project.len() > 0 { .Some(ouid.machines.remote_path(host, remote_project)) } else { .None }
+    let credential = read_credential(st, project)
+    let key = match credential {
+        .Some(c) => if c.storage == "relayed" { "" } else { c.key },
+        .None => "",
+    }
+    if key.len() == 0 {
+        ouid.machines.remote_call(mut st, host, "linear:relay-answer", ouid.list([ouid.number(id), relay_answer_json(no_key_answer(st.host))]), ouid.machines.Purpose.Ignore)
+        return
+    }
+    send_request(mut st, .Relay { host: host.clone(), id }, key, ouid.field_str(request, "body") ?? "", false)
+}
+
+priv fn now_ms() -> u64 needs { ouid.Os } {
+    ouid.machines.now_ms()
+}

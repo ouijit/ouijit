@@ -1,0 +1,534 @@
+namespace ouid.follows
+
+// Each task, or chat with no task, is followed by whoever last set it work by starting or
+// messaging it. That is a chat, which hears what happens to it, or the user or a terminal, which
+// nobody tells. Whoever it passes from is told once. It ends when the task is done, or the chat
+// following it is deleted.
+
+pub fn task_key(project_path: str, task_number: i64) -> str {
+    "$project_path#$task_number"
+}
+
+pub fn automation_key(id: str) -> str {
+    "automation:$id"
+}
+
+pub fn automation_of_key(key: str) -> Option<str> {
+    if key.starts_with("automation:") { .Some(key[11..].clone()) } else { .None }
+}
+
+/// The task a task key names; none for anything else followed, such as a chat with no task.
+pub fn task_of_key(key: str) -> Option<TaskRef> {
+    let at = last_index(key, "#") ?? key.len()
+    if at == key.len() {
+        return .None
+    }
+    let digits: str = key[at + 1..].clone()
+    if digits.len() == 0 || digits.starts_with("+") {
+        return .None
+    }
+    let n = std.num.parse_i64(digits) ?? return .None
+    .Some(TaskRef { project_path: key[0..at].clone(), task_number: n })
+}
+
+priv fn last_index(s: str, needle: str) -> Option<u64> {
+    let found: Option<u64> = .None
+    let from: u64 = 0
+    while from < s.len() {
+        let i = s.find_from(needle, from) ?? break
+        found = .Some(i)
+        from = i + 1
+    }
+    found
+}
+
+pub fn follower(st: ouid.State, subject: str) -> Option<str> needs { ouid.Os } {
+    ouid.db.chat_subscriptions.follower(st.db, subject) ?? .None
+}
+
+/// A task's chat is heard about as its task, and an automation's run as its automation, so a new
+/// session is still the work that was set going.
+pub fn session_subject(st: ouid.State, id: str) -> str needs { ouid.Os } {
+    if session_task(st, id) is .Some(t) {
+        return task_key(t.project_path, t.task_number)
+    }
+    if role_of(st, id) == .Some("automation") && automation_of_run(st, id) is .Some(a) {
+        return automation_key(a)
+    }
+    id.clone()
+}
+
+/// What following a chat follows: its task's key if it has a task. None for no such chat.
+pub fn chat_subject(st: ouid.State, id: str) -> Option<str> needs { ouid.Os } {
+    let .Some(info) = chat_info(st, id) else {
+        return if session_task(st, id).is_some() { .Some(session_subject(st, id)) } else { .None }
+    }
+    if task_of_info(info) is .Some(t) { .Some(task_key(t.project_path, t.task_number)) } else { .Some(id.clone()) }
+}
+
+pub fn follow_subject(st: ouid.State, id: str) -> Option<str> needs { ouid.Os } {
+    if chat_subject(st, id) is .Some(s) {
+        return .Some(s)
+    }
+    if automation(st, id).is_some() { .Some(automation_key(id)) } else { .None }
+}
+
+pub fn task_name(st: ouid.State, project_path: str, task_number: i64) -> str needs { ouid.Os } {
+    let row = ouid.db.tasks.by_number(st.db, project_path, task_number) ?? .None
+    if row is .Some(t) {
+        return t.name.clone()
+    }
+    match known_elsewhere(st, task_key(project_path, task_number)) {
+        .Some(task) => ouid.field_str(task, "name") ?? "T-$task_number",
+        .None => "T-$task_number",
+    }
+}
+
+/// A task as a chat is told about it: its name, number and project, named as the sidebar names it.
+pub fn describe_task(st: ouid.State, project_path: str, task_number: i64) -> str needs { ouid.Os } {
+    "${task_name(st, project_path, task_number)} (T-$task_number in ${base_name(project_path)})"
+}
+
+priv fn base_name(path: str) -> str {
+    let trimmed: str = if path.ends_with("/") && path.len() > 1 { path[0..path.len() - 1].clone() } else { path.clone() }
+    let at = last_index(trimmed, "/") ?? return trimmed
+    trimmed[at + 1..].clone()
+}
+
+pub fn describe_session(st: ouid.State, info: std.json.Value) -> str needs { ouid.Os } {
+    let id = ouid.field_str(info, "id") ?? ""
+    let who = match task_of_info(info) {
+        .Some(t) => describe_task(st, t.project_path, t.task_number),
+        .None => ouid.field_str(info, "label") ?? id.clone(),
+    }
+    "$who, chat $id,"
+}
+
+/// A session as the person reading the transcript knows it: its task's name, or its card's.
+pub fn session_name(st: ouid.State, info: std.json.Value) -> str needs { ouid.Os } {
+    match task_of_info(info) {
+        .Some(t) => task_name(st, t.project_path, t.task_number),
+        .None => ouid.field_str(info, "label") ?? "A chat",
+    }
+}
+
+pub fn event_note(who: str, what: str, subject: Option<str>) -> std.json.Value {
+    let o = std.json.object()
+    o.push("kind", ouid.text("event"))
+    o.push("text", ouid.text("$who $what"))
+    o.push("who", ouid.text(who))
+    if subject is .Some(s) {
+        o.push("subject", ouid.text(s))
+    }
+    o.finish()
+}
+
+pub fn decision_note(text: str) -> std.json.Value {
+    let o = std.json.object()
+    o.push("kind", ouid.text("decision"))
+    o.push("text", ouid.text(text))
+    o.finish()
+}
+
+/// How whoever was working with a chat whose agent has gone carries its conversation on.
+pub fn carry_on_hint(st: ouid.State, info: std.json.Value) -> str needs { ouid.Os } {
+    if task_of_info(info) is .Some(t) {
+        let row = ouid.db.tasks.by_number(st.db, t.project_path, t.task_number) ?? .None
+        if row is .Some(task) && task.status == "done" {
+            return "Its task is done."
+        }
+    }
+    "Message it again and it picks up where it left off."
+}
+
+/// `by` set `subject` work: a chat follows it now, and whoever did before is told, with `told` if
+/// given. `by` is none for the user, and a terminal or an automation's run follows nothing.
+pub fn follow(mut st: ouid.State, by: Option<str>, subject: str, told: Option<Told>) needs { ouid.Os } {
+    let role: Option<str> = match by {
+        .Some(b) => role_of(st, b),
+        .None => .None,
+    }
+    let to: Option<str> = if role.is_some() && role != .Some("automation") { by.clone() } else { .None }
+    if by is .Some(b) && (subject == b || subject == session_subject(st, b)) {
+        return
+    }
+    if role_of(st, subject) == .Some("home") {
+        return
+    }
+    let before = follower(st, subject)
+    if before == to {
+        return
+    }
+    match to {
+        .Some(chat) => ouid.db.chat_subscriptions.follow(st.db, subject, chat) ?? (),
+        .None => ouid.db.chat_subscriptions.unfollow(st.db, subject) ?? (),
+    }
+    announce(mut st)
+    let .Some(was) = before else { return }
+    let news = match told {
+        .Some(t) => t,
+        .None => taken_over(st, subject, to),
+    }
+    post(mut st, was, news.text, news.note, .None)
+}
+
+pub struct Told {
+    pub text: str
+    pub note: std.json.Value
+}
+
+priv fn taken_over(st: ouid.State, subject: str, by: Option<str>) -> Told needs { ouid.Os } {
+    let (what, name) = describe_subject(st, subject)
+    let info: Option<std.json.Value> = match by {
+        .Some(b) => if is_live(st, b) { chat_info(st, b) } else { .None },
+        .None => .None,
+    }
+    let who = match info {
+        .Some(i) => "${session_name(st, i)} (chat ${ouid.field_str(i, "id") ?? ""})",
+        .None => "a terminal",
+    }
+    Told {
+        text: "$who set $what work and follows it now. You won't hear from it again unless you message it.",
+        note: event_note(name, "was taken over", .Some(subject.clone())),
+    }
+}
+
+priv fn describe_subject(st: ouid.State, subject: str) -> (str, str) needs { ouid.Os } {
+    if automation_of_key(subject) is .Some(a) {
+        return ("the automation $a", a.clone())
+    }
+    if task_of_key(subject) is .Some(t) {
+        return (describe_task(st, t.project_path, t.task_number), task_name(st, t.project_path, t.task_number))
+    }
+    let name = match chat_info(st, subject) {
+        .Some(i) => session_name(st, i),
+        .None => "A chat",
+    }
+    ("$name (chat $subject)", name.clone())
+}
+
+/// A message to the chat that follows the sender, or opened it, reports back rather than setting
+/// that chat work.
+pub fn reports_to(st: ouid.State, by: str, to: str) -> bool needs { ouid.Os } {
+    if follower(st, session_subject(st, by)) == .Some(to.clone()) {
+        return true
+    }
+    let .Some(info) = st.follows.live.get_view(by.clone()).map { move i => i.to_owned() } else { return false }
+    let task_id = ouid.field(info, "taskId").as_i64()
+    opener_of(st, by, ouid.field_str(info, "projectPath") ?? "", task_id) == .Some(to.clone())
+}
+
+pub fn unfollow(mut st: ouid.State, subject: str) needs { ouid.Os } {
+    ouid.db.chat_subscriptions.unfollow(st.db, subject) ?? ()
+    announce(mut st)
+}
+
+/// Listed for what is on a machine that cannot be reached, which is still followed once it can.
+priv const UNREACHABLE: str = "unreachable"
+
+/// What a conversation follows, as `chat following` lists it, with what `found` says of those on
+/// machines. A task or chat since deleted is dropped from it.
+pub fn following_with(mut st: ouid.State, conversation: str, found: Map<str, Found>) -> std.json.Value needs { ouid.Os } {
+    let out: Vec<std.json.Value> = []
+    let subjects = ouid.db.chat_subscriptions.following(st.db, conversation) ?? []
+    for subject in subjects {
+        if automation_of_key(subject) is .Some(a) {
+            match automation(st, a) {
+                .Some(facts) => {
+                    let o = std.json.object()
+                    o.push("automation", ouid.text(a))
+                    o.push("name", ouid.text(facts.name))
+                    o.push("status", ouid.text(facts.state))
+                    out.push(o.finish())
+                },
+                .None => unfollow(mut st, subject),
+            }
+            continue
+        }
+        let there = found.get_view(subject.clone()).map { move f => f.to_owned() }
+        if task_of_key(subject) is .Some(t) {
+            let row: Option<(str, str)> = match there {
+                .Some(.Here { value }) => .Some((ouid.field_str(value, "name") ?? "", ouid.field_str(value, "status") ?? "")),
+                .Some(.Unreachable) => .Some(("T-${t.task_number}", UNREACHABLE)),
+                .Some(.Missing) => .None,
+                .None => (ouid.db.tasks.by_number(st.db, t.project_path, t.task_number) ?? .None).map { move task => (task.name.clone(), task.status.clone()) },
+            }
+            match row {
+                .Some((name, status)) => {
+                    let o = std.json.object()
+                    o.push("task", ouid.int(t.task_number))
+                    o.push("project", ouid.text(t.project_path))
+                    o.push("name", ouid.text(name))
+                    o.push("status", ouid.text(status))
+                    out.push(o.finish())
+                },
+                .None => unfollow(mut st, subject),
+            }
+            continue
+        }
+        let info: Option<std.json.Value> = match there {
+            .Some(.Here { value }) => .Some(value),
+            .Some(.Unreachable) => .Some(ouid.object1("label", ouid.text(subject))),
+            .Some(.Missing) => .None,
+            .None => chat_info(st, subject),
+        }
+        match info {
+            .Some(info) => {
+                let o = std.json.object()
+                o.push("chat", ouid.text(subject))
+                o.push("label", ouid.text(ouid.field_str(info, "label") ?? subject.clone()))
+                o.push("status", ouid.text(ouid.field_str(info, "status") ?? UNREACHABLE))
+                out.push(o.finish())
+            },
+            .None => unfollow(mut st, subject),
+        }
+    }
+    ouid.list(move out)
+}
+
+/// `homeChat:list`'s `following`: by chat, each task it follows, or chat with no task.
+pub fn following_by_chat(st: ouid.State) -> std.json.Value needs { ouid.Os } {
+    let by_chat: std.OrderedMap<str, Vec<std.json.Value>> = std.OrderedMap.new()
+    for f in ouid.db.chat_subscriptions.all_following(st.db) ?? [] {
+        let r: Option<std.json.Value> = match task_of_key(f.subject) {
+            .Some(t) => {
+                let o = std.json.object()
+                o.push("projectPath", ouid.text(t.project_path))
+                o.push("taskNumber", ouid.int(t.task_number))
+                .Some(o.finish())
+            },
+            .None => match chat_info(st, f.subject) {
+                .Some(info) => {
+                    let o = std.json.object()
+                    o.push("chat", ouid.text(f.subject))
+                    o.push("projectPath", ouid.text(ouid.field_str(info, "projectPath") ?? ""))
+                    o.push("label", ouid.text(ouid.field_str(info, "label") ?? ""))
+                    .Some(o.finish())
+                },
+                .None => .None,
+            },
+        }
+        let .Some(item) = r else { continue }
+        let refs = by_chat.remove(f.chat_id.clone()) ?? []
+        refs.push(item)
+        by_chat.insert(f.chat_id.clone(), move refs)
+    }
+    let o = std.json.object()
+    by_chat.for_each { chat, refs => o.push(chat, ouid.list(refs.clone())) }
+    o.finish()
+}
+
+/// News kept for a machine that connects after it happened.
+priv const MAX_KEPT_NEWS: u64 = 100
+
+pub struct News {
+    pub kind: Option<str>
+    pub text: str
+    pub note: std.json.Value
+    pub subject: str
+    pub seq: u64
+}
+
+pub fn News.to_json(n: News) -> std.json.Value {
+    let o = std.json.object()
+    o.push("kind", match n.kind { .Some(k) => ouid.text(k), .None => std.json.Value.Null })
+    o.push("text", ouid.text(n.text))
+    o.push("note", n.note)
+    o.push("subject", ouid.text(n.subject))
+    o.push("seq", ouid.number(n.seq))
+    o.finish()
+}
+
+pub fn news_since(st: ouid.State, seq: u64) -> std.json.Value {
+    let out: Vec<std.json.Value> = []
+    for n in st.follows.kept {
+        if n.seq > seq {
+            out.push(n.to_json())
+        }
+    }
+    ouid.list(move out)
+}
+
+/// Tells the chat following `subject` what happened, when the wake settings ask for that kind
+/// (`turnEnded`, `asked`, `taskMoved`, `hookFailed`, or none for always).
+pub fn wake_follower(mut st: ouid.State, kind: Option<str>, text: str, note: std.json.Value, subject: Option<str>, check: Option<Check>) needs { ouid.Os } {
+    if subject is .Some(s) {
+        st.follows.seq += 1
+        let news = News { kind: kind.clone(), text: text.clone(), note: note.clone(), subject: s.clone(), seq: st.follows.seq }
+        st.push("chat:news", [news.to_json()])
+        st.follows.kept.push(news)
+        if st.follows.kept.len() > MAX_KEPT_NEWS {
+            st.follows.kept = st.follows.kept.slice(1, st.follows.kept.len())
+        }
+    }
+    tell_follower(mut st, kind, text, note, subject, false, check)
+}
+
+/// News of `subject` from a machine this one is connected to, told only to the chat here that
+/// follows it.
+pub fn hear_news(mut st: ouid.State, kind: Option<str>, text: str, note: std.json.Value, subject: str) needs { ouid.Os } {
+    tell_follower(mut st, kind, text, note, .Some(subject.clone()), false, .None)
+}
+
+/// Tells the chat here that follows `subject`. `release` ends the following once told.
+priv fn tell_follower(mut st: ouid.State, kind: Option<str>, text: str, note: std.json.Value, subject: Option<str>, release: bool, check: Option<Check>) needs { ouid.Os } {
+    let .Some(s) = subject else { return }
+    let .Some(to) = follower(st, s) else { return }
+    if release {
+        unfollow(mut st, s)
+    }
+    if kind is .Some(k) && !wakes_for(st, k) {
+        return
+    }
+    post(mut st, to, text, with_field(note, "subject", ouid.text(s)), check)
+}
+
+/// Straight to one conversation, whatever the settings: the answer to something it asked.
+pub fn tell_conversation(mut st: ouid.State, id: str, text: str, note: std.json.Value) needs { ouid.Os } {
+    post(mut st, id, text, note, .None)
+}
+
+priv fn wakes_for(st: ouid.State, kind: str) -> bool needs { ouid.Os } {
+    let stored = ouid.db.settings.get(st.db, "homeChat:wake") ?? .None
+    let .Some(text) = stored else { return true }
+    let parsed = std.json.Value.parse(text) ?? std.json.Value.Null
+    ouid.field_bool(parsed, kind) ?? true
+}
+
+priv fn column(status: str) -> str {
+    match status {
+        "todo" => "To do",
+        "in_progress" => "In progress",
+        "in_review" => "In review",
+        "done" => "Done",
+        _ => status.clone(),
+    }
+}
+
+/// A move a decision of Chat's makes is told as that decision's outcome, so the column change it
+/// causes is not told again. Pair with `end_quiet_move`.
+pub fn begin_quiet_move(mut st: ouid.State, project_path: str, task_number: i64) {
+    let _ = st.follows.quiet.insert(task_key(project_path, task_number))
+}
+
+pub fn end_quiet_move(mut st: ouid.State, project_path: str, task_number: i64) {
+    let _ = st.follows.quiet.remove(task_key(project_path, task_number))
+}
+
+/// Every status write, from whichever client made it. Who hears is settled as the move happens:
+/// a task a chat starts is followed only once it has moved.
+pub fn task_moved(mut st: ouid.State, project_path: str, task_number: i64, from: str, to: str) needs { ouid.Os } {
+    let change = std.json.object()
+    change.push("projectPath", ouid.text(project_path))
+    change.push("taskNumber", ouid.int(task_number))
+    change.push("from", ouid.text(from))
+    change.push("to", ouid.text(to))
+    st.push("task:status", [change.finish()])
+    hear_task_moved(mut st, project_path, task_number, from, to)
+}
+
+/// A move, here or on a machine this one is connected to, told to the task's follower.
+pub fn hear_task_moved(mut st: ouid.State, project_path: str, task_number: i64, from: str, to: str) needs { ouid.Os } {
+    let subject = task_key(project_path, task_number)
+    if st.follows.quiet.contains(subject) {
+        if to == "done" {
+            unfollow(mut st, subject)
+        }
+        return
+    }
+    if follower(st, subject).is_none() {
+        return
+    }
+    let name = task_name(st, project_path, task_number)
+    let text = "${describe_task(st, project_path, task_number)} moved from ${column(from)} to ${column(to)}."
+    tell_follower(mut st, .Some("taskMoved"), text, event_note(name, "moved to ${column(to)}", .None), .Some(subject), to == "done", .None)
+    overview_soon(mut st)
+}
+
+/// An answer to one of its requests is told to whoever follows it, unless that is who answered.
+/// `by` is none for the user; `said` is the answer in the words its options were shown in.
+pub fn answered(mut st: ouid.State, by: Option<str>, id: str, request_id: str, said: str) needs { ouid.Os } {
+    let .Some(to) = follower(st, session_subject(st, id)) else { return }
+    if by == .Some(to.clone()) || !is_live(st, id) {
+        return
+    }
+    let .Some(info) = chat_info(st, id) else { return }
+    let who = describe_session(st, info)
+    let name = session_name(st, info)
+    let .Some(b) = by else {
+        post(mut st, to, "the user answered $who request $request_id themselves: $said.", decision_note("You answered $name: $said"), .None)
+        return
+    }
+    let answerer = match chat_info(st, b) {
+        .Some(i) if is_live(st, b) => "${session_name(st, i)} (chat $b)",
+        _ => "a terminal",
+    }
+    let subject = session_subject(st, id)
+    post(mut st, to, "$answerer answered $who request $request_id: $said.", event_note(name, "was answered: $said", .Some(subject)), .None)
+}
+
+/// A message the user typed sets the chat work, so whoever followed it hears that, once.
+pub fn user_took_over(mut st: ouid.State, id: str, text: str) needs { ouid.Os } {
+    let .Some(info) = chat_info(st, id) else { return }
+    let who = describe_session(st, info)
+    let name = session_name(st, info)
+    let told = Told {
+        text: "the user told $who \"$text\" and has taken it over. You won't hear from it again unless you message it.",
+        note: decision_note("You told $name: ${clip(text)}"),
+    }
+    follow(mut st, .None, session_subject(st, id), .Some(told))
+}
+
+priv fn clip(text: str) -> str {
+    let line = join_spaces(text)
+    if char_count(line) <= 80 {
+        return line
+    }
+    let out: str = ""
+    let n: u64 = 0
+    for c in line.chars() {
+        if n == 79 { break }
+        std.text.push_char(mut out, c)
+        n += 1
+    }
+    out.push("…")
+    out
+}
+
+priv fn char_count(s: str) -> u64 {
+    let n: u64 = 0
+    for _ in s.chars() { n += 1 }
+    n
+}
+
+priv fn join_spaces(text: str) -> str {
+    let words: Vec<str> = []
+    for w in text.replace("\n", " ").replace("\t", " ").replace("\r", " ").split(" ") {
+        if w.len() > 0 { words.push(w.clone()) }
+    }
+    std.text.join(words, " ")
+}
+
+/// Whoever messaged a chat that ended before reading it would otherwise take the message as being
+/// worked on. `unread` is each such message's `from` and `text`.
+pub fn ended_unread(mut st: ouid.State, id: str, unread: Vec<(str, str)>) needs { ouid.Os } {
+    if unread.len() == 0 {
+        return
+    }
+    let .Some(info) = chat_info(st, id) else { return }
+    let who = describe_session(st, info)
+    let name = session_name(st, info)
+    let hint = carry_on_hint(st, info)
+    let subject = session_subject(st, id)
+    let senders: Vec<str> = []
+    for (from, _) in unread {
+        if !senders.contains(from) { senders.push(from.clone()) }
+    }
+    for sender in senders {
+        let quoted: Vec<str> = []
+        for (from, text) in unread {
+            if from == sender { quoted.push("\"$text\"") }
+        }
+        post(mut st, sender, "$who ended before reading your message ${std.text.join(quoted, ", ")}. Nothing is working on it. $hint", event_note(name, "ended before reading your message", .Some(subject.clone())), .None)
+    }
+}

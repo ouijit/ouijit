@@ -1,0 +1,188 @@
+namespace ouid.tasks
+
+priv fn sh(dir: str, script: str) needs { ouid.Os } {
+    let _ = ouid.run(["/bin/sh", "-c", script.clone()], dir, .None, "") catch { std.sys.IoError { .. } => ouid.RunResult { code: -1, stdout: "", stderr: "" } }
+}
+
+/// A `trash` first on the login shell's PATH that moves each path into its own folder under
+/// `<root>/Trash`, as Homebrew's or trash-cli would put one there.
+priv fn use_fake_trash(mut st: ouid.State, root: str) needs { ouid.Os } {
+    let bin = std.path.join(root, "bin")
+    let trash = std.path.join(root, "Trash")
+    std.sys.Fs.make_dir_all(bin) ?? ()
+    std.sys.Fs.make_dir_all(trash) ?? ()
+    let script = "#!/bin/sh\nfor p in \"$$@\"; do d=$$(mktemp -d \"$trash/XXXXXX\") && mv \"$$p\" \"$$d/\" || exit 1; done\n"
+    std.sys.write_text(std.path.join(bin, "trash"), script) ?? ()
+    sh(bin, "chmod +x trash")
+    st.hooks.env = ["PATH=$bin:/usr/bin:/bin", "HOME=$root"]
+    st.hooks.env_loaded = true
+}
+
+/// Waits for the trash child the loop would watch, then hands its exit over as the loop does.
+priv fn trash_ends(mut st: ouid.State, root: str, key: str, gone: str) needs { ouid.Os } {
+    for _ in 0..100 {
+        if !exists(gone) {
+            break
+        }
+        sh(root, "sleep 0.05")
+    }
+    child(mut st, key, .Exited { code: 0, signal: 0 })
+}
+
+priv fn in_fake_trash(root: str, name: str) -> Option<str> needs { ouid.Os } {
+    let trash = std.path.join(root, "Trash")
+    let entries = std.sys.Fs.list(trash) catch { std.sys.IoError { .. } => [] }
+    for e in entries {
+        let item = std.path.join(std.path.join(trash, e.name), name)
+        if exists(item) {
+            return .Some(item)
+        }
+    }
+    .None
+}
+
+priv fn number_of(result: std.json.Value) -> i64 {
+    ouid.field(ouid.field(result, "task"), "taskNumber").as_i64() ?? 0
+}
+
+test "a task is started in a worktree of its own, trashed with its uncommitted work, and restored with it" {
+    provide { std.sys.Host, std.sys.ProcSys, std.os.Libc, ouid.Posix, ouid.db.Sqlite } {
+        let t = std.r#test.TempDir.with_prefix("ouid-tasks")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        let project = t.join("app")?
+        let root = std.path.parent(project)?
+        std.sys.Fs.make_dir_all(project)?
+        sh(project, "git init -q -b main && echo ignored.txt > .gitignore && echo secret > ignored.txt && git add .gitignore && git -c user.name=T -c user.email=t@e commit -qm init")
+        let db = ouid.db.Db.open_migrated(std.path.join(root, "ouijit.db"))?
+        let paths = ouid.Paths { user_data: root.clone(), worktrees: std.path.join(root, "worktrees"), resources: "", app_resources: "", ouid_dir: root.clone(), socket: "" }
+        let args = ouid.parse_args([])
+        let st = ouid.State.new(paths, args, ouid.Log { file: std.path.join(root, "ouid.log"), to_stderr: false }, move db)
+
+        assert sanitize_branch_name("  Fix the  Login_bug! ") == "fix-the-loginbug"
+        assert generate_branch_name(.Some("!!!"), 4) == "task-4"
+
+        let todo = create_todo(st, project, .Some("Write docs"), .None)
+        assert succeeded(todo) && number_of(todo) == 1
+        let started = begin_task(mut st, project, 1, .None, "")
+        assert succeeded(started)
+        let worktree = ouid.field_str(started, "worktreePath") ?? ""
+        assert worktree == std.path.join(root, "worktrees/app/T-1")
+        assert exists(std.path.join(worktree, "ignored.txt"))
+        let one = get_task(st, project, 1) ?? std.json.Value.Null
+        assert ouid.field_str(one, "status") == .Some("in_progress")
+        assert ouid.field_str(one, "branch") == .Some("write-docs-1")
+        assert ouid.field_str(one, "mergeTarget") == .Some("main")
+
+        let quick = create_and_start(st, project, .Some("Second"), .None, .None)
+        assert number_of(quick) == 2 && ouid.field_str(quick, "worktreePath") == .Some(std.path.join(root, "worktrees/app/T-2"))
+        assert list_tasks(st, project).len() == 2
+
+        let admin = std.path.join(project, ".git/worktrees/T-1")
+        sh(root, "git init -q -b main decoy && printf '%s\\n' \"$$PWD/decoy/.git\" > app/.git/worktrees/T-1/commondir")
+        assert git_line_at(st, worktree, ["rev-parse", "--abbrev-ref", "HEAD"]) == .Some("write-docs-1")
+        assert git_at(st, worktree, ["checkout", "-q", "-b", "side"]).ok
+        assert std.sys.Fs.read_text(std.path.join(admin, "HEAD"))? == "ref: refs/heads/side\n"
+        assert git_at(st, worktree, ["checkout", "-q", "write-docs-1"]).ok
+
+        use_fake_trash(mut st, root)
+        sh(worktree, "echo draft > notes.md")
+        let c = ouid.Call { fd: -1, serial: 0, id: std.json.Value.Null, rid: "" }
+        assert call(mut st, c, "task:trash", ouid.list([ouid.text(project), ouid.int(1)])) is .Later
+        assert get_task(st, project, 1).is_some()
+        trash_ends(mut st, root, "trash:1", worktree)
+        assert !exists(worktree)
+        let in_trash = in_fake_trash(root, "T-1") ?? ""
+        assert (std.sys.Fs.read_text(std.path.join(in_trash, "notes.md")) ?? "") == "draft\n"
+        assert get_task(st, project, 1).is_none()
+        assert ouid.field(list_trash(st, .None), "tasks").len() == 1
+
+        let restored = restore_task(st, project, 1)
+        assert succeeded(restored) && ouid.field_str(restored, "changesAt").is_none()
+        assert (std.sys.Fs.read_text(std.path.join(worktree, "notes.md")) ?? "") == "draft\n"
+
+        assert succeeded(set_status(mut st, project, 2, "done", ""))
+        assert ouid.field_str(get_task(st, project, 2) ?? std.json.Value.Null, "closedAt").is_some()
+        assert !succeeded(set_status(mut st, project, 9, "done", ""))
+    }
+}
+
+test "hook flags and task numbers are read as the API reads them" {
+    assert parse_int("12abc") == .Some(12) && parse_int("x").is_none() && parse_int("-3") == .Some(-3)
+    let body = std.json.Value.parse("{\"hookMode\":\"command\",\"hookCommand\":\"echo hi\",\"hookSandbox\":\"host\"}") ?? std.json.Value.Null
+    let h = parse_hook_control(body)?
+    assert h.mode == .Some("command") && h.command == .Some("echo hi") && h.sandbox == .Some("none")
+    let refused = ["{\"hookMode\":\"command\",\"hookCommand\":\"  \"}", "{\"surface\":\"window\"}", "{\"hookSandbox\":\"vm\"}", "{\"agent\":\"acp\",\"surface\":\"terminal\"}"]
+    for text in refused {
+        let r = try parse_hook_control(std.json.Value.parse(text) ?? std.json.Value.Null)
+        assert r is .Err(e) && e.status == 400
+    }
+    let chat = parse_hook_control(std.json.Value.parse("{\"agent\":\"acp\"}") ?? std.json.Value.Null)?
+    assert chat.surface == .Some("chat")
+}
+
+test "a start on a remote base waits for its fetch, then branches from what the remote has now" {
+    provide { std.sys.Host, std.sys.ProcSys, std.os.Libc, ouid.Posix, ouid.db.Sqlite } {
+        let t = std.r#test.TempDir.with_prefix("ouid-fetch")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        let project = t.join("app")?
+        let root = std.path.parent(project)?
+        let commit = "git -c user.name=T -c user.email=t@e commit -q --allow-empty"
+        sh(root, "git init -q -b main upstream && cd upstream && $commit -m one && cd .. && git clone -q upstream app")
+        sh(std.path.join(root, "upstream"), "$commit -m two")
+        let upstream_head = git_line(std.path.join(root, "upstream"), ["rev-parse", "HEAD"]) ?? ""
+        let db = ouid.db.Db.open_migrated(std.path.join(root, "ouijit.db"))?
+        ouid.db.settings.set(db, "worktree:$project", "{\"base\":\"origin/main\"}")?
+        let paths = ouid.Paths { user_data: root.clone(), worktrees: std.path.join(root, "worktrees"), resources: "", app_resources: "", ouid_dir: root.clone(), socket: "" }
+        let st = ouid.State.new(paths, ouid.parse_args([]), ouid.Log { file: std.path.join(root, "ouid.log"), to_stderr: false }, move db)
+
+        let c = ouid.Call { fd: -1, serial: 0, id: std.json.Value.Null, rid: "" }
+        let args = ouid.list([ouid.text(project), ouid.text("Fresh")])
+        assert call(mut st, c, "task:create-and-start", args) is .Later
+        assert list_tasks(st, project).len() == 0
+
+        for _ in 0..100 {
+            if git_line(project, ["rev-parse", "origin/main"]) == .Some(upstream_head.clone()) {
+                break
+            }
+            sh(root, "sleep 0.05")
+        }
+        fetch_child(mut st, "1", .Exited { code: 0, signal: 0 })
+        let started = get_task(st, project, 1) ?? std.json.Value.Null
+        let worktree = ouid.field_str(started, "worktreePath") ?? ""
+        assert git_line(worktree, ["rev-parse", "HEAD"]) == .Some(upstream_head)
+        assert ouid.field_str(started, "mergeTarget") == .Some("main")
+    }
+}
+
+test "a conflicting ship or merge says so and names the files, leaving both branches as they were" {
+    provide { std.sys.Host, std.sys.ProcSys, std.os.Libc, ouid.Posix, ouid.db.Sqlite } {
+        let t = std.r#test.TempDir.with_prefix("ouid-conflicts")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        let project = t.join("app")?
+        let root = std.path.parent(project)?
+        std.sys.Fs.make_dir_all(project)?
+        let commit = "git -c user.name=T -c user.email=t@e commit -qm"
+        sh(project, "git init -q -b main && echo first > shared.txt && git add . && $commit first")
+        let db = ouid.db.Db.open_migrated(std.path.join(root, "ouijit.db"))?
+        let paths = ouid.Paths { user_data: root.clone(), worktrees: std.path.join(root, "worktrees"), resources: "", app_resources: "", ouid_dir: root.clone(), socket: "" }
+        let st = ouid.State.new(paths, ouid.parse_args([]), ouid.Log { file: std.path.join(root, "ouid.log"), to_stderr: false }, move db)
+
+        let _ = create_todo(st, project, .Some("Feature"), .None)
+        let started = begin_task(mut st, project, 1, .None, "")
+        let worktree = ouid.field_str(started, "worktreePath") ?? ""
+        sh(worktree, "echo task > shared.txt && echo only > clean.txt && git add . && $commit task")
+        sh(project, "echo main > shared.txt && git add . && $commit main")
+        let main = git_line(project, ["rev-parse", "main"])
+        let conflict = "{\"success\":false,\"error\":\"Merge conflicts. Resolve manually.\",\"conflictFiles\":[\"shared.txt\"]}"
+
+        assert ship_worktree(st, project, "feature-1", .None).encode() == conflict
+        assert git_line(project, ["rev-parse", "main"]) == main
+        assert git_line(project, ["status", "--porcelain"]) == .Some("")
+
+        sh(project, "git checkout -q -b side main~1 && echo side > shared.txt && git add . && $commit side")
+        assert merge_into_main(st, project).encode() == conflict
+        assert git_line(project, ["rev-parse", "--abbrev-ref", "HEAD"]) == .Some("side")
+        assert git_line(project, ["status", "--porcelain"]) == .Some("")
+        assert git_line(project, ["rev-parse", "main"]) == main
+    }
+}

@@ -1,0 +1,348 @@
+namespace ouid.hooks
+
+// Who in a sandbox may call which API route, as `sandboxAllows` in `src/api/router.ts` decides it,
+// and the sessions it asks about. The core asks `allows` before a route's owner sees the request.
+
+/// Where a session runs: a backend, under the sandbox settings kept against `settings`, a
+/// project's path or Chat's folder. Matches `SandboxSpec` in `src/sandbox/types.ts`.
+pub struct SandboxSpec {
+    pub provider: str,
+    pub settings: str,
+}
+
+pub fn SandboxSpec.to_json(s: SandboxSpec) -> std.json.Value {
+    let o = std.json.object()
+    o.push("provider", ouid.text(s.provider))
+    o.push("settings", ouid.text(s.settings))
+    o.finish()
+}
+
+@derive(Copy, Eq)
+pub enum SessionKind {
+    Terminal,
+    HomeChat,
+    CardChat,
+    OtherChat,
+}
+
+/// A live terminal or chat, as the sandbox rules see it.
+pub struct Session {
+    pub kind: SessionKind,
+    pub project_path: str,
+    pub task_id: Option<u64>,
+    pub worktree_path: str,
+    pub sandbox: Option<SandboxSpec>,
+    /// The terminal a runner runs beside; empty for anything else.
+    pub runner_of: str,
+}
+
+pub fn session(st: ouid.State, id: str) -> Option<Session> {
+    let .Some(s) = ouid.sessions.find(st, id) else { return .None }
+    let kind: SessionKind = if s.kind == "terminal" {
+        .Terminal
+    } else if s.project_path == home_chat_dir(st) {
+        .HomeChat
+    } else if s.role == "card" {
+        .CardChat
+    } else {
+        .OtherChat
+    }
+    let sandbox: Option<SandboxSpec> = match (ouid.field_str(s.sandbox, "provider"), ouid.field_str(s.sandbox, "settings")) {
+        (.Some(provider), .Some(settings)) => .Some(SandboxSpec { provider, settings }),
+        _ => .None,
+    }
+    .Some(Session { kind, project_path: s.project_path.clone(), task_id: s.task_id, worktree_path: s.worktree_path.clone(), sandbox, runner_of: s.parent.clone() })
+}
+
+/// How much of the API sandboxes under one set of settings may use. Stored as `read`, `task`
+/// and `all`; the CLI and API say `view`, `own-task` and `board`.
+@derive(Copy, Eq)
+pub enum Access {
+    Read,
+    Task,
+    All,
+}
+
+pub fn access_from_word(s: str) -> Option<Access> {
+    if s == "read" { return .Some(.Read) }
+    if s == "task" { return .Some(.Task) }
+    if s == "all" { return .Some(.All) }
+    .None
+}
+
+pub fn access_word(a: Access) -> str {
+    match a {
+        .Read => "read",
+        .Task => "task",
+        .All => "all",
+    }
+}
+
+pub fn access_outward(a: Access) -> str {
+    match a {
+        .Read => "view",
+        .Task => "own-task",
+        .All => "board",
+    }
+}
+
+pub fn home_chat_dir(st: ouid.State) -> str {
+    std.path.join(st.paths.user_data, "chat")
+}
+
+/// Chat runs the board, so its folder starts at Whole board; a project's sandboxes start at View.
+pub fn cli_access_for(st: ouid.State, settings: str) -> Access needs { ouid.Os } {
+    let stored = setting(st, "sandboxCliAccess:$settings")
+    if stored is .Some(word) && access_from_word(word) is .Some(a) {
+        return a
+    }
+    if settings == home_chat_dir(st) { .All } else { .Read }
+}
+
+/// The caller of one API request: whether its token is a sandbox's, and how far its sandbox
+/// settings let it reach. At Whole board a sandboxed caller passes every rule, as the host does,
+/// and only `host_only` stops it.
+pub struct Caller {
+    pub session: str,
+    pub sandboxed: bool,
+    pub access: Access,
+    pub sandbox: Option<SandboxSpec>,
+}
+
+pub fn caller_of(st: ouid.State, req: ouid.Request) -> Caller needs { ouid.Os } {
+    caller_among(st, req, session(st, req.auth.session))
+}
+
+priv fn caller_among(st: ouid.State, req: ouid.Request, own: Option<Session>) -> Caller needs { ouid.Os } {
+    if req.auth.host {
+        return Caller { session: req.auth.session.clone(), sandboxed: false, access: .All, sandbox: .None }
+    }
+    if req.auth.forwarded {
+        return Caller { session: "", sandboxed: true, access: .All, sandbox: .None }
+    }
+    let token = ouid.bearer(ouid.header(req.headers, "authorization"))
+    let spec: Option<SandboxSpec> = match st.hooks.command_sandboxes.get_view(token) {
+        .Some(s) => .Some(s.to_owned()),
+        .None => if own is .Some(s) { s.sandbox.clone() } else { .None },
+    }
+    let settings: Option<str> = if spec is .Some(s) {
+        .Some(s.settings.clone())
+    } else if own is .Some(s) {
+        .Some(s.project_path.clone())
+    } else {
+        .None
+    }
+    let access = if settings is .Some(path) { cli_access_for(st, path) } else { Access.Read }
+    Caller { session: req.auth.session.clone(), sandboxed: true, access, sandbox: spec }
+}
+
+@derive(Copy, Eq)
+priv enum Owns {
+    Anything,
+    Terminal,
+    Task,
+    Project,
+    Chat,
+}
+
+priv struct Rule {
+    task_level: bool,
+    owns: Owns,
+}
+
+/// The rule of each route a sandbox may call at all; any other is the host's alone.
+/// Keep in step with the `sandbox` argument of each `route(...)` in `src/api/router.ts`.
+priv fn rule_for(method: str, pattern: str) -> Option<Rule> {
+    let key = "$method $pattern"
+    for r in READ_ROUTES {
+        if r == key { return .Some(Rule { task_level: false, owns: .Anything }) }
+    }
+    for r in OWN_TERMINAL_ROUTES {
+        if r == key { return .Some(Rule { task_level: false, owns: .Terminal }) }
+    }
+    for r in OWN_TASK_ROUTES {
+        if r == key { return .Some(Rule { task_level: true, owns: .Task }) }
+    }
+    for r in READ_OWN_TASK_ROUTES {
+        if r == key { return .Some(Rule { task_level: false, owns: .Task }) }
+    }
+    for r in CHAT_LISTENS_ROUTES {
+        if r == key { return .Some(Rule { task_level: false, owns: .Chat }) }
+    }
+    if key == "GET terminals/:ptyId" { return .Some(Rule { task_level: false, owns: .Project }) }
+    if key == "POST tasks" { return .Some(Rule { task_level: true, owns: .Anything }) }
+    .None
+}
+
+priv const READ_ROUTES: [str; 24] = [
+    "GET tasks/current",
+    "POST ask/run",
+    "GET ask/:id",
+    "GET diff-notes",
+    "GET projects/current",
+    "GET automations",
+    "GET automations/:id",
+    "POST automations/:id/trigger",
+    "GET automations/:id/logs",
+    "GET pulls",
+    "GET pulls/:pr",
+    "GET issues",
+    "GET issues/:issue",
+    "GET pulls/:pr/drafts",
+    "POST pulls/:pr/drafts",
+    "DELETE pulls/:pr/drafts/:id",
+    "GET pulls/:pr/lens",
+    "PUT pulls/:pr/lens",
+    "DELETE pulls/:pr/lens",
+    "GET linear/issues",
+    "GET linear/issues/:id",
+    "GET linear/issues/:id/drafts",
+    "POST linear/issues/:id/drafts",
+    "DELETE linear/issues/:id/drafts/:draftId",
+]
+
+priv const OWN_TERMINAL_ROUTES: [str; 14] = [
+    "GET terminals/:ptyId/screen",
+    "POST terminals/:ptyId/diff",
+    "DELETE terminals/:ptyId/diff",
+    "GET terminals/:ptyId/tags",
+    "POST terminals/:ptyId/tags",
+    "DELETE terminals/:ptyId/tags/:tag",
+    "DELETE terminals/:ptyId/tags",
+    "GET chats/:ptyId",
+    "GET panels/:ptyId",
+    "POST panels/:ptyId/focus",
+    "POST panels/:ptyId/hide",
+    "POST panels/:ptyId/close",
+    "GET panels/:ptyId/:id/screen",
+    "POST panels/:ptyId/:kind",
+]
+
+priv const OWN_TASK_ROUTES: [str; 6] = [
+    "PATCH tasks/:number/status",
+    "PATCH tasks/:number/name",
+    "PATCH tasks/:number/description",
+    "POST pulls/:pr/link",
+    "POST issues/:issue/link",
+    "POST linear/issues/:id/link",
+]
+
+priv const READ_OWN_TASK_ROUTES: [str; 2] = ["GET tasks/:number", "GET tasks/:number/sessions"]
+
+priv const CHAT_LISTENS_ROUTES: [str; 5] = [
+    "GET following",
+    "PUT following/tasks/:number",
+    "DELETE following/tasks/:number",
+    "PUT following/chats/:id",
+    "DELETE following/chats/:id",
+]
+
+/// Whether the caller may reach this API route at all. What a handler refuses on top, such as a
+/// sandbox at Whole board changing where things run, is the handler's (`host_only`).
+pub fn allows(st: ouid.State, req: ouid.Request) -> bool needs { ouid.Os } {
+    if req.auth.host || !req.path.starts_with("/api/") {
+        return true
+    }
+    let known: Map<str, Session> = Map.new()
+    for id in [req.auth.session.clone(), req.param("ptyId"), req.param("id")] {
+        if !id.is_empty() && session(st, id) is .Some(s) {
+            known.insert(id.clone(), s)
+        }
+    }
+    allows_among(st, req, known)
+}
+
+/// `allows`, with the sessions the request names looked up in `known`.
+priv fn allows_among(st: ouid.State, req: ouid.Request, known: Map<str, Session>) -> bool needs { ouid.Os } {
+    let own = known.get_view(req.auth.session.clone()).map { move s => s.to_owned() }
+    let caller = caller_among(st, req, own.clone())
+    if caller.access == .All {
+        return true
+    }
+    let rule = rule_for(req.method, req.route)
+    if own is .Some(s) && s.kind == .HomeChat {
+        return home_chat_allows(req, rule, caller)
+    }
+    let .Some(r) = rule else { return false }
+    if r.owns == .Chat {
+        return follows_in_own_project(req, own, known)
+    }
+    if r.task_level && caller.access != .Task {
+        return false
+    }
+    let own_project: Option<str> = if own is .Some(s) { .Some(s.project_path.clone()) } else { .None }
+    if req.query_value("project") is .Some(p) && own_project != .Some(p) {
+        return false
+    }
+    match r.owns {
+        .Terminal => owns_terminal(caller, own, req.param("ptyId"), known),
+        .Project => {
+            let theirs = known.get_view(req.param("ptyId"))
+            theirs is .Some(t) && own_project == .Some(t.project_path.clone())
+        },
+        .Task => {
+            let number: str = if req.params.contains("number") { req.param("number") } else { number_text(ouid.field(req.body, "taskNumber")) }
+            owns_task(own, req.query_value("project"), number)
+        },
+        _ => true,
+    }
+}
+
+/// Chat at View sees every project: anything read, its own card's tabs and drafts, and following.
+/// What moves a task or steers an agent needs Whole board.
+priv fn home_chat_allows(req: ouid.Request, rule: Option<Rule>, caller: Caller) -> bool {
+    if req.method == "GET" {
+        return true
+    }
+    let .Some(r) = rule else { return false }
+    if r.task_level {
+        return false
+    }
+    if r.owns == .Terminal {
+        return req.param("ptyId") == caller.session
+    }
+    r.owns != .Project
+}
+
+/// Following only routes news to a chat, so a project's chat follows its own project's work at
+/// any access.
+priv fn follows_in_own_project(req: ouid.Request, own: Option<Session>, known: Map<str, Session>) -> bool {
+    let .Some(o) = own else { return false }
+    if o.kind != .CardChat {
+        return false
+    }
+    if req.params.contains("id") {
+        let theirs = known.get_view(req.param("id"))
+        return theirs is .Some(t) && t.project_path == o.project_path
+    }
+    if req.params.contains("number") {
+        return req.query_value("project") == .Some(o.project_path.clone())
+    }
+    true
+}
+
+priv fn owns_terminal(caller: Caller, own: Option<Session>, pty_id: str, known: Map<str, Session>) -> bool {
+    if pty_id.is_empty() {
+        return false
+    }
+    if pty_id == caller.session {
+        return true
+    }
+    if caller.access != .Task {
+        return false
+    }
+    let .Some(own) = own else { return false }
+    let .Some(theirs) = known.get_view(pty_id) else { return false }
+    own.task_id.is_some() && own.project_path == theirs.project_path && own.task_id == theirs.task_id && theirs.sandbox.is_some()
+}
+
+priv fn owns_task(own: Option<Session>, project: Option<str>, number: str) -> bool {
+    let .Some(o) = own else { return false }
+    let .Some(task) = o.task_id else { return false }
+    project == .Some(o.project_path.clone()) && "$task" == number
+}
+
+priv fn number_text(v: std.json.Value) -> str {
+    if v.as_u64() is .Some(n) { return "$n" }
+    v.as_str() ?? ""
+}

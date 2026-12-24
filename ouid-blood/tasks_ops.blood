@@ -1,0 +1,412 @@
+namespace ouid.tasks
+
+// What the board does to tasks, as `src/worktree.ts`, `src/taskLifecycle.ts` and the task helpers
+// in `src/db/index.ts` do it. Every result is the JSON clients already read.
+
+@derive(Show)
+pub struct TaskError {
+    pub message: str,
+}
+
+pub fn failure(message: str) -> std.json.Value {
+    let o = std.json.object()
+    o.push("success", ouid.flag(false))
+    o.push("error", ouid.text(message))
+    o.finish()
+}
+
+pub fn success() -> std.json.Value {
+    ouid.object1("success", ouid.flag(true))
+}
+
+pub fn succeeded(result: std.json.Value) -> bool {
+    ouid.field_bool(result, "success") == .Some(true) && ouid.field_bool(result, "waiting") != .Some(true)
+}
+
+/// `v` with `key` set to `value`, added at the end when it was not there.
+pub fn with_field(v: std.json.Value, key: str, value: std.json.Value) -> std.json.Value {
+    let o = std.json.object()
+    let replaced = false
+    if v is std.json.Value.Object { keys, values } {
+        for i in 0..keys.len() {
+            if keys.get(i) == key {
+                o.push(key, value)
+                replaced = true
+            } else {
+                o.push(keys.get(i), values.get(i))
+            }
+        }
+    }
+    if !replaced {
+        o.push(key, value)
+    }
+    o.finish()
+}
+
+priv fn db_message(e: ouid.db.DbError) -> str {
+    e.message.clone()
+}
+
+pub fn row(st: ouid.State, project_path: str, task_number: i64) -> Option<ouid.db.tasks.TaskRow> needs { ouid.Os } {
+    ouid.db.tasks.by_number(st.db, project_path, task_number) catch { ouid.db.DbError { .. } => .None }
+}
+
+/// The task as the window takes it: its stored worktree, or where git has its branch checked out
+/// when that is gone.
+pub fn task_json(st: ouid.State, t: ouid.db.tasks.TaskRow) -> std.json.Value needs { ouid.Os } {
+    let resolved = t.clone()
+    if t.branch is .Some(b) {
+        let stored_ok = t.worktree_path is .Some(p) && exists(p)
+        if !stored_ok {
+            if worktree_for_branch(st.paths.worktrees, t.project_path, b) is .Some(found) {
+                resolved.worktree_path = .Some(found)
+            }
+        }
+    }
+    resolved.to_json()
+}
+
+pub fn get_task(st: ouid.State, project_path: str, task_number: i64) -> Option<std.json.Value> needs { ouid.Os } {
+    let .Some(t) = row(st, project_path, task_number) else { return .None }
+    .Some(task_json(st, t))
+}
+
+/// Every live task in board order, each with the worktree git has for its branch.
+pub fn list_tasks(st: ouid.State, project_path: str) -> std.json.Value needs { ouid.Os } {
+    let worktrees = list_worktrees(st.paths.worktrees, project_path)
+    let rows = ouid.db.tasks.board(st.db, project_path) catch { ouid.db.DbError { .. } => [] }
+    let out: Vec<std.json.Value> = []
+    for t in rows {
+        let resolved = t.clone()
+        if t.branch is .Some(b) {
+            for w in worktrees {
+                if w.branch == b {
+                    resolved.worktree_path = .Some(w.path.clone())
+                }
+            }
+        }
+        out.push(resolved.to_json())
+    }
+    ouid.list(move out)
+}
+
+priv fn task_result(t: ouid.db.tasks.TaskRow, worktree_path: Option<str>) -> std.json.Value {
+    let o = std.json.object()
+    o.push("success", ouid.flag(true))
+    o.push("task", t.to_json())
+    if worktree_path is .Some(p) {
+        o.push("worktreePath", ouid.text(p))
+    }
+    o.finish()
+}
+
+pub fn next_number(st: ouid.State, project_path: str) -> i64 needs { ouid.Os } fails { TaskError } {
+    try {
+        ouid.db.projects.ensure(st.db, project_path)?
+        ouid.db.tasks.next_task_number(st.db, project_path)?
+    } catch {
+        ouid.db.DbError { message, .. } => fail TaskError { message },
+    }
+}
+
+pub fn create_todo(st: ouid.State, project_path: str, name: Option<str>, prompt: Option<str>) -> std.json.Value needs { ouid.Os } {
+    try {
+        let n = next_number(st, project_path)?
+        let t = ouid.db.tasks.create(st.db, project_path, n, display_name(name), ouid.db.tasks.NewTask { status: "todo", prompt: prompt.clone() })?
+        task_result(t, .None)
+    } catch {
+        TaskError { message } => failure(message),
+        ouid.db.DbError { message, .. } => failure(message),
+    }
+}
+
+priv fn display_name(name: Option<str>) -> str {
+    if name is .Some(n) && n.len() > 0 { n.clone() } else { "Untitled" }
+}
+
+/// Worktrees need a HEAD: a repository with no commit gets an empty one.
+priv fn ensure_head(project_path: str) needs { ouid.Os } {
+    if git_line(project_path, ["rev-parse", "HEAD"]).is_none() {
+        let _ = git(project_path, ["commit", "--allow-empty", "-m", "Initial commit"])
+    }
+}
+
+/// The first `T-<n>` from `n` up with nothing on disk there yet.
+priv fn free_worktree_dir(base_dir: str, from: i64) -> (str, i64) needs { ouid.Os } {
+    let n = from
+    while exists(std.path.join(base_dir, "T-$n")) {
+        n += 1
+    }
+    (std.path.join(base_dir, "T-$n"), n)
+}
+
+priv fn add_worktree(project_path: str, worktree_path: str, branch: str, start_point: Option<str>) needs { ouid.Os } fails { TaskError } {
+    let branch_exists = git_line(project_path, ["rev-parse", "--verify", branch.clone()]).is_some()
+    let args: Vec<str> = if branch_exists {
+        ["worktree", "add", worktree_path.clone(), branch.clone()]
+    } else if start_point is .Some(p) {
+        // Branched from `origin/main`, git would track it, and a plain `git push` would aim at main.
+        ["worktree", "add", "--no-track", "-b", branch.clone(), worktree_path.clone(), p.clone()]
+    } else {
+        ["worktree", "add", "-b", branch.clone(), worktree_path.clone()]
+    }
+    let r = git(project_path, args)
+    if !r.ok {
+        fail TaskError { message: "Command failed: git ${std.text.join(args, " ")}\n${r.err}" }
+    }
+}
+
+/// Kept from the task's first worktree, so a merge can tell whether its target moved behind its back.
+priv fn record_protected_refs(st: ouid.State, project_path: str, task_number: i64, branch: str, merge_target: Option<str>) needs { ouid.Os } {
+    let .Some(target) = merge_target else { return }
+    let existing = ouid.db.tasks.by_branch(st.db, project_path, branch) catch { ouid.db.DbError { .. } => .None }
+    if existing is .Some(t) && t.protected_refs.is_some() {
+        return
+    }
+    let refs = snapshot_protected_refs(project_path, target)
+    ouid.db.tasks.update_protected_refs(st.db, project_path, task_number, refs) ?? ()
+}
+
+/// A new task with a worktree of its own, in progress.
+pub fn create_and_start(st: ouid.State, project_path: str, name: Option<str>, prompt: Option<str>, branch_name: Option<str>) -> std.json.Value needs { ouid.Os } {
+    try {
+        let branch_head = git_line(project_path, ["rev-parse", "--abbrev-ref", "HEAD"])
+        let first = next_number(st, project_path)?
+        ensure_head(project_path)
+        let base_dir = worktree_base_dir(st.paths.worktrees, project_path)
+        std.sys.Fs.make_dir_all(base_dir) ?? ()
+        let (worktree_path, n) = free_worktree_dir(base_dir, first)
+        let branch = if branch_name is .Some(b) && b.len() > 0 { b.clone() } else { generate_branch_name(name, n) }
+        let _ = git(project_path, ["worktree", "prune"])
+        let branch_exists = git_line(project_path, ["rev-parse", "--verify", branch.clone()]).is_some()
+        let base: Option<Base> = if branch_exists { .None } else { default_base(st.db, project_path)? }
+        let merge_target: Option<str> = if base is .Some(b) { .Some(b.merge_target.clone()) } else { branch_head }
+        let start_point: Option<str> = if base is .Some(b) { .Some(b.git_ref.clone()) } else { .None }
+        add_worktree(project_path, worktree_path, branch, start_point)?
+        let t = ouid.db.tasks.create(st.db, project_path, n, display_name(name), ouid.db.tasks.NewTask {
+            branch: .Some(branch.clone()),
+            merge_target: merge_target.clone(),
+            prompt: prompt.clone(),
+            worktree_path: .Some(worktree_path.clone()),
+        })?
+        record_protected_refs(st, project_path, n, branch, merge_target)
+        if !worktree_settings(st.db, project_path).clean_checkout {
+            copy_ignored_files(project_path, worktree_path)
+        }
+        let fresh = row(st, project_path, n) ?? t
+        task_result(fresh, .Some(worktree_path))
+    } catch {
+        TaskError { message } => failure(message),
+        ouid.db.DbError { message, .. } => failure(message),
+    }
+}
+
+/// Gives a to-do task its worktree. Already started with its worktree still on disk, it is left
+/// as it is; a worktree gone from disk is made again.
+pub fn start_task(st: ouid.State, project_path: str, task_number: i64, branch_name: Option<str>, base_branch: Option<str>) -> std.json.Value needs { ouid.Os } {
+    let .Some(task) = row(st, project_path, task_number) else { return failure("Task not found") }
+    if task.worktree_path is .Some(p) && exists(p) {
+        return task_result(task, .Some(p.clone()))
+    }
+    try {
+        let base_dir = worktree_base_dir(st.paths.worktrees, project_path)
+        let branch = if branch_name is .Some(b) && b.len() > 0 {
+            b.clone()
+        } else if task.suggested_branch is .Some(s) && s.len() > 0 {
+            s.clone()
+        } else {
+            generate_branch_name(.Some(task.name.clone()), task_number)
+        }
+        let has_head = git_line(project_path, ["rev-parse", "HEAD"]).is_some()
+        let branch_head = git_line(project_path, ["rev-parse", "--abbrev-ref", "HEAD"])
+        std.sys.Fs.make_dir_all(base_dir) ?? ()
+        let _ = git(project_path, ["worktree", "prune"])
+        let branch_exists = git_line(project_path, ["rev-parse", "--verify", branch.clone()]).is_some()
+        if !has_head {
+            let _ = git(project_path, ["commit", "--allow-empty", "-m", "Initial commit"])
+        }
+        let base: Option<Base> = if branch_exists || base_branch.is_some() { .None } else { default_base(st.db, project_path)? }
+        let start_point: Option<str> = if base_branch is .Some(b) { .Some(b.clone()) } else if base is .Some(b) { .Some(b.git_ref.clone()) } else { .None }
+        let merge_target: Option<str> = if base_branch is .Some(b) {
+            .Some(b.clone())
+        } else if task.merge_target is .Some(m) {
+            .Some(m.clone())
+        } else if base is .Some(b) {
+            .Some(b.merge_target.clone())
+        } else {
+            branch_head
+        }
+        let (worktree_path, _) = free_worktree_dir(base_dir, task_number)
+        add_worktree(project_path, worktree_path, branch, start_point)?
+        ouid.db.tasks.update_branch(st.db, project_path, task_number, branch)?
+        ouid.db.tasks.update_worktree_path(st.db, project_path, task_number, worktree_path)?
+        if merge_target is .Some(m) {
+            ouid.db.tasks.update_merge_target(st.db, project_path, task_number, .Some(m.clone()))?
+        }
+        record_protected_refs(st, project_path, task_number, branch, merge_target)
+        if !worktree_settings(st.db, project_path).clean_checkout {
+            copy_ignored_files(project_path, worktree_path)
+        }
+        let updated = row(st, project_path, task_number) ?? task
+        task_result(updated, .Some(worktree_path))
+    } catch {
+        TaskError { message } => failure(message),
+        ouid.db.DbError { message, .. } => failure(message),
+    }
+}
+
+/// Starts the task, from its parent's branch when it has one, and moves a to-do task to in progress.
+pub fn begin_task(mut st: ouid.State, project_path: str, task_number: i64, branch_name: Option<str>, session: str) -> std.json.Value needs { ouid.Os } {
+    let task = row(st, project_path, task_number)
+    let base_branch: Option<str> = .None
+    if task is .Some(t) && t.parent_task_number is .Some(parent) {
+        if row(st, project_path, parent) is .Some(p) && p.branch is .Some(b) {
+            base_branch = .Some(b.clone())
+        }
+    }
+    let result = start_task(st, project_path, task_number, branch_name, base_branch)
+    if !succeeded(result) {
+        return result
+    }
+    if task is .Some(t) && t.status == "todo" {
+        let _ = set_status(mut st, project_path, task_number, "in_progress", session)
+    }
+    if !any_agent_on_path() {
+        let warnings = ouid.field(result, "warnings")
+        let all: Vec<std.json.Value> = []
+        if warnings is std.json.Value.List { items } {
+            for i in 0..items.len() {
+                all.push(items.get(i).clone())
+            }
+        }
+        all.push(ouid.text(NO_AGENT_WARNING))
+        return with_field(result, "warnings", ouid.list(move all))
+    }
+    result
+}
+
+priv const NO_AGENT_WARNING: str = "No coding agent found on PATH. Install Claude Code (claude.com/claude-code), Codex, Pi (pi.dev), or opencode (opencode.ai) to use AI workflows in this terminal."
+
+/// Whether a real agent binary, not Ouijit's wrapper for one, is on ouid's PATH.
+pub fn any_agent_on_path() -> bool needs { ouid.Os } {
+    let home = std.sys.Env.var("HOME") ?? ""
+    let wrappers = std.path.join(home, ".config/Ouijit/bin")
+    for dir in (std.sys.Env.var("PATH") ?? "").split(":") {
+        if dir.len() == 0 || std.path.normalize(dir) == wrappers {
+            continue
+        }
+        for agent in ["claude", "codex", "pi", "opencode"] {
+            if exists(std.path.join(dir, agent)) {
+                return true
+            }
+        }
+    }
+    false
+}
+
+/// Moves the task to the end of `status`'s column. A real move is pushed as `task:status` and
+/// passed to whatever follows task moves.
+pub fn set_status(mut st: ouid.State, project_path: str, task_number: i64, status: str, session: str) -> std.json.Value needs { ouid.Os } {
+    let .Some(t) = row(st, project_path, task_number) else { return failure("Task not found") }
+    try {
+        ouid.db.tasks.update_status(st.db, project_path, task_number, status)?
+    } catch {
+        ouid.db.DbError { message, .. } => return failure(message),
+    }
+    if t.status != status {
+        status_changed(mut st, project_path, task_number, t.status, status, session)
+    }
+    success()
+}
+
+/// Puts the task at `target_index` in `status`'s column.
+pub fn reorder(mut st: ouid.State, project_path: str, task_number: i64, status: str, target_index: i64, session: str) -> std.json.Value needs { ouid.Os } {
+    let .Some(t) = row(st, project_path, task_number) else { return failure("Task not found") }
+    try {
+        ouid.db.tasks.reorder(st.db, project_path, task_number, status, target_index)?
+    } catch {
+        ouid.db.DbError { message, .. } => return failure(message),
+    }
+    if t.status != status {
+        status_changed(mut st, project_path, task_number, t.status, status, session)
+    }
+    success()
+}
+
+/// Every move of a task between columns comes through here. `session` is the API caller's, empty
+/// from the app.
+pub fn status_changed(mut st: ouid.State, project_path: str, task_number: i64, from: str, to: str, session: str) needs { ouid.Os } {
+    ouid.follows.task_moved(mut st, project_path, task_number, from, to)
+    ouid.automations.task_moved(mut st, project_path, task_number, from, to, session)
+}
+
+/// Sets one column of a live task, `{ success }` as the TypeScript setters answer.
+pub fn set_field(st: ouid.State, project_path: str, task_number: i64, column: str, value: Option<str>) -> std.json.Value needs { ouid.Os } {
+    if row(st, project_path, task_number).is_none() {
+        return failure("Task not found")
+    }
+    let written = try {
+        if column == "name" {
+            ouid.db.tasks.update_name(st.db, project_path, task_number, value ?? "")?
+        } else if column == "prompt" {
+            let text: str = (value ?? "").clone()
+            ouid.db.tasks.update_prompt(st.db, project_path, task_number, if text.len() > 0 { .Some(text) } else { .None })?
+        } else if column == "merge_target" {
+            ouid.db.tasks.update_merge_target(st.db, project_path, task_number, value)?
+        } else if column == "surface" {
+            ouid.db.tasks.update_surface(st.db, project_path, task_number, value ?? "")?
+        }
+        success()
+    } catch {
+        ouid.db.DbError { message, .. } => failure(message),
+    }
+    written
+}
+
+/// A parent is never the task itself or one of its own descendants, and its merge target always
+/// moves with it.
+pub fn set_parent(st: ouid.State, project_path: str, task_number: i64, parent: Option<i64>, merge_target: Option<str>) -> std.json.Value needs { ouid.Os } {
+    if row(st, project_path, task_number).is_none() {
+        return failure("Task not found")
+    }
+    if parent == .Some(task_number) {
+        return failure("Task cannot be its own parent")
+    }
+    let current = parent
+    let visited: Vec<i64> = []
+    while current is .Some(c) {
+        if c == task_number {
+            return failure("Cannot create a cycle")
+        }
+        if visited.contains(c) {
+            break
+        }
+        visited.push(c)
+        current = if row(st, project_path, c) is .Some(p) { p.parent_task_number } else { .None }
+    }
+    try {
+        ouid.db.tasks.update_parent_task_number(st.db, project_path, task_number, parent)?
+        ouid.db.tasks.update_merge_target(st.db, project_path, task_number, merge_target)?
+        success()
+    } catch {
+        ouid.db.DbError { message, .. } => failure(message),
+    }
+}
+
+/// A to-do task that branches from its parent's branch once started.
+pub fn create_from_task(st: ouid.State, project_path: str, parent_number: i64, name: Option<str>) -> std.json.Value needs { ouid.Os } {
+    let .Some(parent) = row(st, project_path, parent_number) else { return failure("Parent task not found") }
+    let .Some(branch) = parent.branch else { return failure("Parent task has no branch") }
+    try {
+        let n = next_number(st, project_path)?
+        let t = ouid.db.tasks.create(st.db, project_path, n, display_name(name), ouid.db.tasks.NewTask {
+            status: "todo",
+            parent_task_number: .Some(parent_number),
+            merge_target: .Some(branch.clone()),
+        })?
+        task_result(t, .None)
+    } catch {
+        TaskError { message } => failure(message),
+        ouid.db.DbError { message, .. } => failure(message),
+    }
+}

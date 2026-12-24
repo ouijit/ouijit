@@ -1,0 +1,1625 @@
+namespace ouid.machines
+
+// Reaching a machine: probing it over ssh, installing on the user's say-so, starting the bridge,
+// and keeping track of what each step learned. Every step runs on the loop: an ssh run is a child
+// whose exit continues the dial, and a call to the ouid there continues it when answered.
+
+priv const RETRY_FIRST_MS: u64 = 250
+priv const RETRY_MAX_MS: u64 = 30000
+pub const LINGER_CHECK_MS: u64 = 60000
+priv const HELLO_TIMEOUT_MS: u64 = 30000
+priv const LOGIN_WAIT_MS: u64 = 600000
+priv const GENERATION: u64 = 1
+
+/// A login does not come back by itself; asking ssh again sooner only adds to the server's
+/// failed attempts.
+priv fn login_retry_ms(failures: u64) -> u64 {
+    if failures == 0 { 120000 } else if failures == 1 { 300000 } else { 600000 }
+}
+
+priv const GLIBC_FLOOR: str = "2.34"
+
+/// What a login shell prints as it starts may not end its line; a newline of ours first keeps
+/// our own first line whole.
+priv const PROBE: str = r#"echo
+d="$HOME/.ouijit/ouid"
+echo "system=$(uname -s) $(uname -m)"
+if ldd --version 2>&1 | grep -qi musl; then echo libc=musl; else echo libc=glibc; echo "glibc=$(getconf GNU_LIBC_VERSION 2>/dev/null | sed 's/^glibc //')"; fi
+echo "version=$(cat "$d/version" 2>/dev/null)"
+echo "runtime=$(cat "$d/runtime" 2>/dev/null)"
+echo "generation=$(cat "$d/generation" 2>/dev/null)"
+echo "noSandbox=$(cat "$d/no-sandbox" 2>/dev/null)"
+echo "nono=$("$d/bin/nono" --version 2>/dev/null | head -n 1)"
+if [ -r /etc/os-release ]; then (. /etc/os-release; echo "os=$NAME $VERSION_ID"); elif command -v sw_vers >/dev/null 2>&1; then echo "os=macOS $(sw_vers -productVersion)"; fi
+n=$(command -v node 2>/dev/null) && echo "node=$n" && echo "nodeVersion=$("$n" -v 2>/dev/null)"
+true"#
+
+priv const BRIDGE_COMMAND: str = r#"echo; exec "$HOME/.ouijit/ouid/ouid" --bridge"#
+
+// ── Finding machines ────────────────────────────────────────────────────
+
+pub fn find(st: ouid.State, host: str) -> Option<u64> {
+    for i in 0..st.machines.all.len() {
+        if st.machines.all[i].host == host {
+            return .Some(i)
+        }
+    }
+    .None
+}
+
+/// The machine kept under `host`, if it is still the one `gen` names: not cancelled, removed or
+/// turned off while a step ran.
+pub fn current(st: ouid.State, host: str, gen: u64) -> Option<u64> {
+    let .Some(i) = find(st, host) else { return .None }
+    if st.machines.all[i].gen == gen { .Some(i) } else { .None }
+}
+
+priv fn config_of(st: ouid.State, host: str) -> Config {
+    st.machines.configs.get(host)
+}
+
+priv fn update_config(mut st: ouid.State, host: str, move c: Config) needs { ouid.Os } {
+    st.machines.configs.put(host, move c)
+    save_configs(st, st.machines.configs)
+}
+
+priv fn ensure_loaded(mut st: ouid.State) needs { ouid.Os } {
+    if !st.machines.loaded {
+        st.machines.configs = load_configs(st)
+        st.machines.loaded = true
+    }
+}
+
+priv fn add_tracked(mut st: ouid.State, host: str) -> u64 {
+    let gen = st.machines.next_gen
+    st.machines.next_gen += 1
+    st.machines.all.push(Machine.new(host, gen))
+    st.machines.all.len() - 1
+}
+
+// ── The list clients see ────────────────────────────────────────────────
+
+pub fn announce(mut st: ouid.State) needs { ouid.Os } {
+    st.push("machines:changed", [machine_list(st)])
+}
+
+pub fn machine_list(st: ouid.State) -> std.json.Value needs { ouid.Os } {
+    let hosts: Vec<str> = []
+    for i in 0..st.machines.configs.hosts.len() {
+        let c = st.machines.configs.configs[i].clone()
+        if c.added || c.enabled {
+            hosts.push(st.machines.configs.hosts[i].clone())
+        }
+    }
+    for m in st.machines.all {
+        if m.adding && !hosts.contains(m.host) {
+            hosts.push(m.host.clone())
+        }
+    }
+    let blocks = ssh_blocks(ssh_config_file(), home_dir())
+    let user = user_name()
+    let out: Vec<std.json.Value> = []
+    for host in hosts {
+        out.push(machine_info(st, host, blocks, user))
+    }
+    ouid.list(out)
+}
+
+/// One machine as a client sees it, or as the CLI is answered after acting on it.
+pub fn machine_after(st: ouid.State, host: str) -> std.json.Value needs { ouid.Os } {
+    let listed = machine_list(st)
+    for i in 0..listed.len() {
+        let item = ouid.arg(listed, i)
+        if ouid.field_str(item, "host") == .Some(host.clone()) {
+            return item
+        }
+    }
+    let o = std.json.object()
+    o.push("host", ouid.text(host))
+    o.push("removed", ouid.flag(true))
+    o.finish()
+}
+
+priv fn push_text(mut o: std.json.ObjectBuilder, key: str, value: str) {
+    if value.len() > 0 {
+        o.push(key, ouid.text(value))
+    }
+}
+
+priv fn machine_info(st: ouid.State, host: str, blocks: Vec<SshBlock>, user: str) -> std.json.Value needs { ouid.Os } {
+    let config = config_of(st, host)
+    let o = std.json.object()
+    o.push("host", ouid.text(host))
+    o.push("enabled", ouid.flag(config.enabled))
+    o.push("added", ouid.flag(config.added))
+    let found = find(st, host)
+    let projects = config.projects.len()
+    match found {
+        .None => {
+            o.push("status", std.json.Value.Null)
+            o.push("forwardAgent", ouid.flag(config.forward_agent))
+            o.push("startAtBoot", ouid.flag(config.start_at_boot))
+            o.push("name", ouid.text(if config.name.len() > 0 { config.name.clone() } else { host.clone() }))
+            o.push("target", ouid.text(target_of(host, blocks, user)))
+            o.push("projects", ouid.number(projects))
+            if config.last_seen > 0 {
+                o.push("lastSeen", ouid.number(config.last_seen))
+            }
+            push_text(mut o, "system", config.system)
+            push_text(mut o, "sandbox", config.sandbox)
+        },
+        .Some(i) => {
+            let m = st.machines.all[i].clone()
+            o.push("status", ouid.text(m.status))
+            push_text(mut o, "detail", m.detail)
+            push_text(mut o, "version", m.version)
+            push_text(mut o, "installs", m.installs)
+            if m.update_to.len() > 0 {
+                let u = std.json.object()
+                u.push("from", ouid.text(m.update_from))
+                u.push("to", ouid.text(m.update_to))
+                o.push("update", u.finish())
+            }
+            push_text(mut o, "linger", m.linger)
+            push_text(mut o, "noSandbox", m.no_sandbox)
+            o.push("forwardAgent", ouid.flag(config.forward_agent))
+            o.push("startAtBoot", ouid.flag(config.start_at_boot))
+            let name = if config.name.len() > 0 { config.name.clone() } else if m.adding_name.len() > 0 { m.adding_name.clone() } else { host.clone() }
+            o.push("name", ouid.text(name))
+            o.push("target", ouid.text(target_of(host, blocks, user)))
+            o.push("projects", ouid.number(projects))
+            if config.last_seen > 0 {
+                o.push("lastSeen", ouid.number(config.last_seen))
+            }
+            if m.retry_at > 0 {
+                o.push("retryAt", ouid.number(m.retry_at))
+            }
+            if m.adding {
+                let a = std.json.object()
+                a.push("step", ouid.text(m.adding_step))
+                if !m.adding_error.is_null() {
+                    a.push("error", m.adding_error.clone())
+                }
+                if !m.adding_consent.is_null() {
+                    a.push("consent", m.adding_consent.clone())
+                }
+                o.push("adding", a.finish())
+            }
+            push_text(mut o, "system", if m.system.len() > 0 { m.system.clone() } else { config.system.clone() })
+            if m.no_sandbox.len() == 0 {
+                push_text(mut o, "sandbox", if m.sandbox.len() > 0 { m.sandbox.clone() } else { config.sandbox.clone() })
+            }
+            if m.answering.len() > 0 && config.pin.len() > 0 {
+                let id = std.json.object()
+                id.push("was", ouid.text(fingerprint(config.pin)))
+                id.push("now", ouid.text(m.answering))
+                o.push("identity", id.finish())
+            }
+            if !m.agents.is_null() {
+                o.push("agents", m.agents.clone())
+            }
+            if m.linger_checked > 0 {
+                o.push("lingerChecked", ouid.number(m.linger_checked))
+            }
+            if m.updating {
+                o.push("updatingTo", ouid.text(release(st.version)))
+            }
+            push_text(mut o, "home", m.home)
+        },
+    }
+    o.finish()
+}
+
+pub fn ssh_config_file() -> str needs { ouid.Os } {
+    std.path.join(home_dir(), ".ssh/config")
+}
+
+pub fn ssh_host_targets() -> std.json.Value needs { ouid.Os } {
+    let blocks = ssh_blocks(ssh_config_file(), home_dir())
+    let user = user_name()
+    let out: Vec<std.json.Value> = []
+    for host in ssh_hosts(blocks) {
+        let o = std.json.object()
+        o.push("host", ouid.text(host))
+        o.push("target", ouid.text(resolve_target(host, blocks, user)))
+        out.push(o.finish())
+    }
+    ouid.list(out)
+}
+
+// ── Replies ─────────────────────────────────────────────────────────────
+
+pub fn reply_list(mut st: ouid.State, to: ReplyTo, host: str) needs { ouid.Os } {
+    match to {
+        .Socket { call } => st.answer(call, .Done { value: machine_list(st) }),
+        .Http { call, .. } => st.respond(call, 200, ouid.object1("data", machine_after(st, host))),
+        .Nobody => (),
+    }
+}
+
+pub fn reply_failed(mut st: ouid.State, to: ReplyTo, status: u16, message: str) {
+    match to {
+        .Socket { call } => st.answer(call, .Failed { message: message.clone() }),
+        .Http { call, .. } => st.respond(call, status, ouid.object1("error", ouid.text(message))),
+        .Nobody => (),
+    }
+}
+
+// ── What the user does ──────────────────────────────────────────────────
+
+/// Tracks the machines the settings turn on, dialing each, and lets go of the rest.
+pub fn sync_machines(mut st: ouid.State) needs { ouid.Os } {
+    st.machines.configs = load_configs(st)
+    st.machines.loaded = true
+    let gone: Vec<str> = []
+    for m in st.machines.all {
+        if !config_of(st, m.host).enabled && !m.adding && !m.removing {
+            gone.push(m.host.clone())
+        }
+    }
+    for host in gone {
+        drop_machine(mut st, host)
+    }
+    let hosts = st.machines.configs.hosts.clone()
+    for host in hosts {
+        if config_of(st, host).enabled && find(st, host).is_none() {
+            add_tracked(mut st, host)
+            dial(mut st, host, false)
+        }
+    }
+    announce(mut st)
+}
+
+pub fn set_enabled(mut st: ouid.State, host: str, on: bool) needs { ouid.Os } {
+    ensure_loaded(mut st)
+    let c = config_of(st, host)
+    c.enabled = on
+    update_config(mut st, host, move c)
+    sync_machines(mut st)
+}
+
+/// Stops tracking a machine: its timers, bridge and ssh runs end.
+pub fn drop_machine(mut st: ouid.State, host: str) needs { ouid.Os } {
+    let .Some(i) = find(st, host) else { return }
+    let .Ok(m) = try st.machines.all.remove(i) else { return }
+    st.cancel_timer("machines", "retry\t$host\t${m.gen}")
+    st.cancel_timer("machines", "linger\t$host\t${m.gen}")
+    if m.bridge > 0 {
+        let _ = st.signal_child(m.bridge, 15)
+    }
+    for job in m.jobs {
+        let _ = st.signal_child(job, 15)
+    }
+    fail_pending(mut st, host, m.gen, "$host is not connected")
+    for w in m.waiters {
+        reply_list(mut st, w.to, host)
+    }
+}
+
+pub fn add_machine(mut st: ouid.State, input: str, name: str) -> Result<(), str> needs { ouid.Os } {
+    ensure_loaded(mut st)
+    let .Some(host) = parse_machine_target(input) else { return .Err("Enter a host, like gpu-server or user@host:2222") }
+    let c = config_of(st, host)
+    if c.added || c.enabled {
+        return .Err("$host is already added")
+    }
+    drop_machine(mut st, host)
+    let i = add_tracked(mut st, host)
+    st.machines.all[i].adding = true
+    st.machines.all[i].adding_step = "connecting"
+    st.machines.all[i].adding_name = name.trim()
+    dial(mut st, host, false)
+    .Ok(())
+}
+
+pub fn cancel_add(mut st: ouid.State, host: str) needs { ouid.Os } {
+    if find(st, host) is .Some(i) {
+        if st.machines.all[i].adding {
+            drop_machine(mut st, host)
+        }
+    }
+    announce(mut st)
+}
+
+pub fn login_command_for(mut st: ouid.State, host: str) -> std.json.Value needs { ouid.Os } {
+    if !st.machines.login_until.contains(host) {
+        st.machines.login_until.insert(host.clone(), now_ms() + LOGIN_WAIT_MS)
+        st.after(1000, "machines", "login\t$host")
+    }
+    let o = std.json.object()
+    o.push("command", ouid.text(login_command(ssh_program(), st.paths.ouid_dir, host)))
+    o.push("cwd", ouid.text(home_dir()))
+    o.finish()
+}
+
+/// Once the login's shared connection is up, it is used rather than waiting out the backoff.
+priv fn watch_login_tick(mut st: ouid.State, host: str) needs { ouid.Os } {
+    let until = st.machines.login_until.get_view(host).map { move v => v.to_owned() } ?? 0
+    let up = std.sys.Fs.exists(control_path(st.paths.ouid_dir, host)) ?? false
+    let tracked = find(st, host)
+    if !up && now_ms() < until && tracked.is_some() {
+        st.after(1000, "machines", "login\t$host")
+        return
+    }
+    st.machines.login_until.remove(host)
+    let .Some(i) = tracked else { return }
+    if !up {
+        return
+    }
+    if st.machines.all[i].connected {
+        probe_agents(mut st, host)
+    } else {
+        dial_now(mut st, host, false)
+    }
+}
+
+pub fn set_option(mut st: ouid.State, host: str, option: str, on: bool, to: ReplyTo) -> ouid.Reply needs { ouid.Os } {
+    ensure_loaded(mut st)
+    let c = config_of(st, host)
+    if option == "startAtBoot" {
+        c.start_at_boot = on
+    } else if option == "forwardAgent" {
+        c.forward_agent = on
+    } else {
+        return .Failed { message: "No machine option $option" }
+    }
+    update_config(mut st, host, move c)
+    if find(st, host) is .Some(i) {
+        if st.machines.all[i].connected {
+            if option == "startAtBoot" {
+                let args = ouid.list([ouid.flag(on)])
+                if remote_call(mut st, host, "ouid:start-at-boot", args, Purpose.Option { to: to.clone() }) {
+                    announce(mut st)
+                    return if to is .Nobody { .Done { value: machine_list(st) } } else { .Later }
+                }
+            } else {
+                // Forwarding is decided when ssh connects, so the line is dialed again with it.
+                let _ = st.signal_child(st.machines.all[i].bridge, 15)
+            }
+        }
+    }
+    announce(mut st)
+    .Done { value: machine_list(st) }
+}
+
+priv fn tracked_or_fail(mut st: ouid.State, host: str, to: ReplyTo) -> Option<u64> {
+    let found = find(st, host)
+    if found.is_none() {
+        reply_failed(mut st, to, 404, "$host is not turned on")
+    }
+    found
+}
+
+/// Install, or update an older one, on the user's say-so.
+pub fn install_machine(mut st: ouid.State, host: str, move to: ReplyTo) needs { ouid.Os } {
+    let .Some(i) = tracked_or_fail(mut st, host, to.clone()) else { return }
+    if st.machines.all[i].dialing {
+        st.machines.all[i].waiters.push(Waiter { to: to.clone(), after: After.Install })
+        return
+    }
+    if st.machines.all[i].connected {
+        if st.machines.all[i].update_to.len() == 0 {
+            reply_list(mut st, to, host)
+            return
+        }
+        reinstall(mut st, host, move to)
+        return
+    }
+    st.machines.all[i].waiters.push(Waiter { to: to.clone(), after: After.List })
+    dial_now(mut st, host, true)
+}
+
+pub fn connect_machine(mut st: ouid.State, host: str, to: ReplyTo) needs { ouid.Os } {
+    let .Some(i) = tracked_or_fail(mut st, host, to.clone()) else { return }
+    if st.machines.all[i].connected {
+        reply_list(mut st, to, host)
+        return
+    }
+    st.machines.all[i].waiters.push(Waiter { to: to.clone(), after: After.List })
+    dial_now(mut st, host, false)
+}
+
+/// Trust whichever ouid now answers there, as the machine was rebuilt or replaced.
+pub fn trust_machine(mut st: ouid.State, host: str, to: ReplyTo) needs { ouid.Os } {
+    let .Some(_) = tracked_or_fail(mut st, host, to.clone()) else { return }
+    let c = config_of(st, host)
+    c.pin = ""
+    update_config(mut st, host, move c)
+    connect_machine(mut st, host, to)
+}
+
+pub fn cancel_update(mut st: ouid.State, host: str, to: ReplyTo) needs { ouid.Os } {
+    let .Some(i) = tracked_or_fail(mut st, host, to.clone()) else { return }
+    if st.machines.all[i].updating {
+        remote_call(mut st, host, "ouid:cancel-restart", ouid.list([]), Purpose.Ignore)
+        st.machines.all[i].updating = false
+        st.machines.all[i].detail = ""
+        let v = st.machines.all[i].version.clone()
+        if v.len() > 0 && compare_versions(v, st.version) < 0 {
+            st.machines.all[i].update_from = v
+            st.machines.all[i].update_to = st.version.clone()
+        }
+        announce(mut st)
+    }
+    reply_list(mut st, to, host)
+}
+
+/// Whether a machine still owes an answer about its agents.
+pub fn probing(st: ouid.State) -> bool {
+    for m in st.machines.all {
+        if m.connected {
+            for a in m.agent_answers {
+                if a.is_null() { return true }
+            }
+        }
+    }
+    false
+}
+
+pub fn refresh_agents(mut st: ouid.State) needs { ouid.Os } {
+    let hosts: Vec<str> = []
+    for m in st.machines.all {
+        if m.connected {
+            hosts.push(m.host.clone())
+        }
+    }
+    for host in hosts {
+        probe_agents(mut st, host)
+    }
+}
+
+// ── Dialing ─────────────────────────────────────────────────────────────
+
+pub fn ssh_program() -> str needs { ouid.Os } {
+    match std.sys.Env.var("OUIJIT_SSH") {
+        .Some(p) => if p.len() > 0 { p } else { "ssh" },
+        .None => "ssh",
+    }
+}
+
+priv fn ssh_for(st: ouid.State, host: str, command: str, forward: bool) -> Vec<str> needs { ouid.Os } {
+    ssh_argv(ssh_program(), st.paths.ouid_dir, host, command, forward)
+}
+
+/// Dials now, as if never failed: the user asked, logged in, or agreed to install.
+pub fn dial_now(mut st: ouid.State, host: str, consent: bool) needs { ouid.Os } {
+    let .Some(i) = find(st, host) else { return }
+    st.machines.all[i].failures = 0
+    st.machines.all[i].login_failures = 0
+    st.cancel_timer("machines", "retry\t$host\t${st.machines.all[i].gen}")
+    st.machines.all[i].retry_at = 0
+    dial(mut st, host, consent)
+}
+
+/// Dials the machine, unless a dial is under way. Only `consent`, the user's own say-so, installs
+/// or updates.
+pub fn dial(mut st: ouid.State, host: str, consent: bool) needs { ouid.Os } {
+    let .Some(i) = find(st, host) else { return }
+    if st.machines.all[i].connected || st.machines.all[i].dialing {
+        if st.machines.all[i].connected {
+            end_dial(mut st, host)
+        }
+        return
+    }
+    let gen = st.machines.all[i].gen
+    st.cancel_timer("machines", "retry\t$host\t$gen")
+    st.machines.all[i].retry_at = 0
+    st.machines.all[i].dialing = true
+    st.machines.all[i].consent = consent
+    if !st.machines.all[i].updating {
+        st.machines.all[i].status = "connecting"
+        st.machines.all[i].detail = ""
+    }
+    if st.machines.all[i].adding {
+        st.machines.all[i].adding_step = "connecting"
+        st.machines.all[i].adding_error = std.json.Value.Null
+        st.machines.all[i].adding_consent = std.json.Value.Null
+    }
+    announce(mut st)
+    start_job(mut st, host, JobKind.Probe, ssh_for(st, host, posix(PROBE), false), "", false, [])
+}
+
+priv fn start_job(mut st: ouid.State, host: str, kind: JobKind, argv: Vec<str>, stage: str, forget: bool, move waiters: Vec<Waiter>) needs { ouid.Os } {
+    let .Some(i) = find(st, host) else { return }
+    let gen = st.machines.all[i].gen
+    let n = st.machines.next_job
+    st.machines.next_job += 1
+    let started = try {
+        Result<u64, str>.Ok(st.start_child("machines", "job\t$n", argv, "", std.sys.inherited_env())?)
+    } catch {
+        std.sys.IoError { .. } => Result<u64, str>.Err("could not start ${argv[0]}"),
+    }
+    match started {
+        .Ok(id) => {
+            st.end_child_input(id)
+            st.machines.all[i].jobs.push(id)
+            st.machines.jobs.insert(n, Job { host: host.clone(), gen, kind, child: id, out: "", err: "", stage: stage.clone(), forget, waiters })
+        },
+        .Err(why) => {
+            st.machines.jobs.insert(n, Job { host: host.clone(), gen, kind, child: 0, out: "", err: why.clone(), stage: stage.clone(), forget, waiters })
+            job_done(mut st, n, 127)
+        },
+    }
+}
+
+pub fn job_event(mut st: ouid.State, n: u64, event: ouid.ChildEvent) needs { ouid.Os } {
+    match event {
+        .Output { stream, bytes } => {
+            let .Some(job) = st.machines.jobs.remove(n) else { return }
+            let chunk = std.text.from_utf8(bytes) ?? ""
+            if stream == .Stdout {
+                job.out.push(chunk)
+            } else {
+                job.err.push(chunk)
+            }
+            st.machines.jobs.insert(n, move job)
+        },
+        .Exited { code, .. } => job_done(mut st, n, code),
+    }
+}
+
+priv fn job_done(mut st: ouid.State, n: u64, code: i32) needs { ouid.Os } {
+    let .Some(job) = st.machines.jobs.remove(n) else { return }
+    if job.stage.len() > 0 {
+        std.sys.Fs.remove_tree(job.stage) ?? ()
+    }
+    let host = job.host.clone()
+    if find(st, host) is .Some(i) {
+        let child = job.child
+        st.machines.all[i].jobs.retain { j => j != child }
+    }
+    if job.kind == .Uninstall {
+        finish_remove(mut st, host, code == 0, job.waiters)
+        return
+    }
+    if job.kind == .Reach {
+        after_reach(mut st, host, code == 0, job.forget, job.waiters)
+        return
+    }
+    let .Some(i) = current(st, host, job.gen) else {
+        for w in job.waiters {
+            reply_list(mut st, w.to, host)
+        }
+        return
+    }
+    if code != 0 && (job.kind == .FetchInstall || job.kind == .FetchReinstall) {
+        let why = "Node ${node_version()} for ${node_flavor(st.machines.all[i].facts)} could not be fetched: ${job.err.trim()}"
+        if job.kind == .FetchReinstall {
+            for w in job.waiters {
+                reply_failed(mut st, w.to, 500, why)
+            }
+        } else {
+            failed(mut st, host, "", why)
+        }
+        return
+    }
+    if code != 0 {
+        if job.kind == .Reprobe || job.kind == .Reinstall {
+            for w in job.waiters {
+                reply_failed(mut st, w.to, 500, ssh_message(job.err, code))
+            }
+            return
+        }
+        failed(mut st, host, job.err, ssh_message(job.err, code))
+        return
+    }
+    if job.kind == .Probe {
+        after_probe(mut st, host, parse_facts(job.out))
+    } else if job.kind == .Install {
+        st.machines.all[i].no_sandbox = std.sys.Fs.read_text(std.path.join(job.stage, "no-sandbox")) ?? ""
+        start_bridge(mut st, host)
+    } else if job.kind == .Reprobe {
+        after_reprobe(mut st, host, parse_facts(job.out), job.waiters)
+    } else if job.kind == .Reinstall {
+        after_reinstall(mut st, host, job.waiters)
+    } else if job.kind == .FetchInstall {
+        install(mut st, host, JobKind.Install, job.waiters)
+    } else if job.kind == .FetchReinstall {
+        install(mut st, host, JobKind.Reinstall, job.waiters)
+    }
+}
+
+pub fn parse_facts(out: str) -> Vec<Fact> {
+    let facts: Vec<Fact> = []
+    for line in out.split("\n") {
+        let at = line.find("=") ?? 0
+        if at > 0 {
+            facts.push(Fact { key: line[0..at].clone(), value: line[at + 1..].trim() })
+        }
+    }
+    facts
+}
+
+/// `macOS 26.0, arm64`, from what the probe found.
+pub fn system_of(facts: Vec<Fact>) -> str {
+    let system = fact(facts, "system").split(" ")
+    let arch = if system.len() > 1 { system[1].replace("aarch64", "arm64") } else { "" }
+    let os = fact(facts, "os")
+    let name = if os.len() > 0 { os } else if system.len() > 0 { system[0].clone() } else { "" }
+    if name.len() == 0 {
+        return ""
+    }
+    if arch.len() > 0 { "$name, $arch" } else { name }
+}
+
+priv fn version_in(text: str) -> str {
+    for word in text.split(" ") {
+        let parts = word.split(".")
+        if parts.len() >= 3 && (std.num.parse_u64(parts[0]) ?? std.u64.MAX) != std.u64.MAX {
+            return word.trim()
+        }
+    }
+    ""
+}
+
+/// A Blood server is built for Apple silicon Macs only.
+priv fn runs_there(facts: Vec<Fact>) -> bool {
+    fact(facts, "system") == "Darwin arm64"
+}
+
+priv fn installed_is_current(facts: Vec<Fact>, ours: str) -> bool {
+    fact(facts, "version") == ours && fact(facts, "runtime") == runtime_for(facts) && fact(facts, "generation") == "$GENERATION"
+}
+
+priv fn after_probe(mut st: ouid.State, host: str, facts: Vec<Fact>) needs { ouid.Os } {
+    let .Some(i) = find(st, host) else { return }
+    st.machines.all[i].system = system_of(facts)
+    st.machines.all[i].sandbox = version_in(fact(facts, "nono"))
+    st.machines.all[i].facts = facts.clone()
+    if !runs_there(facts) {
+        let system = fact(facts, "system")
+        st.machines.all[i].status = "unsupported"
+        st.machines.all[i].detail = "${if system.len() > 0 { system } else { "An unknown system" }} is not one Ouijit runs on"
+        announce(mut st)
+        end_dial(mut st, host)
+        return
+    }
+    let glibc = fact(facts, "glibc")
+    if glibc.len() > 0 && compare_versions(glibc, GLIBC_FLOOR) < 0 {
+        st.machines.all[i].status = "unsupported"
+        st.machines.all[i].detail = "It has glibc $glibc; Ouijit needs $GLIBC_FLOOR or newer"
+        announce(mut st)
+        end_dial(mut st, host)
+        return
+    }
+    st.machines.all[i].no_sandbox = fact(facts, "noSandbox")
+    let ours = st.version.clone()
+    let theirs = fact(facts, "version")
+    let consent = st.machines.all[i].consent
+    let older_protocol = st.machines.all[i].adding && theirs.len() > 0 && fact(facts, "generation").len() > 0
+        && fact(facts, "generation") != "$GENERATION" && compare_versions(theirs, ours) < 0
+    if theirs.len() == 0 || (older_protocol && !consent) {
+        if !consent {
+            st.machines.all[i].status = "needs_install"
+            st.machines.all[i].installs = "Copies Ouijit ${release(ours)} to ~/$REMOTE_DIR${if ships_node(facts) { ", with Node to run Claude chats" } else { "" }}."
+            if st.machines.all[i].adding {
+                st.machines.all[i].adding_consent = consent_rows(st, facts)
+            }
+            announce(mut st)
+            end_dial(mut st, host)
+            return
+        }
+        install(mut st, host, JobKind.Install, [])
+        return
+    }
+    // Never over a newer one: another computer put it there, and still talks to it.
+    if consent && compare_versions(theirs, ours) <= 0 && !installed_is_current(facts, ours) {
+        install(mut st, host, JobKind.Install, [])
+        return
+    }
+    start_bridge(mut st, host)
+}
+
+/// This build's binary, terminal holder, `ouijit` command and sandbox: beside the binary in an
+/// install, or in the checkout's `resources/bin` for one run from where it was built.
+pub fn payload_bin() -> str needs { ouid.Os } {
+    let dir = std.path.parent(own_exe()) ?? "."
+    let parent = std.path.parent(dir) ?? "/"
+    for candidate in [std.path.join(dir, "bin"), std.path.join(parent, "resources/bin"), std.path.join(parent, "bin")] {
+        if std.sys.Fs.exists(std.path.join(candidate, "ouijit-holder")) ?? false {
+            return candidate.clone()
+        }
+    }
+    ""
+}
+
+priv fn megabytes(bytes: u64) -> str {
+    let mb = (bytes + 500000) / 1000000
+    "${if mb < 1 { 1 } else { mb }} MB"
+}
+
+priv fn size_of(path: str) -> u64 needs { ouid.Os } {
+    try { std.sys.Fs.stat(path)?.len } catch { std.sys.IoError { .. } => 0 }
+}
+
+priv fn nono_version(binary: str) -> str needs { ouid.Os } {
+    let r = try { ouid.run([binary.clone(), "--version"], "", .None, "")?.stdout } catch { std.sys.IoError { .. } => "" }
+    version_in(r.replace("\n", " "))
+}
+
+priv fn row(what: str, where: str, size: str) -> std.json.Value {
+    let o = std.json.object()
+    o.push("what", ouid.text(what))
+    o.push("where", ouid.text(where))
+    if size.len() > 0 {
+        o.push("size", ouid.text(size))
+    }
+    o.finish()
+}
+
+/// What installing would copy there, row by row, for the user to agree to.
+priv fn consent_rows(st: ouid.State, facts: Vec<Fact>) -> std.json.Value needs { ouid.Os } {
+    let bin = payload_bin()
+    let arch = fact(facts, "system").split(" ")
+    let total = size_of(own_exe()) + size_of(helper_script()) + size_of(std.path.join(bin, "ouijit-holder")) + size_of(std.path.join(bin, "ouijit"))
+    let rows: Vec<std.json.Value> = [row("Ouijit ${release(st.version)} for macOS ${if arch.len() > 1 { arch[1].clone() } else { "arm64" }}", "~/$REMOTE_DIR/ouid", megabytes(total))]
+    let nono = std.path.join(bin, "nono")
+    if bin.len() > 0 && (std.sys.Fs.exists(nono) ?? false) {
+        let v = nono_version(nono)
+        rows.push(row(if v.len() > 0 { "nono $v sandbox" } else { "nono sandbox" }, "~/$REMOTE_DIR/bin/nono", megabytes(size_of(nono))))
+    } else {
+        rows.push(row("No sandbox", "~/$REMOTE_DIR/bin/nono", "nono couldn't be verified"))
+    }
+    if ships_node(facts) {
+        rows.push(row("Node ${node_version()}, to run Claude chats", "~/$REMOTE_DIR/node", ""))
+    }
+    rows.push(row("Settings and session data", "~/.ouijit/", ""))
+    ouid.list(rows)
+}
+
+/// The files the server there runs from, linked into a directory under the names they take, for
+/// `tar -h` to copy. Without a sandbox to copy, a `no-sandbox` file says why.
+priv fn stage(st: ouid.State, facts: Vec<Fact>) -> Result<str, str> needs { ouid.Os } {
+    let bin = payload_bin()
+    if bin.len() == 0 {
+        return .Err("No ouid build to install: no terminal holder beside ${own_exe()}")
+    }
+    let raw = std.sys.Random.bytes(6) ?? std.bytes.of_str("000000")
+    let tag: str = ""
+    std.enc.push_hex_in(mut tag, raw, raw.len(), std.enc.Case.Lower)
+    let dir = "/tmp/ouid-install-$tag"
+    std.sys.Fs.make_dir_all(std.path.join(dir, "bin")) ?? ()
+    std.sys.Fs.symlink(own_exe(), std.path.join(dir, "ouid")) ?? ()
+    std.sys.Fs.symlink(std.path.join(bin, "ouijit-holder"), std.path.join(dir, "bin/ouijit-holder")) ?? ()
+    for name in ["ouijit", "nono"] {
+        let file = std.path.join(bin, name)
+        if std.sys.Fs.exists(file) ?? false {
+            std.sys.Fs.symlink(file, std.path.join(dir, "bin/$name")) ?? ()
+        }
+    }
+    stage_node(st, dir, facts)
+    if !(std.sys.Fs.exists(std.path.join(bin, "nono")) ?? false) {
+        std.sys.write_text(std.path.join(dir, "no-sandbox"), "No sandbox here: this build has no nono to copy") ?? ()
+    }
+    .Ok(dir)
+}
+
+priv fn install_script(version: str, facts: Vec<Fact>) -> str {
+    let lines: Vec<str> = [
+        "set -e",
+        "t=\"$$HOME/$REMOTE_DIR\"",
+        "rm -rf \"$$t.next\"; mkdir -p \"$$t.next\"; tar -xzf - -C \"$$t.next\"; cd \"$$t.next\"",
+        "if [ -f bin/ouijit ] && ! codesign -v bin/ouijit 2>/dev/null; then codesign --sign - --force bin/ouijit; fi",
+        "printf %s ${shell_quote(version)} > version",
+        link_node_line(facts),
+        "printf %s ${shell_quote(runtime_for(facts))} > runtime",
+        "printf %s $GENERATION > generation",
+        "rm -rf \"$$t.old\"; [ ! -d \"$$t\" ] || mv \"$$t\" \"$$t.old\"; mv \"$$t.next\" \"$$t\"; rm -rf \"$$t.old\"",
+    ]
+    std.text.join(lines, "\n")
+}
+
+/// Puts this build's server on the machine. Only ever on the user's say-so.
+priv fn install(mut st: ouid.State, host: str, kind: JobKind, move waiters: Vec<Waiter>) needs { ouid.Os } {
+    let .Some(i) = find(st, host) else { return }
+    let facts = st.machines.all[i].facts.clone()
+    st.machines.all[i].status = "installing"
+    if st.machines.all[i].adding {
+        st.machines.all[i].adding_step = "installing"
+        st.machines.all[i].adding_consent = std.json.Value.Null
+    }
+    announce(mut st)
+    if ships_node(facts) && !node_fetched(st, facts) {
+        let fetch = if kind == .Reinstall { JobKind.FetchReinstall } else { JobKind.FetchInstall }
+        start_job(mut st, host, fetch, fetch_node_argv(st, facts), "", false, move waiters)
+        return
+    }
+    let staged = stage(st, facts)
+    let .Ok(dir) = staged else {
+        let why = staged.err() ?? ""
+        if kind == .Reinstall {
+            for w in waiters {
+                reply_failed(mut st, w.to, 500, why)
+            }
+        } else {
+            failed(mut st, host, "", why)
+        }
+        return
+    }
+    let meta = std.json.object()
+    meta.push("host", ouid.text(host))
+    meta.push("version", ouid.text(st.version))
+    st.info("installing ouid", meta.finish())
+    let argv: Vec<str> = ["/bin/sh", "-c", "d=$$1; shift; COPYFILE_DISABLE=1 tar -czhf - -C \"$$d\" . | \"$$@\"", "sh", dir.clone()]
+    for a in ssh_for(st, host, posix(install_script(st.version, facts)), false) {
+        argv.push(a.clone())
+    }
+    start_job(mut st, host, kind, argv, dir, false, move waiters)
+}
+
+/// Copies this computer's server over the one there, which restarts onto it once its chats'
+/// turns end.
+priv fn reinstall(mut st: ouid.State, host: str, move to: ReplyTo) needs { ouid.Os } {
+    start_job(mut st, host, JobKind.Reprobe, ssh_for(st, host, posix(PROBE), false), "", false, [Waiter { to: to.clone(), after: After.List }])
+}
+
+priv fn after_reprobe(mut st: ouid.State, host: str, facts: Vec<Fact>, move waiters: Vec<Waiter>) needs { ouid.Os } {
+    if !runs_there(facts) {
+        for w in waiters {
+            reply_failed(mut st, w.to, 500, "$host is not a system Ouijit runs on")
+        }
+        return
+    }
+    if compare_versions(fact(facts, "version"), st.version) > 0 {
+        for w in waiters {
+            reply_failed(mut st, w.to, 500, "$host has a newer Ouijit than this computer")
+        }
+        return
+    }
+    let .Some(i) = find(st, host) else { return }
+    st.machines.all[i].facts = facts.clone()
+    install(mut st, host, JobKind.Reinstall, move waiters)
+}
+
+priv fn after_reinstall(mut st: ouid.State, host: str, move waiters: Vec<Waiter>) needs { ouid.Os } {
+    let .Some(i) = find(st, host) else { return }
+    // The same release reads its new sandbox without restarting.
+    if fact(st.machines.all[i].facts, "version") == st.version {
+        st.machines.all[i].status = "connected"
+        st.machines.all[i].detail = ""
+        announce(mut st)
+        for w in waiters {
+            reply_list(mut st, w.to, host)
+        }
+        return
+    }
+    if !remote_call(mut st, host, "ouid:restart", ouid.list([]), Purpose.Restart { waiters: [] }) {
+        for w in waiters {
+            reply_list(mut st, w.to, host)
+        }
+        return
+    }
+    st.machines.all[i].updating = true
+    st.machines.all[i].update_from = ""
+    st.machines.all[i].update_to = ""
+    st.machines.all[i].status = "connected"
+    st.machines.all[i].detail = "Updates once its chats finish"
+    announce(mut st)
+    for w in waiters {
+        reply_list(mut st, w.to, host)
+    }
+}
+
+// ── The bridge ──────────────────────────────────────────────────────────
+
+priv fn start_bridge(mut st: ouid.State, host: str) needs { ouid.Os } {
+    let .Some(i) = find(st, host) else { return }
+    st.machines.all[i].installs = ""
+    if st.machines.all[i].adding {
+        st.machines.all[i].adding_step = "starting"
+    }
+    announce(mut st)
+    let forward = config_of(st, host).forward_agent
+    let argv = ssh_for(st, host, posix(BRIDGE_COMMAND), forward)
+    let serial = st.machines.next_job
+    st.machines.next_job += 1
+    let started = try {
+        Option<u64>.Some(st.start_child("machines", "bridge\t$serial", argv, "", std.sys.inherited_env())?)
+    } catch {
+        std.sys.IoError { .. } => Option<u64>.None,
+    }
+    let .Some(id) = started else {
+        failed(mut st, host, "", "could not start ssh")
+        return
+    }
+    let gen = st.machines.all[i].gen
+    st.machines.all[i].bridge = id
+    st.machines.all[i].bridge_serial = serial
+    st.machines.all[i].inbox = std.bytes.Bytes.new()
+    st.machines.all[i].stderr = ""
+    st.machines.all[i].got_hello = false
+    st.machines.all[i].timed_out = false
+    st.after(HELLO_TIMEOUT_MS, "machines", "hello\t$host\t$gen\t$serial")
+}
+
+priv fn bridge_owner(st: ouid.State, serial: u64) -> Option<u64> {
+    for i in 0..st.machines.all.len() {
+        if st.machines.all[i].bridge_serial == serial && st.machines.all[i].bridge > 0 {
+            return .Some(i)
+        }
+    }
+    .None
+}
+
+pub fn bridge_event(mut st: ouid.State, serial: u64, event: ouid.ChildEvent) needs { ouid.Os } {
+    let .Some(i) = bridge_owner(st, serial) else { return }
+    let host = st.machines.all[i].host.clone()
+    match event {
+        .Output { stream, bytes } => {
+            if stream == .Stderr {
+                let s = st.machines.all[i].stderr.clone()
+                s.push(std.text.from_utf8(bytes) ?? "")
+                st.machines.all[i].stderr = if s.len() > 2000 { s[s.floor_char_boundary(s.len() - 2000)..].clone() } else { s }
+                return
+            }
+            st.machines.all[i].inbox.push_bytes(bytes)
+            loop {
+                let .Some(j) = find(st, host) else { break }
+                let inbox_len = st.machines.all[j].inbox.len()
+                let nl = std.bytes.find_byte(st.machines.all[j].inbox, 0, inbox_len, '\n')
+                if nl >= inbox_len || st.machines.all[j].bridge_serial != serial {
+                    break
+                }
+                let line = std.json.Value.parse_bytes(st.machines.all[j].inbox.view_of()[0..nl]) ?? std.json.Value.Null
+                st.machines.all[j].inbox.consume(nl + 1)
+                on_line(mut st, host, line)
+            }
+        },
+        .Exited { code, .. } => bridge_closed(mut st, host, code),
+    }
+}
+
+priv fn on_line(mut st: ouid.State, host: str, line: std.json.Value) needs { ouid.Os } {
+    if !line.is_object() {
+        return
+    }
+    let .Some(i) = find(st, host) else { return }
+    if !st.machines.all[i].got_hello {
+        let hello = ouid.field(line, "hello")
+        if !hello.is_null() {
+            on_hello(mut st, host, hello)
+        }
+        return
+    }
+    if ouid.field_str(line, "push") is .Some(channel) {
+        on_push(mut st, host, channel, ouid.field(line, "args"))
+        return
+    }
+    let .Some(id) = ouid.field_u64(line, "id") else { return }
+    if line.get_view("error").is_some() {
+        on_reply(mut st, id, false, std.json.Value.Null, ouid.field_str(line, "error") ?? "failed")
+    } else {
+        on_reply(mut st, id, true, ouid.field(line, "ok"), "")
+    }
+}
+
+priv fn hello_of(v: std.json.Value) -> Hello {
+    let invoke: Vec<str> = []
+    let listed = ouid.field(v, "invoke")
+    for k in 0..listed.len() {
+        if ouid.arg_str(listed, k) is .Some(c) {
+            invoke.push(c)
+        }
+    }
+    Hello {
+        id: ouid.field_str(v, "id") ?? "",
+        version: ouid.field_str(v, "version") ?? "",
+        pid: ouid.field_u64(v, "pid") ?? 0,
+        generation: ouid.field_u64(v, "generation") ?? 0,
+        invoke,
+    }
+}
+
+priv fn close_bridge(mut st: ouid.State, i: u64) needs { ouid.Os } {
+    let b = st.machines.all[i].bridge
+    st.machines.all[i].bridge = 0
+    st.machines.all[i].connected = false
+    ouid.follows.machine_unlinked(mut st, st.machines.all[i].host.clone())
+    if b > 0 {
+        let _ = st.signal_child(b, 15)
+    }
+}
+
+priv fn on_hello(mut st: ouid.State, host: str, v: std.json.Value) needs { ouid.Os } {
+    let .Some(i) = find(st, host) else { return }
+    let gen = st.machines.all[i].gen
+    let hello = hello_of(v)
+    st.machines.all[i].got_hello = true
+    st.machines.all[i].hello = hello.clone()
+    st.machines.all[i].version = hello.version.clone()
+    let ours = st.version.clone()
+    let order = compare_versions(hello.version, ours)
+    let behind = order < 0 || (order == 0 && hello.generation != GENERATION)
+    if st.machines.all[i].consent && behind {
+        // What was installed runs once the ouid there restarts, after its chats' turns end.
+        remote_call(mut st, host, "ouid:restart", ouid.list([]), Purpose.Ignore)
+        st.machines.all[i].updating = true
+    }
+    if hello.generation != GENERATION {
+        close_bridge(mut st, i)
+        if st.machines.all[i].updating {
+            st.machines.all[i].status = "installing"
+            st.machines.all[i].detail = "Restarts once its chats finish"
+            schedule(mut st, host, 2000)
+            end_dial(mut st, host)
+            return
+        }
+        st.machines.all[i].status = "needs_update"
+        st.machines.all[i].detail = if order > 0 { "It runs a newer Ouijit (${hello.version}). Update this computer's to use it." } else { "It speaks another protocol generation" }
+        if order <= 0 {
+            st.machines.all[i].update_from = hello.version.clone()
+            st.machines.all[i].update_to = ours.clone()
+        }
+        announce(mut st)
+        end_dial(mut st, host)
+        return
+    }
+    let config = config_of(st, host)
+    if config.pin.len() > 0 && config.pin != hello.id {
+        close_bridge(mut st, i)
+        st.machines.all[i].status = "rebuilt"
+        st.machines.all[i].detail = "A different Ouijit answers there"
+        st.machines.all[i].answering = fingerprint(hello.id)
+        announce(mut st)
+        end_dial(mut st, host)
+        return
+    }
+    st.machines.all[i].answering = ""
+    if st.machines.all[i].adding {
+        config.enabled = true
+        config.added = true
+        config.name = st.machines.all[i].adding_name.clone()
+        config.pin = hello.id.clone()
+        update_config(mut st, host, move config)
+        st.machines.all[i].adding = false
+        st.machines.all[i].adding_name = ""
+        st.machines.all[i].adding_error = std.json.Value.Null
+        st.machines.all[i].adding_consent = std.json.Value.Null
+    } else if config.pin.len() == 0 {
+        config.pin = hello.id.clone()
+        update_config(mut st, host, move config)
+    }
+    st.machines.all[i].connected = true
+    open_step(mut st, host, gen, 0)
+}
+
+/// The calls a new connection makes before it counts as connected, each only if the ouid there
+/// has the channel.
+priv fn open_call(st: ouid.State, host: str, step: u64) -> Option<(str, std.json.Value)> {
+    if step == 0 { return .Some(("ouid:roots", ouid.list([]))) }
+    if step == 1 { return .Some(("pty:get-active-sessions", ouid.list([]))) }
+    if step == 2 { return .Some(("chat:list-live", ouid.list([]))) }
+    if step == 3 { return .Some(("get-projects", ouid.list([]))) }
+    if step == 4 { return .Some(("ouid:start-at-boot", ouid.list([ouid.flag(config_of(st, host).start_at_boot)]))) }
+    if step == 5 { return .Some(("ouid:linger", ouid.list([]))) }
+    .None
+}
+
+priv fn open_step(mut st: ouid.State, host: str, gen: u64, from: u64) needs { ouid.Os } {
+    let step = from
+    loop {
+        let .Some(i) = current(st, host, gen) else { return }
+        let .Some((channel, args)) = open_call(st, host, step) else { break }
+        if st.machines.all[i].hello.invoke.contains(channel) {
+            if remote_call(mut st, host, channel, args, Purpose.Open { step }) {
+                return
+            }
+        }
+        step += 1
+    }
+    finish_open(mut st, host, gen)
+}
+
+priv fn opened(mut st: ouid.State, host: str, gen: u64, step: u64, ok: bool, value: std.json.Value) needs { ouid.Os } {
+    let .Some(i) = current(st, host, gen) else { return }
+    if ok {
+        if step == 0 {
+            let roots: Vec<str> = []
+            for k in 0..value.len() {
+                if ouid.arg_str(value, k) is .Some(r) {
+                    roots.push(r)
+                }
+            }
+            st.machines.all[i].home = if roots.len() > 0 { remote_path(host, roots[0]) } else { "" }
+            st.machines.all[i].roots = roots
+        } else if step == 1 || step == 2 {
+            learn_ids(mut st, i, value)
+        } else if step == 3 {
+            remember_projects(mut st, host, to_local(st, host, value))
+        } else if step == 5 {
+            apply_linger(mut st, i, value)
+        }
+    }
+    open_step(mut st, host, gen, step + 1)
+}
+
+priv fn finish_open(mut st: ouid.State, host: str, gen: u64) needs { ouid.Os } {
+    let .Some(i) = current(st, host, gen) else { return }
+    let c = config_of(st, host)
+    c.last_seen = now_ms()
+    c.system = st.machines.all[i].system.clone()
+    c.sandbox = st.machines.all[i].sandbox.clone()
+    update_config(mut st, host, move c)
+    let ours = st.version.clone()
+    let theirs = st.machines.all[i].hello.version.clone()
+    st.machines.all[i].status = "connected"
+    st.machines.all[i].updating = st.machines.all[i].updating && theirs != ours
+    st.machines.all[i].detail = if st.machines.all[i].updating { "Updates once its chats finish" } else { "" }
+    st.machines.all[i].failures = 0
+    st.machines.all[i].login_failures = 0
+    if !st.machines.all[i].updating && compare_versions(theirs, ours) < 0 {
+        st.machines.all[i].update_from = theirs.clone()
+        st.machines.all[i].update_to = ours.clone()
+    } else {
+        st.machines.all[i].update_from = ""
+        st.machines.all[i].update_to = ""
+    }
+    let meta = std.json.object()
+    meta.push("host", ouid.text(host))
+    meta.push("version", ouid.text(theirs))
+    st.info("connected", meta.finish())
+    announce(mut st)
+    let named = config_of(st, host).name
+    let name = if named.len() > 0 { named } else { host.clone() }
+    let overview = st.machines.all[i].hello.invoke.contains("orchestration:watch")
+    if st.machines.all[i].hello.invoke.contains("chat:news-since") {
+        let _ = remote_call(mut st, host, "chat:news-since", ouid.list([ouid.number(0)]), Purpose.Follows { what: "news" })
+    }
+    ouid.follows.machine_linked(mut st, host, name, overview)
+    let .Some(i) = current(st, host, gen) else { return }
+    let probes = st.machines.all[i].hello.invoke.contains("chat:probe")
+    let lingers = st.machines.all[i].hello.invoke.contains("ouid:linger")
+    end_dial(mut st, host)
+    if lingers {
+        st.after(LINGER_CHECK_MS, "machines", "linger\t$host\t$gen")
+    }
+    if probes {
+        probe_agents(mut st, host)
+    }
+}
+
+priv fn apply_linger(mut st: ouid.State, i: u64, value: std.json.Value) needs { ouid.Os } {
+    st.machines.all[i].linger_checked = now_ms()
+    let keeps = ouid.field_bool(value, "keeps") ?? true
+    st.machines.all[i].linger = if keeps { "" } else { ouid.field_str(value, "command") ?? "" }
+}
+
+priv fn remember_projects(mut st: ouid.State, host: str, projects: std.json.Value) needs { ouid.Os } {
+    if !projects.is_array() {
+        return
+    }
+    let c = config_of(st, host)
+    if c.projects.encode() == projects.encode() {
+        return
+    }
+    c.projects = projects.clone()
+    update_config(mut st, host, move c)
+}
+
+pub fn learn_ids(mut st: ouid.State, i: u64, value: std.json.Value) {
+    if value.is_array() {
+        for k in 0..value.len() {
+            learn_ids(mut st, i, ouid.arg(value, k))
+        }
+        return
+    }
+    if !value.is_object() {
+        return
+    }
+    for key in ["ptyId", "sessionId", "id"] {
+        if ouid.field_str(value, key) is .Some(id) {
+            st.machines.all[i].ids.insert(id)
+        }
+    }
+    let info = ouid.field(value, "info")
+    if !info.is_null() {
+        learn_ids(mut st, i, info)
+    }
+}
+
+priv fn probe_agents(mut st: ouid.State, host: str) needs { ouid.Os } {
+    let .Some(i) = find(st, host) else { return }
+    if !st.machines.all[i].connected || !st.machines.all[i].hello.invoke.contains("chat:probe") {
+        return
+    }
+    st.machines.all[i].agent_answers = [std.json.Value.Null, std.json.Value.Null, std.json.Value.Null, std.json.Value.Null]
+    let agents: Vec<str> = ["claude", "codex", "pi", "opencode"]
+    for k in 0..agents.len() {
+        remote_call(mut st, host, "chat:probe", ouid.list([ouid.text(agents[k]), std.json.Value.Null, ouid.flag(true)]), Purpose.Agent { index: k })
+    }
+}
+
+priv fn agent_answered(mut st: ouid.State, i: u64, index: u64, ok: bool, value: std.json.Value) needs { ouid.Os } {
+    let agents: Vec<str> = ["claude", "codex", "pi", "opencode"]
+    if index >= st.machines.all[i].agent_answers.len() {
+        return
+    }
+    let o = std.json.object()
+    o.push("agent", ouid.text(agents[index]))
+    o.push("installed", ouid.flag(ok && (ouid.field_bool(value, "installed") ?? false)))
+    if ok {
+        if ouid.field_str(value, "version") is .Some(v) {
+            o.push("version", ouid.text(v))
+        }
+        if ouid.field_bool(value, "loggedIn") is .Some(b) {
+            o.push("loggedIn", ouid.flag(b))
+        }
+    }
+    st.machines.all[i].agent_answers[index] = o.finish()
+    for a in st.machines.all[i].agent_answers {
+        if a.is_null() {
+            return
+        }
+    }
+    st.machines.all[i].agents = ouid.list(st.machines.all[i].agent_answers.clone())
+    announce(mut st)
+    if !probing(st) {
+        for c in std.mem.take(mut st.machines.refreshing) {
+            st.answer(c, .Done { value: std.json.Value.Null })
+        }
+    }
+}
+
+// ── Failing and closing ─────────────────────────────────────────────────
+
+priv fn add_error(host: str, stderr: str, detail: str) -> std.json.Value {
+    let o = std.json.object()
+    if needs_login(stderr) {
+        o.push("reason", ouid.text("Needs login: ${login_why(stderr)}."))
+        let changed = std.text.ascii_lower_str(stderr).contains("identification has changed")
+        o.push("hint", ouid.text(if changed { "If it was rebuilt, remove its old key as ssh says in Terminal, then try again. Nothing was saved." } else { "Log in once in Terminal, then try again. Nothing was saved." }))
+        o.push("login", ouid.flag(true))
+    } else {
+        let d = if detail.ends_with(".") { detail.clone() } else { "$detail." }
+        o.push("reason", ouid.text("Can't reach $host: $d"))
+        o.push("hint", ouid.text("Check the host, then try again. Nothing was saved."))
+        o.push("login", ouid.flag(false))
+    }
+    o.finish()
+}
+
+priv fn simple_error(reason: str) -> std.json.Value {
+    let o = std.json.object()
+    o.push("reason", ouid.text(reason))
+    o.push("hint", ouid.text("Nothing was saved."))
+    o.push("login", ouid.flag(false))
+    o.finish()
+}
+
+priv fn failed(mut st: ouid.State, host: str, stderr: str, detail: str) needs { ouid.Os } {
+    let .Some(i) = find(st, host) else { return }
+    close_bridge(mut st, i)
+    fail_pending(mut st, host, st.machines.all[i].gen, "$host is not connected")
+    if st.machines.all[i].adding {
+        st.machines.all[i].adding_error = if st.machines.all[i].status == "unsupported" { simple_error(if st.machines.all[i].detail.len() > 0 { st.machines.all[i].detail.clone() } else { detail.clone() }) } else { add_error(host, stderr, detail) }
+        st.warn("could not add", ouid.object1("host", ouid.text(host)))
+        announce(mut st)
+        end_dial(mut st, host)
+        return
+    }
+    if st.machines.all[i].status == "unsupported" {
+        announce(mut st)
+        end_dial(mut st, host)
+        return
+    }
+    if needs_login(stderr) {
+        st.machines.all[i].status = "needs_login"
+        st.machines.all[i].detail = login_why(stderr)
+        let n = st.machines.all[i].login_failures
+        st.machines.all[i].login_failures += 1
+        schedule(mut st, host, login_retry_ms(n))
+    } else {
+        st.machines.all[i].status = "unreachable"
+        st.machines.all[i].detail = detail.clone()
+        let n = st.machines.all[i].failures
+        st.machines.all[i].failures += 1
+        let delay = if n >= 7 { RETRY_MAX_MS } else { std.num.min(RETRY_FIRST_MS << n, RETRY_MAX_MS) }
+        schedule(mut st, host, delay)
+    }
+    let meta = std.json.object()
+    meta.push("host", ouid.text(host))
+    meta.push("status", ouid.text(st.machines.all[i].status))
+    meta.push("detail", ouid.text(detail))
+    st.warn("could not connect", meta.finish())
+    announce(mut st)
+    end_dial(mut st, host)
+}
+
+/// Dials again later, in the background, which never installs.
+priv fn schedule(mut st: ouid.State, host: str, delay: u64) needs { ouid.Os } {
+    let .Some(i) = find(st, host) else { return }
+    let gen = st.machines.all[i].gen
+    st.cancel_timer("machines", "retry\t$host\t$gen")
+    st.machines.all[i].retry_at = now_ms() + delay
+    st.after(delay, "machines", "retry\t$host\t$gen")
+}
+
+priv fn bridge_closed(mut st: ouid.State, host: str, code: i32) needs { ouid.Os } {
+    let .Some(i) = find(st, host) else { return }
+    let gen = st.machines.all[i].gen
+    let was_connected = st.machines.all[i].connected
+    st.machines.all[i].bridge = 0
+    st.machines.all[i].connected = false
+    ouid.follows.machine_unlinked(mut st, host)
+    st.cancel_timer("machines", "linger\t$host\t$gen")
+    fail_pending(mut st, host, gen, "$host is not connected")
+    let .Some(j) = current(st, host, gen) else { return }
+    if st.machines.all[j].dialing {
+        let stderr = st.machines.all[j].stderr.clone()
+        let detail = if st.machines.all[j].timed_out { "the ouid there did not answer" } else { ssh_message(stderr, code) }
+        failed(mut st, host, stderr, detail)
+        return
+    }
+    if !was_connected || st.machines.all[j].removing {
+        return
+    }
+    let c = config_of(st, host)
+    c.last_seen = now_ms()
+    update_config(mut st, host, move c)
+    // A line that drops is dialed again at once: what dropped it is usually already gone.
+    st.machines.all[j].status = "connecting"
+    announce(mut st)
+    dial(mut st, host, false)
+}
+
+/// The dial is over, however it went: everyone waiting on it is answered or carried on.
+priv fn end_dial(mut st: ouid.State, host: str) needs { ouid.Os } {
+    let .Some(i) = find(st, host) else { return }
+    st.machines.all[i].dialing = false
+    st.machines.all[i].consent = false
+    if st.machines.all[i].adding && st.machines.all[i].adding_consent.is_null() && st.machines.all[i].adding_error.is_null()
+        && (st.machines.all[i].status == "unsupported" || st.machines.all[i].status == "needs_update") {
+        st.machines.all[i].adding_error = simple_error(if st.machines.all[i].detail.len() > 0 { st.machines.all[i].detail.clone() } else { "Ouijit cannot run there." })
+        announce(mut st)
+    }
+    let waiters = std.mem.take(mut st.machines.all[i].waiters)
+    for w in waiters {
+        let to = w.to.clone()
+        let forget = w.after is .Remove { forget: true }
+        if w.after is .Install {
+            install_machine(mut st, host, move to)
+        } else if w.after is .Remove { .. } {
+            continue_remove(mut st, host, forget, [Waiter { to: to.clone(), after: After.List }])
+        } else {
+            reply_list(mut st, to, host)
+        }
+    }
+}
+
+// ── Calls to the ouid there ─────────────────────────────────────────────
+
+/// Sends a call down the machine's bridge; `false` when there is no bridge to send it on.
+pub fn remote_call(mut st: ouid.State, host: str, channel: str, args: std.json.Value, move purpose: Purpose) -> bool needs { ouid.Os } {
+    let .Some(i) = find(st, host) else { return false }
+    if st.machines.all[i].bridge == 0 || !st.machines.all[i].got_hello {
+        return false
+    }
+    let id = st.machines.next_call
+    st.machines.next_call += 1
+    let o = std.json.object()
+    o.push("id", ouid.number(id))
+    o.push("call", ouid.text(channel))
+    o.push("args", args)
+    let line = o.finish().encode()
+    line.push("\n")
+    st.write_child(st.machines.all[i].bridge, std.bytes.of_str(line))
+    st.machines.calls.insert(id, Pending { host: host.clone(), gen: st.machines.all[i].gen, purpose })
+    true
+}
+
+pub fn remote_send(mut st: ouid.State, host: str, channel: str, args: std.json.Value) needs { ouid.Os } {
+    let .Some(i) = find(st, host) else { return }
+    if st.machines.all[i].bridge == 0 || !st.machines.all[i].connected {
+        dial(mut st, host, false)
+        return
+    }
+    let o = std.json.object()
+    o.push("send", ouid.text(channel))
+    o.push("args", args)
+    let line = o.finish().encode()
+    line.push("\n")
+    st.write_child(st.machines.all[i].bridge, std.bytes.of_str(line))
+}
+
+priv fn fail_pending(mut st: ouid.State, host: str, gen: u64, message: str) needs { ouid.Os } {
+    let ids: Vec<u64> = []
+    for id in st.machines.calls.keys_view() {
+        if st.machines.calls.get_view(id) is .Some(p) {
+            if p.host == host && p.gen == gen {
+                ids.push(id)
+            }
+        }
+    }
+    for id in ids {
+        on_reply(mut st, id, false, std.json.Value.Null, message)
+    }
+}
+
+priv fn on_reply(mut st: ouid.State, id: u64, ok: bool, value: std.json.Value, error: str) needs { ouid.Os } {
+    let .Some(p) = st.machines.calls.remove(id) else { return }
+    let host = p.host.clone()
+    let gen = p.gen
+    match p.purpose {
+        .Open { step } => opened(mut st, host, gen, step, ok, value),
+        .Agent { index } => {
+            if current(st, host, gen) is .Some(i) {
+                agent_answered(mut st, i, index, ok, value)
+            }
+        },
+        .Linger => {
+            if ok {
+                if current(st, host, gen) is .Some(i) {
+                    let before = st.machines.all[i].linger.clone()
+                    apply_linger(mut st, i, value)
+                    if before != st.machines.all[i].linger {
+                        announce(mut st)
+                    }
+                }
+            }
+        },
+        .Ignore => (),
+        .Restart { waiters } => {
+            for w in waiters {
+                reply_list(mut st, w.to, host)
+            }
+        },
+        .Removing { step, forget, waiters } => removing_step(mut st, host, step + 1, forget, waiters),
+        .Option { to } => {
+            if ok { reply_list(mut st, to, host) } else { reply_failed(mut st, to, 500, error) }
+        },
+        .Forward { call, channel } => forwarded(mut st, host, call, channel, ok, value, error),
+        .ForwardApi { to, asked } => forwarded_api(mut st, host, to, asked, ok, value, error),
+        .Merge { id } => merge_answer(mut st, host, id, ok, value),
+        .Follows { what } => {
+            if what.starts_with("lookup\t") {
+                ouid.follows.looked_up(mut st, what, ok, to_local(st, host, value))
+            } else {
+                ouid.follows.machine_replied(mut st, host, what, ok, to_local(st, host, value))
+            }
+        },
+    }
+}
+
+// ── Removing ────────────────────────────────────────────────────────────
+
+/// Connects, ends the machine's sessions and deletes what Ouijit put there, then forgets it. One
+/// that can't be reached is left as it is, unless `forget` says to forget it here anyway.
+pub fn remove_machine(mut st: ouid.State, host: str, forget: bool, to: ReplyTo) needs { ouid.Os } {
+    ensure_loaded(mut st)
+    let config = config_of(st, host)
+    if !config.added && !config.enabled {
+        drop_machine(mut st, host)
+        announce(mut st)
+        reply_removal(mut st, to, host, true, false)
+        return
+    }
+    if find(st, host).is_none() {
+        add_tracked(mut st, host)
+    }
+    let .Some(i) = find(st, host) else { return }
+    st.machines.all[i].removing = true
+    if st.machines.all[i].connected {
+        continue_remove(mut st, host, forget, [Waiter { to: to.clone(), after: After.List }])
+        return
+    }
+    st.machines.all[i].waiters.push(Waiter { to: to.clone(), after: After.Remove { forget } })
+    dial_now(mut st, host, false)
+}
+
+priv fn continue_remove(mut st: ouid.State, host: str, forget: bool, move waiters: Vec<Waiter>) needs { ouid.Os } {
+    let .Some(i) = find(st, host) else { return }
+    st.machines.all[i].removing = true
+    if st.machines.all[i].connected {
+        removing_step(mut st, host, 0, forget, waiters)
+        return
+    }
+    start_job(mut st, host, JobKind.Reach, ssh_for(st, host, "true", false), "", forget, move waiters)
+}
+
+priv fn removing_step(mut st: ouid.State, host: str, from: u64, forget: bool, move waiters: Vec<Waiter>) needs { ouid.Os } {
+    let channels: Vec<str> = ["ouid:start-at-boot", "sessions:stop-local", "ouid:stop-for-update"]
+    let step = from
+    while step < channels.len() {
+        let .Some(i) = find(st, host) else { break }
+        let channel = channels[step].clone()
+        if channel == "ouid:stop-for-update" || st.machines.all[i].hello.invoke.contains(channel) {
+            let args = if step == 0 { ouid.list([ouid.flag(false)]) } else { ouid.list([]) }
+            if remote_call(mut st, host, channel, args, Purpose.Removing { step, forget, waiters: waiters.clone() }) {
+                return
+            }
+        }
+        step += 1
+    }
+    uninstall(mut st, host, true, move waiters)
+}
+
+priv fn after_reach(mut st: ouid.State, host: str, reachable: bool, forget: bool, move waiters: Vec<Waiter>) needs { ouid.Os } {
+    if !reachable && !forget {
+        if find(st, host) is .Some(i) {
+            st.machines.all[i].removing = false
+            if !config_of(st, host).enabled {
+                drop_machine(mut st, host)
+            }
+        }
+        for w in waiters {
+            reply_removal(mut st, w.to, host, false, false)
+        }
+        return
+    }
+    uninstall(mut st, host, reachable, move waiters)
+}
+
+priv fn uninstall_script() -> str {
+    let lines: Vec<str> = [
+        "for i in 1 2 3 4 5 6 7 8 9 10; do pgrep -f \"$$HOME/$REMOTE_DIR/[o]uid\" >/dev/null 2>&1 || break; sleep 0.5; done",
+        "pkill -f \"$$HOME/$REMOTE_DIR/[o]uid\" 2>/dev/null",
+        "pkill -f \"$$HOME/$REMOTE_DIR/bin/[o]uijit-holder\" 2>/dev/null",
+        "if [ -f \"$$HOME/.config/systemd/user/$OUID_UNIT\" ]; then",
+        "  systemctl --user disable $OUID_UNIT >/dev/null 2>&1",
+        "  rm -f \"$$HOME/.config/systemd/user/$OUID_UNIT\"",
+        "  systemctl --user daemon-reload >/dev/null 2>&1",
+        "fi",
+        "rm -f \"$$HOME/Library/LaunchAgents/$AGENT_LABEL.plist\"",
+        "rm -rf \"$$HOME/.ouijit\"",
+    ]
+    std.text.join(lines, "\n")
+}
+
+/// The bracketed first letters keep pgrep and pkill from matching the script's own shell, whose
+/// command line holds the pattern. The pattern also matches today's `ouid.cjs`, so an install
+/// of the TypeScript server is ended too.
+priv fn uninstall(mut st: ouid.State, host: str, reachable: bool, move waiters: Vec<Waiter>) needs { ouid.Os } {
+    let gen = match find(st, host) {
+        .Some(i) => st.machines.all[i].gen,
+        .None => 0,
+    }
+    let argv = ssh_for(st, host, posix(uninstall_script()), false)
+    drop_machine(mut st, host)
+    if !reachable {
+        finish_remove(mut st, host, false, move waiters)
+        return
+    }
+    let i = add_tracked(mut st, host)
+    st.machines.all[i].removing = true
+    st.machines.all[i].status = "removing"
+    start_job(mut st, host, JobKind.Uninstall, argv, "", false, move waiters)
+    let _ = gen
+}
+
+priv fn finish_remove(mut st: ouid.State, host: str, uninstalled: bool, move waiters: Vec<Waiter>) needs { ouid.Os } {
+    if find(st, host) is .Some(i) {
+        if st.machines.all[i].removing {
+            let _ = try st.machines.all.remove(i)
+        }
+    }
+    st.machines.configs.delete(host)
+    save_configs(st, st.machines.configs)
+    announce(mut st)
+    for w in waiters {
+        reply_removal(mut st, w.to, host, true, uninstalled)
+    }
+}
+
+priv fn reply_removal(mut st: ouid.State, to: ReplyTo, host: str, removed: bool, uninstalled: bool) needs { ouid.Os } {
+    match to {
+        .Socket { call } => {
+            let o = std.json.object()
+            o.push("removed", ouid.flag(removed))
+            o.push("uninstalled", ouid.flag(uninstalled))
+            o.push("machines", machine_list(st))
+            st.answer(call, .Done { value: o.finish() })
+        },
+        .Http { call, name } => {
+            if !removed {
+                st.respond(call, 409, ouid.object1("error", ouid.text("Couldn't reach $name, so nothing on it was uninstalled. To forget it here anyway: ouijit machine remove $name --forget")))
+                return
+            }
+            let o = std.json.object()
+            o.push("success", ouid.flag(true))
+            o.push("removed", ouid.text(host))
+            o.push("uninstalled", ouid.flag(uninstalled))
+            st.respond(call, 200, ouid.object1("data", o.finish()))
+        },
+        .Nobody => (),
+    }
+}

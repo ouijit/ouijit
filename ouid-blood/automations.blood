@@ -1,0 +1,465 @@
+namespace ouid.automations
+
+// Automations: what `src/ipc/handlers/automations.ts` and the router's `automations*` routes
+// serve, and the endpoint URL server on a port of its own.
+
+pub struct State {
+    pub root: str
+    pub port: u16
+    pub listener: i32
+    pub runs: Map<str, LiveRun>
+    pub kept: Map<str, Kept>
+}
+
+pub fn State.new() -> State {
+    State { root: "", port: 0, listener: -1, runs: Map.new(), kept: Map.new() }
+}
+
+pub fn invoke(st: ouid.State) -> Vec<str> {
+    [
+        "automations:list", "automations:get", "automations:runs", "automations:skipped", "automations:seen",
+        "automations:create", "automations:edit", "automations:confirm", "automations:pause", "automations:resume",
+        "automations:run", "automations:delete", "automations:rotate-secret", "automations:set-notes",
+        "automations:restore-notes", "automations:hook-failed",
+    ]
+}
+
+pub fn sends(st: ouid.State) -> Vec<str> {
+    []
+}
+
+pub fn routes(st: ouid.State) -> Vec<ouid.Route> {
+    let o = "automations"
+    [
+        ouid.route("GET", "automations", o),
+        ouid.route("POST", "automations", o),
+        ouid.route("GET", "automations/:id", o),
+        ouid.route("PATCH", "automations/:id", o),
+        ouid.route("DELETE", "automations/:id", o),
+        ouid.route("POST", "automations/:id/create", o),
+        ouid.route("POST", "automations/:id/pause", o),
+        ouid.route("POST", "automations/:id/dismiss", o),
+        ouid.route("POST", "automations/:id/resume", o),
+        ouid.route("POST", "automations/:id/run", o),
+        ouid.route("POST", "automations/:id/trigger", o),
+        ouid.route("GET", "automations/:id/logs", o),
+        ouid.route("POST", "automations/:id/secret", o),
+    ]
+}
+
+pub fn start(mut st: ouid.State) needs { ouid.Os } {
+    st.automations.root = root_for(st.paths.user_data, st.paths.worktrees)
+    st.automations.port = endpoint_port(st.automations.root)
+    end_interrupted(mut st)
+    sync_endpoints(mut st)
+    sync_kept(mut st)
+    arm_scheduler(mut st)
+    tell_follows(mut st)
+    for d in list_defs(st.automations.root) {
+        next_run_for(mut st, d.id)
+    }
+}
+
+pub fn stop(mut st: ouid.State, how: str) needs { ouid.Os } {
+    stop_all_kept(mut st)
+    if st.automations.listener >= 0 {
+        st.close_listener(st.automations.listener)
+        st.automations.listener = -1
+    }
+    for r in st.automations.runs.values_view() {
+        if r.child != 0 {
+            let _ = st.signal_child(r.child, 15)
+        }
+    }
+}
+
+pub fn holds_restart(st: ouid.State) -> bool {
+    false
+}
+
+/// Something changed: the window hears of it, and what runs on its own is set again.
+pub fn announce(mut st: ouid.State) needs { ouid.Os } {
+    sync_kept(mut st)
+    sync_endpoints(mut st)
+    arm_scheduler(mut st)
+    tell_follows(mut st)
+    st.push("automations:changed", [])
+}
+
+priv fn tell_follows(mut st: ouid.State) needs { ouid.Os } {
+    let summaries: Vec<std.json.Value> = []
+    for d in list_defs(st.automations.root) {
+        if d.state == "draft" {
+            continue
+        }
+        let failures: i64 = try { ouid.db.automations.state(st.db, d.id)?.failures } catch { _ => 0 }
+        let state = state_of(st, d, failures)
+        ouid.follows.automation_changed(mut st, d.id, d.name, state)
+        let summary: Option<std.json.Value> = try { .Some(summary_of(st, d)?.finish()) } catch { _ => .None }
+        if summary is .Some(v) {
+            summaries.push(v)
+        }
+    }
+    st.follows.overview_automations = summaries
+}
+
+/// The URL server listens while any automation that can be called has a URL.
+priv fn sync_endpoints(mut st: ouid.State) needs { ouid.Os } {
+    let wanted = false
+    for d in list_defs(st.automations.root) {
+        if d.state != "active" && d.state != "paused" && d.state != "failed" {
+            continue
+        }
+        if endpoint_of(d) is .Some(e) && non_empty(ouid.field_str(e, "url")).is_some() {
+            wanted = true
+        }
+    }
+    if wanted && st.automations.listener < 0 {
+        let port = st.automations.port
+        let listening: Option<i32> = try { .Some(st.listen_http(port, "automations")?) } catch { std.sys.IoError { .. } => .None }
+        match listening {
+            .Some(fd) => st.automations.listener = fd,
+            .None => st.warn("endpoint not listening", ouid.object1("port", ouid.number(port.to_u64()))),
+        }
+    } else if !wanted && st.automations.listener >= 0 {
+        st.close_listener(st.automations.listener)
+        st.automations.listener = -1
+    }
+}
+
+/// An automation's folder names it; another machine's arrives as its path there.
+priv fn id_of(folder: str) -> str {
+    basename(folder)
+}
+
+priv fn create(mut st: ouid.State, body: std.json.Value, caller: ouid.db.automations.Caller) -> std.json.Value needs { ouid.Os } fails { Refused, ouid.db.DbError } {
+    let trial = ouid.field_bool(body, "trial") == .Some(true)
+    let d = create_def(mut st, input_of(body), ouid.field_bool(body, "paused") == .Some(true), trial)?
+    if trial {
+        let _ = deliver(mut st, d, Delivery { source: "manual", key: .Some("trial:${new_id()}"), words: "Trial run", payload: .None, caller: caller.clone() }, now_ms())?
+    }
+    with_new_secret(mut st, d)?
+}
+
+priv fn confirm(mut st: ouid.State, id: str, body: std.json.Value) -> std.json.Value needs { ouid.Os } fails { Refused, ouid.db.DbError } {
+    if require_def(st, id)?.state != "draft" {
+        fail refused(400, "$id is not a draft")
+    }
+    let d = set_stored_state(mut st, id, if ouid.field_bool(body, "paused") == .Some(true) { "paused" } else { "active" })?
+    view_of(st, d)?.finish()
+}
+
+priv fn pause(mut st: ouid.State, id: str) -> std.json.Value needs { ouid.Os } fails { Refused, ouid.db.DbError } {
+    if require_def(st, id)?.state == "draft" {
+        fail refused(400, "$id is a draft: create it first")
+    }
+    let waiting = match st.automations.runs.get_view(id) { .Some(r) => r.waiting, .None => false }
+    if waiting {
+        stop_run(mut st, id, "Paused while waiting on you")?
+    }
+    let d = set_stored_state(mut st, id, "paused")?
+    view_of(st, d)?.finish()
+}
+
+priv fn resume(mut st: ouid.State, id: str) -> std.json.Value needs { ouid.Os } fails { Refused, ouid.db.DbError } {
+    if require_def(st, id)?.state == "draft" {
+        fail refused(400, "$id is a draft: create it first")
+    }
+    let d = set_stored_state(mut st, id, "active")?
+    next_run_for(mut st, id)
+    view_of(st, d)?.finish()
+}
+
+priv fn restore_notes(mut st: ouid.State, id: str, run_id: str) needs { ouid.Os } fails { Refused, ouid.db.DbError } {
+    let .Some(run) = ouid.db.automations.run(st.db, run_id)? else { fail refused(404, "No run $run_id") }
+    if run.automation_id != id {
+        fail refused(404, "No run $run_id")
+    }
+    set_notes(mut st, id, run.notes_before.clone() ?? "")?
+}
+
+priv fn delete(mut st: ouid.State, id: str) -> std.json.Value needs { ouid.Os } fails { Refused, ouid.db.DbError } {
+    let deleted = delete_def(mut st, id)?
+    ouid.follows.automation_gone(mut st, id)
+    deleted
+}
+
+priv fn optional_i64(v: std.json.Value) -> Option<i64> {
+    v.as_i64()
+}
+
+priv fn on_call(mut st: ouid.State, channel: str, args: std.json.Value) -> std.json.Value needs { ouid.Os } fails { Refused, ouid.db.DbError } {
+    let first = ouid.arg_str(args, 0) ?? ""
+    let id = id_of(first)
+    let none = ouid.db.automations.Caller.none()
+    if channel == "automations:list" {
+        return list_summaries(st, .None, false)?
+    }
+    if channel == "automations:get" {
+        return view_of(st, require_def(st, id)?)?.finish()
+    }
+    if channel == "automations:runs" {
+        let limit = ouid.arg(args, 1).as_i64() ?? 50
+        return runs_of(st, id, limit, ouid.arg_str(args, 2))?
+    }
+    if channel == "automations:skipped" {
+        return skipped_view(st, id, optional_i64(ouid.arg(args, 1)))?
+    }
+    if channel == "automations:seen" {
+        let _ = see(mut st, id)?
+        return std.json.Value.Null
+    }
+    if channel == "automations:create" {
+        return create(mut st, ouid.arg(args, 0), none)?
+    }
+    if channel == "automations:edit" {
+        let d = edit_def(mut st, id, input_of(ouid.arg(args, 1)))?
+        return with_new_secret(mut st, d)?
+    }
+    if channel == "automations:confirm" {
+        return confirm(mut st, id, std.json.object().finish())?
+    }
+    if channel == "automations:pause" {
+        return pause(mut st, id)?
+    }
+    if channel == "automations:resume" {
+        return resume(mut st, id)?
+    }
+    if channel == "automations:run" {
+        return run_now(mut st, id, .None, none)?
+    }
+    if channel == "automations:delete" {
+        let _ = delete(mut st, id)?
+        return std.json.Value.Null
+    }
+    if channel == "automations:rotate-secret" {
+        return ouid.object1("secret", ouid.text(rotate_secret(mut st, id)?))
+    }
+    if channel == "automations:set-notes" {
+        set_notes(mut st, id, ouid.arg_str(args, 1) ?? "")?
+        return std.json.Value.Null
+    }
+    if channel == "automations:restore-notes" {
+        restore_notes(mut st, id, ouid.arg_str(args, 1) ?? "")?
+        return std.json.Value.Null
+    }
+    if channel == "automations:hook-failed" {
+        hook_failed(mut st, first, ouid.arg(args, 1).as_i64(), ouid.arg_str(args, 2) ?? "", ouid.arg_str(args, 3) ?? "", ouid.arg(args, 4).as_i64())
+        return std.json.Value.Null
+    }
+    fail refused(404, "No handler for $channel")
+}
+
+pub fn call(mut st: ouid.State, c: ouid.Call, channel: str, args: std.json.Value) -> ouid.Reply needs { ouid.Os } {
+    let reply: ouid.Reply = try {
+        .Done { value: on_call(mut st, channel, args)? }
+    } catch {
+        Refused { message, .. } => .Failed { message },
+        ouid.db.DbError { message, .. } => .Failed { message },
+    }
+    if ouid.tasks.hold_for_trash(mut st, .Socket { call: c.clone(), reply: reply.clone() }) {
+        return .Later
+    }
+    reply
+}
+
+pub fn send(mut st: ouid.State, channel: str, args: std.json.Value) needs { ouid.Os } {}
+
+/// What a sandboxed caller may reach: reading, and calling an endpoint.
+priv fn sandbox_may(req: ouid.Request) -> bool {
+    let r = "${req.method} ${req.route}"
+    r == "GET automations" || r == "GET automations/:id" || r == "POST automations/:id/trigger" || r == "GET automations/:id/logs"
+}
+
+priv fn on_http(mut st: ouid.State, req: ouid.Request) -> std.json.Value needs { ouid.Os } fails { Refused, ouid.db.DbError } {
+    let id = req.param("id")
+    let route = "${req.method} ${req.route}"
+    let caller = caller_of(st, req.auth.session)
+    if route == "GET automations" {
+        return list_summaries(st, non_empty(req.query_value("project")), req.query_value("standalone").is_some())?
+    }
+    if route == "POST automations" {
+        let created = create(mut st, req.body, caller)?
+        let session = req.auth.session.clone()
+        if session.len() > 0 && ouid.follows.is_live(st, session) {
+            let made = ouid.field_str(created, "id") ?? ""
+            ouid.follows.follow(mut st, .Some(session), ouid.follows.automation_key(made), .None)
+        }
+        return created
+    }
+    if route == "GET automations/:id" {
+        return view_of(st, require_def(st, id)?)?.finish()
+    }
+    if route == "PATCH automations/:id" {
+        let d = edit_def(mut st, id, input_of(req.body))?
+        return with_new_secret(mut st, d)?
+    }
+    if route == "DELETE automations/:id" {
+        return delete(mut st, id)?
+    }
+    if route == "POST automations/:id/create" {
+        return confirm(mut st, id, req.body)?
+    }
+    if route == "POST automations/:id/pause" {
+        return pause(mut st, id)?
+    }
+    if route == "POST automations/:id/dismiss" {
+        return see(mut st, id)?
+    }
+    if route == "POST automations/:id/resume" {
+        return resume(mut st, id)?
+    }
+    if route == "POST automations/:id/run" {
+        return run_now(mut st, id, ouid.field_str(req.body, "text"), caller)?
+    }
+    if route == "POST automations/:id/trigger" {
+        return trigger(mut st, id, req.body, "cli", .None, caller)?
+    }
+    if route == "GET automations/:id/logs" {
+        let asked = std.num.parse_i64(req.query_value("limit") ?? "50") ?? 50
+        let limit = std.num.min(if asked == 0 { 50 } else { asked }, 1000)
+        if non_empty(req.query_value("run")) is .Some(run) {
+            return transcript_of(st, id, run)?
+        }
+        if req.query_value("deliveries").is_some() {
+            return deliveries_view(st, id, limit)?
+        }
+        if req.query_value("kept").is_some() {
+            return kept_log(st, id, limit.to_u64())?
+        }
+        return runs_of(st, id, limit, .None)?
+    }
+    if route == "POST automations/:id/secret" {
+        return ouid.object1("secret", ouid.text(rotate_secret(mut st, id)?))
+    }
+    fail refused(404, "No route for $route")
+}
+
+pub fn http(mut st: ouid.State, req: ouid.Request) -> ouid.HttpReply needs { ouid.Os } {
+    if req.route.len() == 0 {
+        return endpoint_request(mut st, req)
+    }
+    if !req.auth.host && !sandbox_may(req) {
+        return ouid.http_error(403, "Forbidden")
+    }
+    let answered: Result<std.json.Value, (u16, str)> = try {
+        .Ok(on_http(mut st, req)?)
+    } catch {
+        Refused { status, message } => Result<std.json.Value, (u16, str)>.Err((status, message)),
+        ouid.db.DbError { message, .. } => Result<std.json.Value, (u16, str)>.Err((500, message)),
+    }
+    match answered {
+        .Ok(value) => {
+            if req.method != "GET" {
+                let change = std.json.object()
+                change.push("project", ouid.text(req.query_value("project") ?? ""))
+                change.push("action", ouid.text("${req.method} ${req.path}"))
+                change.push("resource", ouid.text("automations"))
+                change.push("ts", ouid.int(now_ms()))
+                st.push("cli-change", [change.finish()])
+            }
+            let body = ouid.object1("data", value)
+            if ouid.tasks.hold_for_trash(mut st, .Http { call: req.call, status: 200, body: body.clone() }) {
+                return .Later
+            }
+            .Respond { status: 200, body }
+        },
+        .Err((status, message)) => ouid.http_error(status, message),
+    }
+}
+
+priv fn endpoint_status(status: str) -> u16 {
+    match status {
+        "accepted" => 202,
+        "duplicate" => 200,
+        "capped" => 429,
+        "refused" => 429,
+        "paused" => 409,
+        _ => 503,
+    }
+}
+
+priv fn not_found() -> ouid.HttpReply {
+    .Respond { status: 404, body: ouid.object1("error", ouid.text("Not found")) }
+}
+
+/// `POST /automations/<id>` with the automation's secret, as `src/automations/endpoint.ts` takes it.
+priv fn endpoint_request(mut st: ouid.State, req: ouid.Request) -> ouid.HttpReply needs { ouid.Os } {
+    if req.method != "POST" || req.segments.len() != 2 || req.segments[0] != "automations" || !is_valid_id(req.segments[1]) {
+        return not_found()
+    }
+    let id = req.segments[1].clone()
+    let .Some(d) = read_def(st.automations.root, id) else { return not_found() }
+    let has_url = match endpoint_of(d) { .Some(e) => non_empty(ouid.field_str(e, "url")).is_some(), .None => false }
+    if !has_url {
+        return not_found()
+    }
+    let given = ouid.bearer(ouid.header(req.headers, "authorization"))
+    let secret_hash: Option<str> = try { ouid.db.automations.state(st.db, id)?.secret_hash } catch { _ => .None }
+    let ok = match secret_hash {
+        .Some(h) => given.len() > 0 && same_text(hash_secret(given), h),
+        .None => false,
+    }
+    if !ok {
+        return .Respond { status: 401, body: ouid.object1("error", ouid.text("Unauthorized")) }
+    }
+    let raw = req.body.as_str() ?? ""
+    if raw.len() > MAX_PAYLOAD_BYTES {
+        return .Respond { status: 413, body: ouid.object1("error", ouid.text("A payload is at most 256 KB")) }
+    }
+    let body = if raw.len() > 0 { ouid.object1("payload", ouid.text(raw)) } else { std.json.object().finish() }
+    let key = non_empty(.Some(ouid.header(req.headers, "idempotency-key")))
+    let result: Result<std.json.Value, (u16, str)> = try {
+        .Ok(trigger(mut st, id, body, "url", key, ouid.db.automations.Caller.none())?)
+    } catch {
+        Refused { status, message } => Result<std.json.Value, (u16, str)>.Err((status, message)),
+        ouid.db.DbError { message, .. } => Result<std.json.Value, (u16, str)>.Err((500, message)),
+    }
+    match result {
+        .Ok(v) => .Respond { status: endpoint_status(ouid.field_str(v, "status") ?? ""), body: v },
+        .Err((status, message)) => .Respond { status, body: ouid.object1("error", ouid.text(message)) },
+    }
+}
+
+/// Compared in constant time, so the answer's timing says nothing of how much of a guess was right.
+priv fn same_text(a: str, b: str) -> bool {
+    if a.len() != b.len() {
+        return false
+    }
+    let diff: u8 = 0
+    for i in 0..a.len() {
+        diff = diff | (a.byte(i) ^ b.byte(i))
+    }
+    diff == 0
+}
+
+pub fn timer(mut st: ouid.State, key: str) needs { ouid.Os } {
+    if key == "schedule" {
+        let ticked = try {
+            tick(mut st)?
+            true
+        } catch {
+            _ => false,
+        }
+        arm_scheduler(mut st)
+    } else if key.starts_with("limit:") {
+        time_out(mut st, key[6..].clone())
+    } else if key.starts_with("kept:") {
+        launch_kept(mut st, key[5..].clone())
+    }
+}
+
+pub fn child(mut st: ouid.State, key: str, event: ouid.ChildEvent) needs { ouid.Os } {
+    if key.starts_with("run:") {
+        let run_id: str = key[4..].clone()
+        match event {
+            .Output { stream, bytes } => run_output(mut st, run_id, stream, bytes),
+            .Exited { code, signal } => run_exited(mut st, run_id, code, signal),
+        }
+    } else if key.starts_with("kept:") {
+        match event {
+            .Output { bytes, .. } => kept_output(mut st, key, bytes),
+            .Exited { code, signal } => kept_exited(mut st, key, code, signal),
+        }
+    }
+}

@@ -1,0 +1,455 @@
+namespace ouid.github
+
+// The pull requests of every local task under way and the stacks they sit in, for the Overview:
+// `src/github/taskPullRequests.ts`, `prChain.ts` and `getTaskPullRequests` in `service.ts`. Read
+// once a minute while the Overview is watched.
+
+priv const TASK_PRS_EVERY_MS: u64 = 60000
+priv const STACK_ROUNDS: i64 = 8
+priv const LOOKUPS_PER_QUERY: u64 = 20
+
+pub struct TaskRef {
+    pub pr: Option<i64>
+    pub branch: Option<str>
+}
+
+/// A project's pull requests as last read: `PullRequestSummary` values, and its default branch.
+pub struct TaskRead {
+    pub prs: Vec<std.json.Value>
+    pub trunk: Option<str>
+}
+
+priv fn now_ms() -> u64 needs { ouid.Os } {
+    std.sys.Clock.now() / 1000000
+}
+
+/// Asks for the next read, due a minute after the last, unless one is already coming.
+pub fn watch_task_prs(mut st: ouid.State) needs { ouid.Os } {
+    if st.github.prs_scheduled || st.github.prs_pending > 0 { return }
+    st.github.prs_scheduled = true
+    let now = now_ms()
+    let due = st.github.prs_last + TASK_PRS_EVERY_MS
+    st.after(if due > now { due - now } else { 0 }, "github", "taskprs")
+}
+
+pub fn task_prs_timer(mut st: ouid.State) needs { ouid.Os } {
+    st.github.prs_scheduled = false
+    if !st.follows.watching { return }
+    st.github.prs_last = now_ms()
+    let flight: Vec<(str, Vec<TaskRef>)> = []
+    for p in ouid.db.projects.all(st.db) ?? [] {
+        if p.path.starts_with("ssh://") { continue }
+        let refs: Vec<TaskRef> = []
+        for t in ouid.db.tasks.board(st.db, p.path) ?? [] {
+            if t.status != "in_progress" && t.status != "in_review" { continue }
+            if t.github_pr_number.is_none() && t.branch.is_none() { continue }
+            refs.push(TaskRef { pr: t.github_pr_number, branch: t.branch.clone() })
+        }
+        if refs.len() > 0 { flight.push((p.path.clone(), move refs)) }
+    }
+    let gone: Vec<str> = []
+    st.github.task_reads.for_each { project, _r =>
+        if !flying(flight, project) { gone.push(project.clone()) }
+    }
+    st.github.troubles.for_each { project, _t =>
+        if !flying(flight, project) { gone.push(project.clone()) }
+    }
+    for project in gone {
+        st.github.task_reads.remove(project.clone())
+        st.github.troubles.remove(project.clone())
+    }
+    st.github.prs_pending = flight.len()
+    if flight.len() == 0 { return refreshed(mut st) }
+    for entry in move flight {
+        let (project, refs) = move entry
+        let _ = begin(mut st, .Internal, project, .TaskPrs { tasks: move refs })
+    }
+}
+
+priv fn flying(flight: Vec<(str, Vec<TaskRef>)>, project: str) -> bool {
+    for f in flight {
+        let (p, _refs) = f
+        if p == project { return true }
+    }
+    false
+}
+
+priv fn refreshed(mut st: ouid.State) needs { ouid.Os } {
+    ouid.follows.overview_soon(mut st)
+    watch_task_prs(mut st)
+}
+
+/// What the Overview says for why a project's pull requests could not be read.
+priv fn cause_of(kind: str) -> Option<str> {
+    if kind == "gh-missing" { return .Some("the GitHub CLI isn't installed") }
+    if kind == "gh-too-old" { return .Some("the GitHub CLI is too old") }
+    if kind == "gh-unauthenticated" || kind == "unauthorized" { return .Some("the GitHub CLI isn't signed in") }
+    if kind == "rate-limited" { return .Some("GitHub's rate limit is reached") }
+    if kind == "network" { return .Some("GitHub can't be reached") }
+    if kind == "forbidden" { return .Some("the GitHub token isn't allowed to read them") }
+    .None
+}
+
+pub fn task_prs_finished(mut st: ouid.State, move job: Job, outcome: Outcome) needs { ouid.Os } {
+    let project = job.project.clone()
+    match outcome {
+        .Ok { value } => {
+            let prs: Vec<std.json.Value> = []
+            let listed = at(value, "prs")
+            for i in 0..listed.len() { prs.push(ouid.arg(listed, i)) }
+            st.github.task_reads.insert(project.clone(), TaskRead { prs, trunk: ouid.field_str(value, "trunk") })
+            st.github.troubles.remove(project.clone())
+        },
+        .Unavailable { reason, .. } => {
+            st.github.task_reads.remove(project.clone())
+            match cause_of(reason) {
+                .Some(c) => st.github.troubles.insert(project.clone(), c),
+                .None => { st.github.troubles.remove(project.clone()) },
+            }
+        },
+        .Failed { kind, message } => {
+            let first: str = message.split("\n")[0].clone()
+            st.github.troubles.insert(project.clone(), cause_of(kind) ?? first)
+        },
+    }
+    if st.github.prs_pending > 0 { st.github.prs_pending -= 1 }
+    if st.github.prs_pending == 0 { refreshed(mut st) }
+}
+
+priv fn old_trunk(st: ouid.State, project: str) -> Option<str> {
+    match st.github.task_reads.get_view(project.clone()) {
+        .Some(r) => r.trunk.clone(),
+        .None => .None,
+    }
+}
+
+/// Once GitHub is reachable: only tasks with a pull request linked or a branch some remote has
+/// are asked about, since a branch never pushed cannot have one.
+pub fn task_prs_start(mut st: ouid.State, id: u64, move job: Job) needs { ouid.Os } {
+    let r = ouid.run(["git", "for-each-ref", "--format=%(refname:lstrip=3)", "refs/remotes"], job.project, .None, "") catch { std.sys.IoError { .. } => ouid.RunResult { code: -1, stdout: "", stderr: "" } }
+    if r.code != 0 { return finish(mut st, move job, .Failed { kind: "unknown", message: r.stderr.trim().clone() }) }
+    let pushed: Vec<str> = []
+    for line in r.stdout.split("\n") {
+        if line.len() > 0 { pushed.push(line.clone()) }
+    }
+    let .TaskPrs { tasks } = job.op.clone() else { return }
+    let asking: Vec<TaskRef> = []
+    for t in tasks {
+        let on_remote = match t.branch.clone() {
+            .Some(b) => pushed.contains(b),
+            .None => false,
+        }
+        if t.pr.is_some() || on_remote { asking.push(t.clone()) }
+    }
+    if asking.len() == 0 {
+        let o = std.json.object()
+        o.push("prs", ouid.list([]))
+        if old_trunk(st, job.project) is .Some(t) { o.push("trunk", ouid.text(t)) }
+        return finish(mut st, move job, .Ok { value: o.finish() })
+    }
+    job.op = .TaskPrs { tasks: asking }
+    task_prs_round(mut st, id, move job)
+}
+
+priv fn state_of(pr: std.json.Value) -> str {
+    ouid.field_str(pr, "state") ?? ""
+}
+
+priv fn from_fork(pr: std.json.Value) -> bool {
+    ouid.field_bool(pr, "fromFork") == .Some(true)
+}
+
+priv fn head_of(pr: std.json.Value) -> str {
+    ouid.field_str(pr, "headRefName") ?? ""
+}
+
+priv fn base_of(pr: std.json.Value) -> str {
+    ouid.field_str(pr, "baseRefName") ?? ""
+}
+
+/// `pullRequestOf`: the pull request linked, else the open one from the branch, else the last merged.
+pub fn pull_request_of(task: TaskRef, prs: Vec<std.json.Value>) -> Option<std.json.Value> {
+    if task.pr is .Some(n) {
+        for pr in prs {
+            if at(pr, "number").as_i64() == .Some(n) { return .Some(pr.clone()) }
+        }
+        return .None
+    }
+    let .Some(branch) = task.branch.clone() else { return .None }
+    let open: Vec<std.json.Value> = []
+    let merged: Vec<std.json.Value> = []
+    for pr in prs {
+        if head_of(pr) != branch { continue }
+        if state_of(pr) == "open" { open.push(pr.clone()) }
+        if state_of(pr) == "merged" { merged.push(pr.clone()) }
+    }
+    for pr in open {
+        if !from_fork(pr) { return .Some(pr.clone()) }
+    }
+    if open.len() > 0 { return .Some(open[0].clone()) }
+    let newest: Option<std.json.Value> = .None
+    let newest_own: Option<std.json.Value> = .None
+    for pr in merged {
+        let updated = ouid.field_str(pr, "updatedAt") ?? ""
+        let later = match newest {
+            .Some(n) => updated > (ouid.field_str(n, "updatedAt") ?? ""),
+            .None => true,
+        }
+        if later { newest = .Some(pr.clone()) }
+        if !from_fork(pr) {
+            let later_own = match newest_own {
+                .Some(n) => updated > (ouid.field_str(n, "updatedAt") ?? ""),
+                .None => true,
+            }
+            if later_own { newest_own = .Some(pr.clone()) }
+        }
+    }
+    if newest_own.is_some() { newest_own } else { newest }
+}
+
+/// `chainOf`: the open pull requests built on `start`'s head and the one under its base, followed
+/// both ways, never through the default branch every other one is built on.
+pub fn chain_of(start: std.json.Value, prs: Vec<std.json.Value>, trunk: Option<str>) -> Vec<std.json.Value> {
+    let t = trunk ?? ""
+    let has_trunk = trunk.is_some()
+    let chain: Vec<std.json.Value> = [start.clone()]
+    let seen: Vec<i64> = [at(start, "number").as_i64() ?? 0]
+    let i: u64 = 0
+    while i < chain.len() {
+        let here = chain[i].clone()
+        for pr in prs {
+            let n = at(pr, "number").as_i64() ?? 0
+            if seen.contains(n) || state_of(pr) != "open" || from_fork(pr) { continue }
+            let built_on = base_of(pr) == head_of(here) && !(has_trunk && head_of(here) == t)
+            let under = head_of(pr) == base_of(here) && !(has_trunk && base_of(here) == t)
+            if built_on || under {
+                seen.push(n)
+                chain.push(pr.clone())
+            }
+        }
+        i += 1
+    }
+    chain
+}
+
+priv const PR_SUMMARY_FIELDS: str = "\n  number\n  title\n  state\n  isDraft\n  url\n  createdAt\n  updatedAt\n  additions\n  deletions\n  changedFiles\n  reviewDecision\n  headRefName\n  baseRefName\n  isCrossRepository\n  "
+priv const PR_SUMMARY_TAIL: str = "\n  author { login avatarUrl }\n  comments { totalCount }\n  labels(first: 10) { nodes { name color } }\n  commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }\n"
+
+/// `pullRequestsByNumberOrBranchQuery`: one aliased lookup per number, head and base.
+pub fn by_number_or_branch_query(merge_queue: bool, numbers: u64, heads: u64, bases: u64) -> str {
+    let fields = "$PR_SUMMARY_FIELDS${if merge_queue { "isInMergeQueue" } else { "" }}$PR_SUMMARY_TAIL"
+    let declared: str = ""
+    let lookups: Vec<str> = []
+    for i in 0..numbers {
+        declared = "$declared, $$n$i: Int!"
+        lookups.push("n$i: issueOrPullRequest(number: $$n$i) { ... on PullRequest { $fields } }")
+    }
+    for i in 0..heads {
+        declared = "$declared, $$h$i: String!"
+        lookups.push("h$i: pullRequests(headRefName: $$h$i, states: [OPEN, MERGED], first: 5, orderBy: { field: UPDATED_AT, direction: DESC }) { nodes { $fields } }")
+    }
+    for i in 0..bases {
+        declared = "$declared, $$b$i: String!"
+        lookups.push("b$i: pullRequests(baseRefName: $$b$i, states: [OPEN], first: 10) { nodes { $fields } }")
+    }
+    "\nquery($$owner: String!, $$repo: String!$declared) {\n  viewer { login }\n  repository(owner: $$owner, name: $$repo) {\n    defaultBranchRef { name }\n    ${std.text.join(lookups, "\n    ")}\n  }\n}"
+}
+
+/// One round of `getTaskPullRequests`: what each task's pull request, and every one stacked with
+/// it, still needs asked, in queries of twenty lookups; done once a round has nothing to ask.
+priv fn task_prs_round(mut st: ouid.State, id: u64, move job: Job) needs { ouid.Os } {
+    let .TaskPrs { tasks } = job.op.clone() else { return }
+    let trunk = job.trunk.clone()
+    let t = trunk.clone() ?? ""
+    let known = job.nodes.clone()
+    let asks: Vec<str> = []
+    for task in tasks {
+        match pull_request_of(task, known) {
+            .None => {
+                if task.pr is .Some(n) {
+                    ask(mut job, mut asks, "n", "$n", trunk.is_some(), t)
+                } else if task.branch is .Some(b) {
+                    ask(mut job, mut asks, "h", b, trunk.is_some(), t)
+                }
+                if task.branch is .Some(b) { ask(mut job, mut asks, "b", b, trunk.is_some(), t) }
+            },
+            .Some(own) => {
+                for pr in chain_of(own, known, trunk.clone()) {
+                    if state_of(pr) != "open" || from_fork(pr) { continue }
+                    ask(mut job, mut asks, "b", head_of(pr), trunk.is_some(), t)
+                    let under_known = false
+                    for k in known {
+                        if state_of(k) == "open" && head_of(k) == base_of(pr) { under_known = true }
+                    }
+                    if under_known { continue }
+                    ask(mut job, mut asks, "h", base_of(pr), trunk.is_some(), t)
+                    ask(mut job, mut asks, "b", base_of(pr), trunk.is_some(), t)
+                }
+            },
+        }
+    }
+    if asks.len() == 0 || job.total >= STACK_ROUNDS { return task_prs_done(mut st, move job) }
+    job.total += 1
+    let .Some(identity) = job.identity.clone() else { return }
+    let merge_queue = st.github.merge_queue.get_view(identity.host.clone()).map { move v => v.to_owned() } ?? false
+    let at_ask: u64 = 0
+    while at_ask < asks.len() {
+        let vars: Vec<(str, str)> = [("-f", "owner=${identity.owner}"), ("-f", "repo=${identity.repo}")]
+        let numbers: u64 = 0
+        let heads: u64 = 0
+        let bases: u64 = 0
+        let end = if at_ask + LOOKUPS_PER_QUERY < asks.len() { at_ask + LOOKUPS_PER_QUERY } else { asks.len() }
+        for k in ["n", "h", "b"] {
+            for i in at_ask..end {
+                let a = asks[i].clone()
+                if !a.starts_with(k) { continue }
+                let value: str = a[2..].clone()
+                if k == "n" {
+                    vars.push(("-F", "n$numbers=$value"))
+                    numbers += 1
+                } else if k == "h" {
+                    vars.push(("-f", "h$heads=$value"))
+                    heads += 1
+                } else {
+                    vars.push(("-f", "b$bases=$value"))
+                    bases += 1
+                }
+            }
+        }
+        job.queue.push(Cmd { argv: graphql_argv(by_number_or_branch_query(merge_queue, numbers, heads, bases), vars), stdin: "", tag: "taskprs" })
+        at_ask = end
+    }
+    let first = std.Vec.remove(mut job.queue, 0) ?? Cmd.none()
+    spawn_cmd(mut st, id, move job, .Query, move first)
+}
+
+/// Adds a lookup not asked before; a branch that is the default one is never asked about.
+priv fn ask(mut job: Job, mut asks: Vec<str>, kind: str, value: str, has_trunk: bool, trunk: str) {
+    if kind != "n" && has_trunk && value == trunk { return }
+    if kind == "n" {
+        let n = parse_int_prefix(value) ?? 0
+        for k in job.nodes {
+            if at(k, "number").as_i64() == .Some(n) { return }
+        }
+    }
+    let key = "$kind:$value"
+    if job.fetched.contains(key) { return }
+    job.fetched.push(key.clone())
+    asks.push(key)
+}
+
+pub fn task_prs_answer(mut st: ouid.State, id: u64, move job: Job, code: i32, out: str, err: str) needs { ouid.Os } {
+    if code != 0 { return finish(mut st, move job, classify_gh_error(if err.trim().len() > 0 { err } else { out }, code)) }
+    let data = match graphql_data(out) {
+        .Ok(d) => d,
+        .Err(why) => return finish(mut st, move job, why),
+    }
+    let repository = at(data, "repository")
+    if repository.is_null() {
+        let slug = job.identity.clone().map { move i => i.slug() } ?? ""
+        return finish(mut st, move job, .Failed { kind: "not-found", message: "Repository $slug not found" })
+    }
+    let viewer = ouid.field_str(at(data, "viewer"), "login") ?? ""
+    if job.trunk.is_none() { job.trunk = ouid.field_str(at(repository, "defaultBranchRef"), "name") }
+    if repository is .Object { keys, values } {
+        for i in 0..keys.len() {
+            if keys[i] == "defaultBranchRef" { continue }
+            let found: Vec<std.json.Value> = if keys[i].starts_with("n") { [values[i].clone()] } else { nodes_of(values[i]) }
+            for raw in found {
+                let .Some(n) = at(raw, "number").as_i64() else { continue }
+                let summary = map_summary(raw, viewer, [])
+                let seen: Option<u64> = .None
+                for k in 0..job.nodes.len() {
+                    if at(job.nodes[k], "number").as_i64() == .Some(n) { seen = .Some(k) }
+                }
+                match seen {
+                    .Some(k) => { job.nodes[k] = summary },
+                    .None => job.nodes.push(summary),
+                }
+            }
+        }
+    }
+    if job.queue.len() > 0 {
+        let next = std.Vec.remove(mut job.queue, 0) ?? Cmd.none()
+        return spawn_cmd(mut st, id, move job, .Query, move next)
+    }
+    task_prs_round(mut st, id, move job)
+}
+
+priv fn task_prs_done(mut st: ouid.State, move job: Job) needs { ouid.Os } {
+    let o = std.json.object()
+    o.push("prs", ouid.list(job.nodes.clone()))
+    if job.trunk is .Some(t) { o.push("trunk", ouid.text(t)) }
+    finish(mut st, move job, .Ok { value: o.finish() })
+}
+
+priv fn with_pr(task: std.json.Value, pr: i64) -> std.json.Value {
+    let o = std.json.object()
+    if task is .Object { keys, values } {
+        for i in 0..keys.len() {
+            o.push(keys[i], if keys[i] == "pr" { ouid.int(pr) } else { values[i].clone() })
+        }
+    }
+    o.finish()
+}
+
+priv fn overview_pr(project: str, pr: std.json.Value) -> std.json.Value {
+    let o = std.json.object()
+    o.push("key", ouid.text("$project#pr${at(pr, "number").as_i64() ?? 0}"))
+    o.push("projectPath", ouid.text(project))
+    o.push("number", at(pr, "number"))
+    o.push("title", at(pr, "title"))
+    o.push("state", at(pr, "state"))
+    o.push("isDraft", at(pr, "isDraft"))
+    o.push("head", at(pr, "headRefName"))
+    o.push("base", at(pr, "baseRefName"))
+    o.push("additions", at(pr, "additions"))
+    o.push("deletions", at(pr, "deletions"))
+    o.push("files", at(pr, "changedFiles"))
+    o.push("checks", at(pr, "checksState"))
+    o.push("review", at(pr, "reviewDecision"))
+    o.push("url", at(pr, "url"))
+    o.finish()
+}
+
+/// The Overview's tasks with the pull request each stands for, and every pull request in their
+/// stacks, from the last read.
+pub fn overview_prs(st: ouid.State, tasks: Vec<std.json.Value>) -> (Vec<std.json.Value>, Vec<std.json.Value>) {
+    let out: Vec<std.json.Value> = []
+    let shown: Vec<std.json.Value> = []
+    let keys: Vec<str> = []
+    for task in tasks {
+        let project = ouid.field_str(task, "projectPath") ?? ""
+        let .Some(read) = st.github.task_reads.get_view(project.clone()) else {
+            out.push(task.clone())
+            continue
+        }
+        let wanted = TaskRef { pr: at(task, "pr").as_i64(), branch: ouid.field_str(task, "branch") }
+        let .Some(own) = pull_request_of(wanted, read.prs) else {
+            out.push(task.clone())
+            continue
+        }
+        out.push(with_pr(task, at(own, "number").as_i64() ?? 0))
+        for pr in chain_of(own, read.prs, read.trunk.clone()) {
+            let shape = overview_pr(project, pr)
+            let key = ouid.field_str(shape, "key") ?? ""
+            if !keys.contains(key) {
+                keys.push(key)
+                shown.push(shape)
+            }
+        }
+    }
+    (out, shown)
+}
+
+/// Why pull requests could not be read on the last read, or null when every project's were.
+pub fn pr_trouble(st: ouid.State) -> std.json.Value {
+    let cause: Option<str> = .None
+    st.github.troubles.for_each { _p, t =>
+        if cause.is_none() { cause = .Some(t.clone()) }
+    }
+    match cause {
+        .Some(c) => ouid.text("Pull requests can't be read: $c"),
+        .None => std.json.Value.Null,
+    }
+}

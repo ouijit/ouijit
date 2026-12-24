@@ -1,0 +1,216 @@
+namespace ouid.tasks
+
+/// Settings no repository can override on a host git call: a sandboxed agent writes the worktrees
+/// these calls run in, and each of these keys names a program for git to run.
+priv const HARDENED: [str; 8] = ["-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "protocol.ext.allow=never", "-c", "core.sshCommand=ssh"]
+
+pub struct GitOut {
+    pub ok: bool,
+    pub out: str,
+    pub err: str,
+}
+
+pub fn git(dir: str, args: Vec<str>) -> GitOut needs { ouid.Os } {
+    git_env(dir, args, .None)
+}
+
+/// `env` replaces ouid's whole environment, as `execFile`'s `env` does.
+pub fn git_env(dir: str, args: Vec<str>, env: Option<Vec<str>>) -> GitOut needs { ouid.Os } {
+    try {
+        let r = ouid.run(hardened_argv(args), dir, env, "")?
+        GitOut { ok: r.code == 0, out: r.stdout, err: r.stderr }
+    } catch {
+        std.sys.IoError { .. } => GitOut { ok: false, out: "", err: "git could not be started" },
+    }
+}
+
+pub fn hardened_argv(args: Vec<str>) -> Vec<str> {
+    let argv: Vec<str> = ["git"]
+    for a in HARDENED {
+        argv.push(a.clone())
+    }
+    for a in args {
+        argv.push(a.clone())
+    }
+    argv
+}
+
+/// git's trimmed output, or `.None` when it failed.
+pub fn git_line(dir: str, args: Vec<str>) -> Option<str> needs { ouid.Os } {
+    let r = git(dir, args)
+    if r.ok { .Some(r.out.trim().clone()) } else { .None }
+}
+
+pub fn exists(p: str) -> bool needs { ouid.Os } {
+    std.sys.Fs.exists(p) ?? false
+}
+
+pub fn base_name(p: str) -> str {
+    std.path.file_name(p) ?? p.clone()
+}
+
+/// Where a project's task worktrees go: `<worktrees>/<project folder name>`.
+pub fn worktree_base_dir(root: str, project_path: str) -> str {
+    std.path.join(root, base_name(project_path))
+}
+
+/// Lowercase, spaces to hyphens, nothing but `[a-z0-9-]`, no runs or ends of hyphens.
+pub fn sanitize_branch_name(name: str) -> str {
+    let out: str = ""
+    let pending_dash = false
+    let trimmed = name.trim()
+    for i in 0..trimmed.len() {
+        let c = trimmed.byte(i)
+        let lower = if c >= 65 && c <= 90 { c + 32 } else { c }
+        let is_space = c == 32 || (c >= 9 && c <= 13)
+        let keep = (lower >= 97 && lower <= 122) || (lower >= 48 && lower <= 57)
+        if is_space || lower == 45 {
+            pending_dash = out.len() > 0
+        } else if keep {
+            if pending_dash {
+                out.push("-")
+                pending_dash = false
+            }
+            std.text.push_byte(mut out, lower & 127)
+        }
+    }
+    out
+}
+
+/// Always carries the task number, so two tasks never want the same branch.
+pub fn generate_branch_name(name: Option<str>, task_number: i64) -> str {
+    if name is .Some(n) {
+        let sanitized = sanitize_branch_name(n)
+        if sanitized.len() > 0 {
+            return "$sanitized-$task_number"
+        }
+    }
+    "task-$task_number"
+}
+
+pub struct Worktree {
+    pub path: str,
+    pub branch: str,
+}
+
+/// The project's worktrees under its base directory, from `git worktree list --porcelain`.
+pub fn list_worktrees(root: str, project_path: str) -> Vec<Worktree> needs { ouid.Os } {
+    let found: Vec<Worktree> = []
+    let base = worktree_base_dir(root, project_path)
+    let r = git(project_path, ["worktree", "list", "--porcelain"])
+    if !r.ok {
+        return found
+    }
+    for entry in r.out.split("\n\n") {
+        let wt_path: str = ""
+        let branch: str = ""
+        for line in entry.split("\n") {
+            if line.starts_with("worktree ") {
+                wt_path = line[9..].clone()
+            } else if line.starts_with("branch ") {
+                branch = line[7..].clone()
+            }
+        }
+        if wt_path.len() > 0 && branch.len() > 0 && wt_path.starts_with(base) {
+            let short: str = if branch.starts_with("refs/heads/") { branch[11..].clone() } else { branch.clone() }
+            found.push(Worktree { path: wt_path, branch: short })
+        }
+    }
+    found
+}
+
+pub fn worktree_for_branch(root: str, project_path: str, branch: str) -> Option<str> needs { ouid.Os } {
+    for w in list_worktrees(root, project_path) {
+        if w.branch == branch {
+            return .Some(w.path.clone())
+        }
+    }
+    .None
+}
+
+/// A project's worktree settings, stored as JSON under `worktree:<project>`.
+pub struct WorktreeSettings {
+    pub clean_checkout: bool,
+    pub base: Option<str>,
+}
+
+pub fn worktree_settings(db: ouid.db.Db, project_path: str) -> WorktreeSettings needs { ouid.Os } {
+    let raw = ouid.db.settings.get(db, "worktree:$project_path") catch { ouid.db.DbError { .. } => .None }
+    let parsed = std.json.Value.parse(raw ?? "{}") ?? std.json.Value.Null
+    let base = ouid.field_str(parsed, "base")
+    WorktreeSettings {
+        clean_checkout: ouid.field_str(parsed, "mode") == .Some("clean-checkout"),
+        base: if base is .Some(b) && b.len() > 0 { .Some(b) } else { .None },
+    }
+}
+
+/// The local branch a ref names: `main` for `origin/main` or `main`.
+pub fn branch_named_by(project_path: str, git_ref: str) -> Option<str> needs { ouid.Os } {
+    let full = git_line(project_path, ["rev-parse", "--verify", "--quiet", "--symbolic-full-name", git_ref.clone()]) ?? ""
+    if full.starts_with("refs/heads/") {
+        return .Some(full[11..].clone())
+    }
+    if full.starts_with("refs/remotes/") {
+        let rest: str = full[13..].clone()
+        let slash = rest.find("/") ?? rest.len()
+        if slash + 1 < rest.len() {
+            return .Some(rest[slash + 1..].clone())
+        }
+    }
+    .None
+}
+
+pub struct Base {
+    pub git_ref: str,
+    pub merge_target: str,
+}
+
+/// Where a new task branches from when nothing more specific says, and the branch it merges back
+/// into. A remote base is as of its last fetch: `hold_for_base_fetch` fetches it before a start.
+pub fn default_base(db: ouid.db.Db, project_path: str) -> Option<Base> needs { ouid.Os } fails { TaskError } {
+    let .Some(git_ref) = worktree_settings(db, project_path).base else { return .None }
+    let .Some(merge_target) = branch_named_by(project_path, git_ref) else {
+        fail TaskError { message: "This project's default base, $git_ref, isn't a branch in this repository" }
+    }
+    .Some(Base { git_ref, merge_target })
+}
+
+/// The merge target and its remote-tracking refs, by full name, with the SHA each points at: JSON.
+pub fn snapshot_protected_refs(project_path: str, merge_target: str) -> str needs { ouid.Os } {
+    let o = std.json.object()
+    let r = git(project_path, ["for-each-ref", "--format=%(refname) %(objectname)", "refs/heads/$merge_target", "refs/remotes/*/$merge_target"])
+    for line in r.out.split("\n") {
+        let parts = line.split(" ")
+        if parts.len() != 2 {
+            continue
+        }
+        let name = parts[0]
+        if name == "refs/heads/$merge_target" || (name.starts_with("refs/remotes/") && name.ends_with("/$merge_target")) {
+            o.push(name, ouid.text(parts[1]))
+        }
+    }
+    o.finish().encode()
+}
+
+/// Copies what git ignores in the project (dependencies, local config, secrets) into the new
+/// worktree, as APFS clones where it can. A copy that fails leaves that item out.
+pub fn copy_ignored_files(project_path: str, worktree_path: str) needs { ouid.Os } {
+    let r = git(project_path, ["ls-files", "--others", "--ignored", "--exclude-standard", "--directory"])
+    if !r.ok {
+        return
+    }
+    for item in r.out.split("\n") {
+        let clean: str = if item.ends_with("/") { item[0..item.len() - 1].clone() } else { item.trim().clone() }
+        if clean.len() == 0 || clean.starts_with("/") || clean.contains("..") {
+            continue
+        }
+        let from = std.path.join(project_path, clean)
+        let to = std.path.join(worktree_path, clean)
+        let is_link = try { std.sys.Fs.lstat(from)?.kind is .Symlink } catch { std.sys.IoError { .. } => true }
+        if is_link {
+            continue
+        }
+        std.sys.Fs.make_dir_all(std.path.parent(to) ?? worktree_path) ?? ()
+        let _ = ouid.run(["/bin/cp", "-RPpc", from, to], "", .None, "") catch { std.sys.IoError { .. } => ouid.RunResult { code: -1, stdout: "", stderr: "" } }
+    }
+}

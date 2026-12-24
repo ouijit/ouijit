@@ -1,0 +1,64 @@
+namespace ouid.db.tasks
+
+priv fn column(db: ouid.db.Db, status: str) -> Vec<i64> needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    let numbers: Vec<i64> = []
+    for t in board(db, "/p/app")? {
+        if t.status == status { numbers.push(t.task_number) }
+    }
+    numbers
+}
+
+test "tasks move between columns and keep their places, through the trash and back" {
+    provide { std.sys.Host, ouid.db.Sqlite } {
+        let t = std.r#test.TempDir.with_prefix("ouid-tasks")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        let db = ouid.db.Db.open_migrated(t.join("ouijit.db")?)?
+        defer ouid.db.Db.close(move db)
+
+        assert next_task_number(db, "/p/app")? == 1
+        let first = create(db, "/p/app", 1, "First", NewTask { branch: .Some("first-1"), worktree_path: .Some("/w/first-1") })?
+        assert first.status == "in_progress" && first.sort_order == 0
+        assert first.created_at.len() == 24 && first.created_at.ends_with("Z")
+        create(db, "/p/app", 2, "Second", NewTask {})?
+        create(db, "/p/app", 5, "Fifth", NewTask { status: "todo", parent_task_number: .Some(1) })?
+        let again = create(db, "/p/app", 1, "Replaced?", NewTask {})?
+        assert again.name == "First"
+        assert next_task_number(db, "/p/app")? == 6
+        assert column(db, "in_progress")? == [1, 2]
+
+        update_status(db, "/p/app", 1, "done")?
+        let done = by_number(db, "/p/app", 1)?
+        assert done is .Some(d) && d.closed_at is .Some(at) && at.len() == 24
+        assert by_number(db, "/p/app", 2)? is .Some(s) && s.sort_order == 0
+
+        reorder(db, "/p/app", 1, "todo", 0)?
+        assert column(db, "todo")? == [1, 5]
+        assert by_number(db, "/p/app", 1)? is .Some(r) && r.closed_at.is_none()
+        reorder(db, "/p/app", 2, "todo", 99)?
+        assert column(db, "todo")? == [1, 5, 2]
+
+        trash(db, "/p/app", 1, "2026-12-22T10:00:00.000Z", .Some("abc123"))?
+        assert column(db, "todo")? == [5, 2]
+        assert by_number(db, "/p/app", 1)?.is_none()
+        let bin = trashed(db)?
+        assert bin.len() == 1 && bin[0].trashed_changes == .Some("abc123")
+        assert by_worktree_dir(db, "/w/first-1/src")?.is_none()
+        restore(db, "/p/app", 1)?
+        assert column(db, "todo")? == [5, 2, 1]
+        assert by_worktree_dir(db, "/w/first-1/src")? is .Some(w) && w.task_number == 1
+        assert by_worktree_dir(db, "/w/first-10")?.is_none()
+
+        assert claim_github_pr_number(db, "/p/app", 1, 42)?
+        assert !claim_github_pr_number(db, "/p/app", 2, 42)?
+        update_linear_issue(db, "/p/app", 2, .Some(LinearIssue { id: "lin-1", identifier: "ENG-7" }))?
+        set_run(db, "/p/app", 2, "created", "run-9")?
+        clear_parent_references(db, "/p/app", 1)?
+        let second = by_number(db, "/p/app", 2)?
+        let .Some(two) = second else { return }
+        assert two.to_json().encode() == "{\"taskNumber\":2,\"name\":\"Second\",\"status\":\"todo\",\"createdAt\":\"${two.created_at}\",\"order\":2,\"linearIssueId\":\"lin-1\",\"linearIssueIdentifier\":\"ENG-7\",\"createdByRun\":\"run-9\"}"
+        assert by_number(db, "/p/app", 5)? is .Some(f) && f.parent_task_number.is_none()
+
+        delete(db, "/p/app", 5)?
+        assert all_prompts(db, "/p/app")?.len() == 2
+    }
+}

@@ -1,0 +1,117 @@
+namespace ouid.machines
+
+// What another machine needs for Claude chats, which the server there runs through the Node
+// helper (BOUNDARY.md): `claude-helper.mjs` beside its binary, and Node at `node/bin/node` there.
+// As `remoteNodeOf` in `src/ouid/machines.ts` decides, that is the machine's own Node when it is new
+// enough, and otherwise the pinned runtime for its system, as `nodeFor` in `src/ouid/runtimes.ts`
+// fetches it: nodejs.org's build, checked against its SHASUMS256, kept under this ouid's
+// `runtimes/` for the next machine like it.
+
+/// The oldest Node the helper runs on, the floor today's server holds a machine's Node to.
+priv const NODE_MAJOR: u64 = 22
+
+priv fn node_major(version: str) -> u64 {
+    let v = if version.starts_with("v") { version[1..].clone() } else { version.clone() }
+    std.num.parse_u64(v.split(".")[0]) ?? 0
+}
+
+/// The machine's own Node, from the probe, when it is new enough to use.
+pub fn remote_node(facts: Vec<Fact>) -> str {
+    let node = fact(facts, "node")
+    if node.len() > 0 && node_major(fact(facts, "nodeVersion")) >= NODE_MAJOR { node } else { "" }
+}
+
+/// The `runtime` stamp: the machine's Node, or `shipped`, so a machine that gains or loses one is
+/// installed again.
+pub fn runtime_for(facts: Vec<Fact>) -> str {
+    let node = remote_node(facts)
+    if node.len() > 0 { node } else { "shipped" }
+}
+
+/// The install script's line linking the machine's own Node where the helper looks for it.
+pub fn link_node_line(facts: Vec<Fact>) -> str {
+    let node = remote_node(facts)
+    if node.len() == 0 { return "true" }
+    "mkdir -p node/bin && ln -sf ${shell_quote(node)} node/bin/node"
+}
+
+/// Downloads, checks and unpacks one Node release into `$3`, whole or not at all; `$1` is where it
+/// is published and `$2` the archive.
+priv const FETCH_NODE: str = r#"set -e
+base=$1; file=$2; dir=$3
+[ -x "$dir/bin/node" ] && exit 0
+part="$dir.partial"
+rm -rf "$part" "$part.tgz"; mkdir -p "$part"
+want=$(curl -fsSL --max-time 300 "$base/SHASUMS256.txt" | awk -v f="$file" '$2 == f { print $1 }')
+[ -n "$want" ] || { echo "No checksum published for $file" >&2; exit 1; }
+curl -fsSL --max-time 300 -o "$part.tgz" "$base/$file"
+[ "$(shasum -a 256 "$part.tgz" | awk '{ print $1 }')" = "$want" ] || { rm -f "$part.tgz"; echo "$file failed its checksum" >&2; exit 1; }
+tar -xzf "$part.tgz" -C "$part" --strip-components=1
+rm -f "$part.tgz"; rm -rf "$dir"; mv "$part" "$dir""#
+
+pub fn helper_script() -> str needs { ouid.Os } {
+    let script = std.sys.Env.var("OUID_CLAUDE_HELPER") ?? std.path.join(std.path.parent(own_exe()) ?? "", "claude-helper.mjs")
+    if std.sys.Fs.exists(script) ?? false { script } else { "" }
+}
+
+/// The Node release machines get, from the `nodeRuntime.json` the build puts beside the binary.
+pub fn node_version() -> str needs { ouid.Os } {
+    let file = std.path.join(std.path.parent(own_exe()) ?? "", "nodeRuntime.json")
+    let parsed = std.json.Value.parse(std.sys.Fs.read_text(file) ?? "") ?? std.json.Value.Null
+    ouid.field_str(parsed, "version") ?? ""
+}
+
+/// `darwin-arm64`, `linux-x64-musl`: the machine's system as Node's releases name it, from
+/// `uname -sm` and its libc.
+pub fn node_flavor(facts: Vec<Fact>) -> str {
+    let system = fact(facts, "system").split(" ")
+    let os = if system.len() > 0 && system[0] == "Darwin" { "darwin" } else if system.len() > 0 && system[0] == "Linux" { "linux" } else { "" }
+    let machine = if system.len() > 1 { system[1].clone() } else { "" }
+    let arch = if machine == "x86_64" || machine == "amd64" { "x64" } else if machine == "arm64" || machine == "aarch64" { "arm64" } else { "" }
+    if os.len() == 0 || arch.len() == 0 {
+        return ""
+    }
+    let musl = os == "linux" && fact(facts, "libc") == "musl"
+    "$os-$arch${if musl { "-musl" } else { "" }}"
+}
+
+/// Whether the machine is given Node: only for the helper, so only when this build has it, and
+/// only when the machine has none of its own to use.
+pub fn ships_node(facts: Vec<Fact>) -> bool needs { ouid.Os } {
+    helper_script().len() > 0 && remote_node(facts).len() == 0 && node_version().len() > 0 && node_flavor(facts).len() > 0
+}
+
+/// Where the machine's Node is kept here once fetched.
+pub fn node_cache(st: ouid.State, facts: Vec<Fact>) -> str needs { ouid.Os } {
+    std.path.join(st.paths.ouid_dir, "runtimes/node-v${node_version()}-${node_flavor(facts)}")
+}
+
+pub fn node_fetched(st: ouid.State, facts: Vec<Fact>) -> bool needs { ouid.Os } {
+    std.sys.Fs.exists(std.path.join(node_cache(st, facts), "bin/node")) ?? false
+}
+
+/// The command that fetches the machine's Node into `node_cache`, run as a job on the loop.
+pub fn fetch_node_argv(st: ouid.State, facts: Vec<Fact>) -> Vec<str> needs { ouid.Os } {
+    let version = node_version()
+    let flavor = node_flavor(facts)
+    let base = if flavor.ends_with("-musl") {
+        "https://unofficial-builds.nodejs.org/download/release/v$version"
+    } else {
+        "https://nodejs.org/dist/v$version"
+    }
+    ["/bin/sh", "-c", FETCH_NODE, "sh", base, "node-v$version-$flavor.tar.gz", node_cache(st, facts)]
+}
+
+/// Links the helper, and the fetched Node where the machine has none, into the stage.
+pub fn stage_node(st: ouid.State, dir: str, facts: Vec<Fact>) needs { ouid.Os } {
+    let script = helper_script()
+    if script.len() == 0 {
+        return
+    }
+    std.sys.Fs.symlink(script, std.path.join(dir, "claude-helper.mjs")) ?? ()
+    if !ships_node(facts) {
+        return
+    }
+    std.sys.Fs.make_dir_all(std.path.join(dir, "node/bin")) ?? ()
+    std.sys.Fs.symlink(std.path.join(node_cache(st, facts), "bin/node"), std.path.join(dir, "node/bin/node")) ?? ()
+}

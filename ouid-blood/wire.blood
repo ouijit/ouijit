@@ -1,0 +1,69 @@
+namespace ouid
+
+/// What the messages mean. An ouid talks only to one of the same generation.
+pub const GENERATION: u64 = 1
+
+/// One line from a client.
+pub enum Incoming {
+    Call { id: std.json.Value, channel: str, args: std.json.Value, rid: str },
+    Send { channel: str, args: std.json.Value },
+    Ignored,
+}
+
+/// A line that is not JSON, or not a call or send, is someone else's output and is ignored.
+pub fn parse_incoming(line: [u8]) -> Incoming {
+    let v = try { std.json.Value.parse_bytes(line)? } catch { std.json.Bad { .. } => return .Ignored }
+    let args = field(v, "args")
+    let args_list = if args.is_array() { args } else { list([]) }
+    if field_str(v, "call") is .Some(channel) {
+        return .Call { id: field(v, "id"), channel, args: args_list, rid: field_str(v, "rid") ?? "" }
+    }
+    if field_str(v, "send") is .Some(channel) {
+        return .Send { channel, args: args_list }
+    }
+    .Ignored
+}
+
+pub fn ok_line(id: std.json.Value, value: std.json.Value) -> str {
+    let o = std.json.object()
+    o.push("id", id)
+    o.push("ok", value)
+    let line = o.finish().encode()
+    line.push("\n")
+    line
+}
+
+pub fn error_line(id: std.json.Value, message: str) -> str {
+    let o = std.json.object()
+    o.push("id", id)
+    o.push("error", text(message))
+    let line = o.finish().encode()
+    line.push("\n")
+    line
+}
+
+pub fn push_line(channel: str, args: std.json.Value) -> str {
+    let o = std.json.object()
+    o.push("push", text(channel))
+    o.push("args", args)
+    let line = o.finish().encode()
+    line.push("\n")
+    line
+}
+
+test "calls and sends are read, anything else ignored, and replies written one a line" {
+    let call = parse_incoming(b"{\"id\":7,\"call\":\"ouid:status\",\"args\":[],\"rid\":\"r1\"}")
+    match call {
+        .Call { id, channel, args, rid } => {
+            assert id.as_u64() == .Some(7)
+            assert channel == "ouid:status"
+            assert args.len() == 0
+            assert rid == "r1"
+        },
+        _ => assert false,
+    }
+    assert parse_incoming(b"{\"send\":\"pty:write\",\"args\":[\"a\",\"b\"]}") is .Send { .. }
+    assert parse_incoming(b"Last login: today") is .Ignored
+    assert ok_line(number(3), std.json.Value.Null) == "{\"id\":3,\"ok\":null}\n"
+    assert error_line(number(3), "No handler for x") == "{\"id\":3,\"error\":\"No handler for x\"}\n"
+}

@@ -1,0 +1,77 @@
+namespace ouid
+
+// The app that runs this ouid, as `src/ouid/owner.ts`: deleting the app, or putting back one from
+// before ouid, leaves no `ouid` in its resources and nothing that will connect again, so ouid
+// retires instead of holding its terminals until logout and being started again at login.
+
+priv const IDLE_MS: u64 = 600000
+priv const OUID_LABEL: str = "com.ouijit.ouid"
+
+pub struct Owner {
+    pub resources: str,
+    pub last_seen: u64,
+}
+
+pub fn Owner.new() -> Owner {
+    Owner { resources: "", last_seen: 0 }
+}
+
+/// A quarantined app macOS runs from a randomised copy (App Translocation), or one opened from a
+/// mounted disk image, has a path that goes away when it quits while the app is still there.
+pub fn set_owner(mut st: State, resources: str) {
+    if resources.len() > 0 && !resources.contains("/AppTranslocation/") && !resources.starts_with("/Volumes/") {
+        st.owner.resources = resources.clone()
+    }
+}
+
+priv fn idle_ms(st: State) -> u64 needs { Os } {
+    if !st.e2e {
+        return IDLE_MS
+    }
+    let given = std.sys.Env.var("OUIJIT_RETIRE_IDLE_MS") ?? ""
+    let n = std.num.parse_u64(given) ?? 0
+    if n > 0 { n } else { IDLE_MS }
+}
+
+pub fn watch_owner(mut st: State) needs { Os } {
+    set_owner(mut st, st.args.app_resources.clone())
+    st.owner.last_seen = std.sys.Clock.now()
+    st.after(std.num.min(idle_ms(st), 60000), "ouid", "owner")
+}
+
+/// Retires once its app is gone and no client has been connected for the idle time.
+pub fn check_owner(mut st: State) needs { Os } {
+    let idle = idle_ms(st)
+    st.after(std.num.min(idle, 60000), "ouid", "owner")
+    let now = std.sys.Clock.now()
+    let connected = false
+    for c in st.conns.values_view() {
+        if c.kind == .Wire {
+            connected = true
+        }
+    }
+    if connected {
+        st.owner.last_seen = now
+        return
+    }
+    let gone = st.owner.resources.len() > 0 && !(std.sys.Fs.exists(std.path.join(st.owner.resources, "ouid")) ?? true)
+    if !gone || now - st.owner.last_seen < idle * 1000000 {
+        return
+    }
+    remove_server(st)
+    st.stop(0, "its app at ${st.owner.resources} no longer runs a server", "retire")
+}
+
+/// What the app installed and started for it goes; its user data stays.
+priv fn remove_server(st: State) needs { Os } {
+    let digest = std.crypto.sha256(std.bytes.of_str(st.paths.user_data))
+    let hash: str = ""
+    std.enc.push_hex_in(mut hash, digest, 4, std.enc.Case.Lower)
+    let label = "$OUID_LABEL.$hash"
+    std.sys.Fs.remove_tree(std.path.join(st.paths.ouid_dir, "install")) ?? ()
+    std.sys.Fs.remove(std.path.join(st.paths.ouid_dir, "launchd/$label.plist")) ?? ()
+    std.sys.Fs.remove(std.path.join(std.sys.Env.var("HOME") ?? "/", "Library/LaunchAgents/$label.plist")) ?? ()
+    // launchd ends this process with the job; it would otherwise start it again at login.
+    let uid = std.os.current_euid() ?? 0
+    let _ = try { run(["/bin/launchctl", "bootout", "gui/$uid/$label"], "/", .None, "")?.code } catch { std.sys.IoError { .. } => 0 }
+}

@@ -1,0 +1,674 @@
+namespace ouid.tasks
+
+// The git channels of `src/ipc/handlers/{git,worktree}.ts`, read and written as `src/git.ts` does.
+
+priv const UNTRACKED_COUNT_LIMIT: u64 = 2097152
+
+priv fn nul() -> str {
+    let s: str = ""
+    std.text.push_byte(mut s, 0)
+    s
+}
+
+/// Where what follows the last `byte` starts, or 0 when there is none.
+priv fn after_last(s: str, byte: u8) -> u64 {
+    let at: u64 = 0
+    for i in 0..s.len() {
+        if s.byte(i) == byte {
+            at = i + 1
+        }
+    }
+    at
+}
+
+priv fn obj2(k1: str, v1: std.json.Value, k2: str, v2: std.json.Value) -> std.json.Value {
+    let o = std.json.object()
+    o.push(k1, v1)
+    o.push(k2, v2)
+    o.finish()
+}
+
+/// `main` or `master`, whichever the project has, `main` when neither.
+pub fn main_branch(st: ouid.State, project_path: str) -> str needs { ouid.Os } {
+    let r = git_at(st, project_path, ["branch", "--list", "main", "master"])
+    let has_master = false
+    for line in r.out.split("\n") {
+        let name: str = line.trim().clone()
+        let bare: str = if name.starts_with("* ") || name.starts_with("+ ") { name[2..].trim().clone() } else { name }
+        if bare == "main" {
+            return "main"
+        }
+        if bare == "master" {
+            has_master = true
+        }
+    }
+    if has_master { "master" } else { "main" }
+}
+
+/// What a diff compares against until the reader picks: the project's default base when the work
+/// merges into the branch it names, else the merge target.
+pub fn default_diff_base(st: ouid.State, project_path: str, merge_target: Option<str>) -> Option<str> needs { ouid.Os } {
+    if worktree_settings(st.db, project_path).base is .Some(b) {
+        if merge_target.is_none() || branch_named_by(project_path, b) == merge_target {
+            return .Some(b.clone())
+        }
+    }
+    merge_target.clone()
+}
+
+pub fn git_status(st: ouid.State, project_path: str) -> std.json.Value needs { ouid.Os } {
+    let .Some(branch) = git_line_at(st, project_path, ["rev-parse", "--abbrev-ref", "HEAD"]) else { return std.json.Value.Null }
+    let status = git_at(st, project_path, ["status", "--porcelain"])
+    obj2("branch", ouid.text(branch), "isDirty", ouid.flag(status.ok && status.out.len() > 0))
+}
+
+priv fn changed_file(path: str, status: str, old_path: Option<str>, additions: i64, deletions: i64) -> std.json.Value {
+    let o = std.json.object()
+    o.push("path", ouid.text(path))
+    o.push("status", ouid.text(status))
+    if old_path is .Some(p) {
+        o.push("oldPath", ouid.text(p))
+    }
+    o.push("additions", ouid.int(additions))
+    o.push("deletions", ouid.int(deletions))
+    o.finish()
+}
+
+priv fn count(n: str) -> i64 {
+    if n == "-" { 0 } else { parse_int(n) ?? 0 }
+}
+
+priv struct Changed {
+    path: str,
+    status: str,
+    old_path: Option<str>,
+}
+
+/// `git diff --raw --numstat -z`: raw records, `:<modes> <shas> <status>` then a path or two for
+/// a rename or copy, then numstat records, `<add>\t<del>\t<path>` or `<add>\t<del>\t` and two
+/// paths for a rename.
+priv fn parse_raw_numstat(output: str) -> Vec<std.json.Value> {
+    let tokens = output.split(nul())
+    let files: Vec<Changed> = []
+    let counts: Map<str, (i64, i64)> = Map.new()
+    let i: u64 = 0
+    while i < tokens.len() {
+        let token = tokens[i].clone()
+        i += 1
+        if token.len() == 0 {
+            continue
+        }
+        if token.starts_with(":") {
+            let space = after_last(token, 32)
+            let status: str = if space < token.len() { token[space..space + 1].clone() } else { "M" }
+            if (status == "R" || status == "C") && i + 1 < tokens.len() {
+                files.push(Changed { path: tokens[i + 1].clone(), status: "R", old_path: .Some(tokens[i].clone()) })
+                i += 2
+            } else if i < tokens.len() {
+                files.push(Changed { path: tokens[i].clone(), status, old_path: .None })
+                i += 1
+            }
+        } else {
+            let parts = token.split("\t")
+            if parts.len() < 3 {
+                continue
+            }
+            let target: str = parts[2].clone()
+            if target.len() == 0 && i + 1 < tokens.len() {
+                target = tokens[i + 1].clone()
+                i += 2
+            }
+            counts.insert(target, (count(parts[0]), count(parts[1])))
+        }
+    }
+    let out: Vec<std.json.Value> = []
+    for f in files {
+        let (a, d) = counts.get_view(f.path.clone()).map { move c => c.to_owned() } ?? (0, 0)
+        out.push(changed_file(f.path, f.status, f.old_path, a, d))
+    }
+    out
+}
+
+/// An untracked file as the lines it would add; a binary or very large one counts none.
+priv fn count_untracked(project_path: str, rel: str) -> std.json.Value needs { ouid.Os } {
+    let absolute = std.path.join(project_path, rel)
+    let lines: i64 = try {
+        let s = std.sys.Fs.stat(absolute)?
+        if !(s.kind is .File) || s.len > UNTRACKED_COUNT_LIMIT {
+            0
+        } else {
+            let bytes = std.sys.Fs.read(absolute)?
+            let binary = false
+            let n: i64 = 0
+            for i in 0..bytes.len() {
+                if bytes[i] == 0 && i < 8000 {
+                    binary = true
+                }
+                if bytes[i] == 10 {
+                    n += 1
+                }
+            }
+            if bytes.len() > 0 && bytes[bytes.len() - 1] != 10 {
+                n += 1
+            }
+            if binary { 0 } else { n }
+        }
+    } catch {
+        std.sys.IoError { .. } => 0,
+    }
+    changed_file(rel, "?", .None, lines, 0)
+}
+
+/// Everything that differs between `diff_base` and the working tree, from the merge base: commits
+/// landed on the base by others would otherwise show up inverted as changes of yours.
+pub fn git_file_status(st: ouid.State, path: str, diff_base: Option<str>, default_base: Option<str>) -> std.json.Value needs { ouid.Os } {
+    let main = main_branch(st, path)
+    let fallback: str = if default_base is .Some(d) && d.len() > 0 { d.clone() } else { main.clone() }
+    let base: str = if diff_base is .Some(d) && d.len() > 0 { d.clone() } else { fallback.clone() }
+    let .Some(branch) = git_line_at(st, path, ["rev-parse", "--abbrev-ref", "HEAD"]) else { return std.json.Value.Null }
+    let changed = git_at(st, path, ["diff", "--raw", "--numstat", "-z", "--merge-base", base.clone()])
+    let untracked = git_at(st, path, ["ls-files", "-z", "--others", "--exclude-standard"])
+    let ahead = git_line_at(st, path, ["rev-list", "--count", "$base..HEAD"]) ?? "0"
+    let untracked_files: Vec<std.json.Value> = []
+    if untracked.ok {
+        for rel in untracked.out.split(nul()) {
+            if rel.len() > 0 {
+                untracked_files.push(count_untracked(path, rel))
+            }
+        }
+    }
+    let o = std.json.object()
+    o.push("branch", ouid.text(branch))
+    o.push("mainBranch", ouid.text(main))
+    o.push("base", ouid.text(base))
+    o.push("defaultBase", ouid.text(fallback))
+    o.push("commitsAheadOfMain", ouid.int(parse_int(ahead) ?? 0))
+    o.push("changedFiles", ouid.list(if changed.ok { parse_raw_numstat(changed.out) } else { [] }))
+    o.push("untrackedFiles", ouid.list(move untracked_files))
+    o.finish()
+}
+
+/// Seconds as `2d`, `5h`, `1w`, `3mo`, `now`.
+pub fn format_age(seconds: i64) -> str {
+    let minutes = seconds / 60
+    let hours = minutes / 60
+    let days = hours / 24
+    if days / 30 > 0 { return "${days / 30}mo" }
+    if days / 7 > 0 { return "${days / 7}w" }
+    if days > 0 { return "${days}d" }
+    if hours > 0 { return "${hours}h" }
+    if minutes > 0 { return "${minutes}m" }
+    "now"
+}
+
+priv fn shortstat_number(text: str, word: str) -> i64 {
+    let at = text.find(word) ?? text.len()
+    if at == text.len() {
+        return 0
+    }
+    let before: str = text[0..at].trim().clone()
+    let space = before.split(" ")
+    let last: str = space.get_view(space.len() - 1).map { move s => s.to_owned() } ?? ""
+    let digits = last.split(",")
+    parse_int(digits.get_view(digits.len() - 1).map { move s => s.to_owned() } ?? "") ?? 0
+}
+
+pub fn git_dropdown_info(st: ouid.State, project_path: str) -> std.json.Value needs { ouid.Os } {
+    let .Some(branch) = git_line_at(st, project_path, ["rev-parse", "--abbrev-ref", "HEAD"]) else { return std.json.Value.Null }
+    let main = main_branch(st, project_path)
+    let ahead_behind = (git_line_at(st, project_path, ["rev-list", "--left-right", "--count", "HEAD...@{upstream}"]) ?? "0\t0").split("\t")
+    let short = git_line_at(st, project_path, ["diff", "--shortstat", "HEAD"]) ?? ""
+    let files = shortstat_number(short, " file")
+    let insertions = shortstat_number(short, " insertion")
+    let deletions = shortstat_number(short, " deletion")
+    let current = std.json.object()
+    current.push("branch", ouid.text(branch))
+    current.push("ahead", ouid.int(parse_int(ahead_behind.get_view(0).map { move s => s.to_owned() } ?? "") ?? 0))
+    current.push("behind", ouid.int(parse_int(ahead_behind.get_view(1).map { move s => s.to_owned() } ?? "") ?? 0))
+    if files == 0 && insertions == 0 && deletions == 0 {
+        current.push("uncommitted", std.json.Value.Null)
+    } else {
+        let u = std.json.object()
+        u.push("filesChanged", ouid.int(files))
+        u.push("insertions", ouid.int(insertions))
+        u.push("deletions", ouid.int(deletions))
+        current.push("uncommitted", u.finish())
+    }
+    let o = std.json.object()
+    o.push("current", current.finish())
+    o.push("recentBranches", ouid.list(recent_branches(st, project_path, branch, main)))
+    o.push("mainBranch", ouid.text(main))
+    o.finish()
+}
+
+priv fn recent_branches(st: ouid.State, project_path: str, current: str, main: str) -> Vec<std.json.Value> needs { ouid.Os } {
+    let limit: u64 = 5
+    let r = git_at(st, project_path, ["for-each-ref", "--sort=-committerdate", "--format=%(refname:short)|%(committerdate:unix)", "refs/heads/", "--count=${limit + 2}"])
+    let now = std.sys.Clock.wall().ns / 1000000000
+    let out: Vec<std.json.Value> = []
+    for line in r.out.trim().split("\n") {
+        let parts = line.split("|")
+        if parts.len() < 2 {
+            continue
+        }
+        let name: str = parts[0].clone()
+        if name.len() == 0 || name == current || name == main {
+            continue
+        }
+        if out.len() >= limit {
+            break
+        }
+        let ahead = parse_int(git_line_at(st, project_path, ["rev-list", "--count", "$main..$name"]) ?? "0") ?? 0
+        let o = std.json.object()
+        o.push("name", ouid.text(name))
+        o.push("commitsAhead", ouid.int(ahead))
+        o.push("lastCommitAge", ouid.text(format_age(now - (parse_int(parts[1]) ?? now))))
+        out.push(o.finish())
+    }
+    out
+}
+
+priv struct BaseRef {
+    git_ref: str,
+    branch: str,
+    remote: Option<str>,
+}
+
+pub fn diff_bases(st: ouid.State, project_path: str) -> std.json.Value needs { ouid.Os } {
+    let refs: Vec<BaseRef> = []
+    for line in (git_line_at(st, project_path, ["for-each-ref", "--format=%(refname:lstrip=2)", "refs/heads/"]) ?? "").split("\n") {
+        if line.len() > 0 {
+            refs.push(BaseRef { git_ref: line.clone(), branch: line.clone(), remote: .None })
+        }
+    }
+    let remotes: Vec<str> = []
+    for line in (git_line_at(st, project_path, ["for-each-ref", "--format=%(refname:lstrip=2)", "refs/remotes/"]) ?? "").split("\n") {
+        let slash = line.find("/") ?? line.len()
+        if line.len() == 0 || slash == line.len() {
+            continue
+        }
+        let remote: str = line[0..slash].clone()
+        if !remotes.contains(remote) {
+            remotes.push(remote.clone())
+        }
+        if !line.ends_with("/HEAD") {
+            refs.push(BaseRef { git_ref: line.clone(), branch: line[slash + 1..].clone(), remote: .Some(remote) })
+        }
+    }
+    refs.sort_by_key { r => "${r.branch}\t${r.git_ref}" }
+    let upstream = git_line_at(st, project_path, ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"])
+    let default_remote: std.json.Value = if upstream is .Some(u) && u.len() > 0 {
+        ouid.text(u.split("/")[0])
+    } else if remotes.contains("origin") {
+        ouid.text("origin")
+    } else if remotes.len() > 0 {
+        ouid.text(remotes[0])
+    } else {
+        std.json.Value.Null
+    }
+    let listed: Vec<std.json.Value> = []
+    for r in refs {
+        let o = std.json.object()
+        o.push("ref", ouid.text(r.git_ref))
+        o.push("branch", ouid.text(r.branch))
+        o.push("remote", if r.remote is .Some(m) { ouid.text(m) } else { std.json.Value.Null })
+        listed.push(o.finish())
+    }
+    let fetch_head = git_line_at(st, project_path, ["rev-parse", "--git-path", "FETCH_HEAD"]) ?? ""
+    let fetch_path = if std.path.is_abs(fetch_head) { fetch_head.clone() } else { std.path.join(project_path, fetch_head) }
+    let last_fetch: std.json.Value = try {
+        ouid.int(std.sys.Fs.stat(fetch_path)?.modified.ns / 1000000)
+    } catch {
+        std.sys.IoError { .. } => std.json.Value.Null,
+    }
+    let o = std.json.object()
+    o.push("refs", ouid.list(move listed))
+    o.push("upstream", if upstream is .Some(u) && u.len() > 0 { ouid.text(u) } else { std.json.Value.Null })
+    o.push("defaultRemote", default_remote)
+    o.push("lastFetch", last_fetch)
+    o.finish()
+}
+
+pub fn checkout(st: ouid.State, project_path: str, branch: str, create: bool) -> std.json.Value needs { ouid.Os } {
+    let args: Vec<str> = if create { ["checkout", "-b", branch.clone()] } else { ["checkout", branch.clone()] }
+    let r = git_at(st, project_path, args)
+    if r.ok {
+        return success()
+    }
+    if r.err.contains("Your local changes") {
+        return failure("Uncommitted changes would be overwritten. Commit or stash first.")
+    }
+    if create && r.err.contains("already exists") {
+        return failure("Branch '$branch' already exists")
+    }
+    if create && r.err.contains("is not a valid branch name") {
+        return failure("Invalid branch name")
+    }
+    if !create && r.err.contains("did not match any") {
+        return failure("Branch '$branch' not found")
+    }
+    failure(if create { "Failed to create branch" } else { "Checkout failed" })
+}
+
+priv fn merged(branch: str) -> std.json.Value {
+    obj2("success", ouid.flag(true), "mergedBranch", ouid.text(branch))
+}
+
+/// Checks out main and merges the current branch into it, going back where it was if that fails.
+pub fn merge_into_main(st: ouid.State, project_path: str) -> std.json.Value needs { ouid.Os } {
+    let .Some(current) = git_line_at(st, project_path, ["rev-parse", "--abbrev-ref", "HEAD"]) else { return failure("Not a git repository") }
+    let main = main_branch(st, project_path)
+    if current == main {
+        return failure("Already on main branch")
+    }
+    let status = git_at(st, project_path, ["status", "--porcelain"])
+    if !status.ok {
+        return failure("Failed to check git status")
+    }
+    if status.out.len() > 0 {
+        return failure("Uncommitted changes. Commit or stash first.")
+    }
+    let co = git_at(st, project_path, ["checkout", main.clone()])
+    if !co.ok {
+        return failure(if co.err.contains("Your local changes") { "Uncommitted changes would be overwritten" } else { "Failed to checkout $main" })
+    }
+    let m = git_at(st, project_path, ["merge", current.clone()])
+    if m.ok {
+        return merged(current)
+    }
+    let conflicts = conflicted_files(st, project_path)
+    let _ = git_at(st, project_path, ["merge", "--abort"])
+    let _ = git_at(st, project_path, ["checkout", current.clone()])
+    merge_failed(conflicts)
+}
+
+priv fn conflicted_files(st: ouid.State, project_path: str) -> Vec<str> needs { ouid.Os } {
+    let files: Vec<str> = []
+    for line in (git_line_at(st, project_path, ["diff", "--name-only", "--diff-filter=U"]) ?? "").split("\n") {
+        if line.len() > 0 {
+            files.push(line.clone())
+        }
+    }
+    files
+}
+
+priv fn merge_failed(conflicts: Vec<str>) -> std.json.Value {
+    if conflicts.len() == 0 {
+        return failure("Merge failed")
+    }
+    with_field(failure("Merge conflicts. Resolve manually."), "conflictFiles", ouid.texts(conflicts))
+}
+
+/// `@@ -1,3 +1,4 @@` and the lines under it, numbered on each side.
+pub fn parse_diff(output: str) -> Vec<std.json.Value> {
+    let hunks: Vec<std.json.Value> = []
+    let header: str = ""
+    let lines: Vec<std.json.Value> = []
+    let in_hunk = false
+    let old_line: i64 = 0
+    let new_line: i64 = 0
+    for line in output.split("\n") {
+        if line.starts_with("@@") {
+            let minus = line.find(" -") ?? line.len()
+            let plus = line.find(" +") ?? line.len()
+            if minus == line.len() || plus == line.len() {
+                continue
+            }
+            if in_hunk {
+                hunks.push(obj2("header", ouid.text(header), "lines", ouid.list(std.mem.take(mut lines))))
+            }
+            header = line.clone()
+            old_line = parse_int(line[minus + 2..].clone()) ?? 0
+            new_line = parse_int(line[plus + 2..].clone()) ?? 0
+            in_hunk = true
+            continue
+        }
+        if !in_hunk {
+            continue
+        }
+        let content: str = if line.len() > 0 { line[1..].clone() } else { "" }
+        let o = std.json.object()
+        if line.starts_with("+") && !line.starts_with("+++") {
+            o.push("type", ouid.text("addition"))
+            o.push("content", ouid.text(content))
+            o.push("newLineNo", ouid.int(new_line))
+            new_line += 1
+        } else if line.starts_with("-") && !line.starts_with("---") {
+            o.push("type", ouid.text("deletion"))
+            o.push("content", ouid.text(content))
+            o.push("oldLineNo", ouid.int(old_line))
+            old_line += 1
+        } else if line.starts_with(" ") {
+            o.push("type", ouid.text("context"))
+            o.push("content", ouid.text(content))
+            o.push("oldLineNo", ouid.int(old_line))
+            o.push("newLineNo", ouid.int(new_line))
+            old_line += 1
+            new_line += 1
+        } else {
+            continue
+        }
+        lines.push(o.finish())
+    }
+    if in_hunk {
+        hunks.push(obj2("header", ouid.text(header), "lines", ouid.list(move lines)))
+    }
+    hunks
+}
+
+priv fn is_binary_diff(output: str) -> bool {
+    if output.contains("GIT binary patch") {
+        return true
+    }
+    for line in output.split("\n") {
+        if line.starts_with("Binary files ") && line.ends_with(" differ") {
+            return true
+        }
+    }
+    false
+}
+
+/// One file's diff from the `git diff` arguments given. `--no-index` exits 1 to mean the two
+/// differ, so with `quiet` its output is taken whatever the exit.
+priv fn read_file_diff(st: ouid.State, dir: str, file: str, args: Vec<str>, quiet: bool) -> std.json.Value needs { ouid.Os } {
+    let full: Vec<str> = ["diff"]
+    for a in args {
+        full.push(a.clone())
+    }
+    let r = git_at(st, dir, full)
+    if (!r.ok && !quiet) || r.out.trim().len() == 0 {
+        return std.json.Value.Null
+    }
+    let o = std.json.object()
+    o.push("path", ouid.text(file))
+    o.push("hunks", ouid.list(parse_diff(r.out)))
+    o.push("binary", ouid.flag(is_binary_diff(r.out)))
+    o.finish()
+}
+
+priv fn context_args(context: Option<i64>) -> Vec<str> {
+    if context is .Some(n) { ["-U$n"] } else { [] }
+}
+
+pub fn file_diff(st: ouid.State, project_path: str, file: str, context: Option<i64>, untracked: bool) -> std.json.Value needs { ouid.Os } {
+    let args = context_args(context)
+    if untracked {
+        args.push("--no-index")
+        args.push("/dev/null")
+        args.push(file.clone())
+        return read_file_diff(st, project_path, file, args, true)
+    }
+    args.push("HEAD")
+    args.push("--")
+    args.push(file.clone())
+    read_file_diff(st, project_path, file, args, false)
+}
+
+/// One file under the comparison `git_file_status` lists. A rename needs `old_path`: git pairs
+/// the two sides only when both are in the pathspec.
+pub fn worktree_file_diff(st: ouid.State, git_path: str, base: str, file: str, old_path: Option<str>, context: Option<i64>) -> std.json.Value needs { ouid.Os } {
+    let args = context_args(context)
+    args.push("--merge-base")
+    args.push(base.clone())
+    args.push("--")
+    args.push(file.clone())
+    if old_path is .Some(p) && p != file {
+        args.push(p.clone())
+    }
+    read_file_diff(st, git_path, file, args, false)
+}
+
+pub fn worktree_diff(st: ouid.State, project_path: str, branch: str, target: Option<str>) -> std.json.Value needs { ouid.Os } {
+    let base: str = if target is .Some(t) && t.len() > 0 { t.clone() } else { main_branch(st, project_path) }
+    let stats: Map<str, (i64, i64)> = Map.new()
+    let insertions: i64 = 0
+    let deletions: i64 = 0
+    for line in (git_line_at(st, project_path, ["diff", "--numstat", "$base...$branch"]) ?? "").split("\n") {
+        let parts = line.split("\t")
+        if parts.len() >= 3 {
+            let a = count(parts[0])
+            let d = count(parts[1])
+            stats.insert(parts[2].clone(), (a, d))
+            insertions += a
+            deletions += d
+        }
+    }
+    let names = git_at(st, project_path, ["diff", "--name-status", "$base...$branch"])
+    if !names.ok {
+        return std.json.Value.Null
+    }
+    let files: Vec<std.json.Value> = []
+    for line in names.out.trim().split("\n") {
+        let parts = line.split("\t")
+        if parts.len() < 2 || parts[0].len() == 0 {
+            continue
+        }
+        let status: str = parts[0][0..1].clone()
+        let renamed = status == "R" && parts.len() >= 3
+        let file: str = if renamed { parts[2].clone() } else { parts[1].clone() }
+        let (a, d) = stats.get_view(file.clone()).map { move c => c.to_owned() } ?? (0, 0)
+        files.push(changed_file(file, status, if renamed { .Some(parts[1].clone()) } else { .None }, a, d))
+    }
+    let o = std.json.object()
+    o.push("filesChanged", ouid.number(files.len()))
+    o.push("insertions", ouid.int(insertions))
+    o.push("deletions", ouid.int(deletions))
+    o.push("files", ouid.list(move files))
+    o.finish()
+}
+
+/// The refs recorded when the task started that have since moved other than through git on this
+/// computer. Every move git makes is in the ref's reflog, which a sandbox cannot write, so a tip
+/// the reflog's entries lead to from the recorded SHA was moved by git.
+priv fn refs_moved_outside_git(project_path: str, recorded: std.json.Value) -> Vec<str> needs { ouid.Os } {
+    let moved: Vec<str> = []
+    let .Some(common) = main_git_dir(project_path) else { return moved }
+    let .Object { keys, values } = recorded else { return moved }
+    for i in 0..keys.len() {
+        let name = keys.get(i)
+        let from = values.get(i).as_str() ?? ""
+        let .Some(tip) = git_line(project_path, ["rev-parse", "--verify", "--quiet", name.clone()]) else { continue }
+        if tip == from {
+            continue
+        }
+        let log = std.sys.Fs.read_text(std.path.join(std.path.join(common, "logs"), name)) catch { _ => "" }
+        let reached: Vec<str> = [from.clone()]
+        for entry in log.split("\n") {
+            let shas = entry.split(" ")
+            if shas.len() >= 2 && reached.contains(shas[0]) {
+                reached.push(shas[1].clone())
+            }
+        }
+        if !reached.contains(tip) {
+            moved.push(name.clone())
+        }
+    }
+    moved
+}
+
+priv fn short_ref(name: str) -> str {
+    if name.starts_with("refs/heads/") { name[11..].clone() } else if name.starts_with("refs/remotes/") { name[13..].clone() } else { name.clone() }
+}
+
+/// The branch name without a trailing timestamp, its hyphens as spaces.
+priv fn squash_message(branch: str) -> str {
+    let dash = after_last(branch, 45)
+    let tail: str = branch[dash..].clone()
+    let digits = tail.len() >= 10 && parse_int(tail).is_some() && "${parse_int(tail) ?? 0}".len() == tail.len()
+    let stem: str = if digits && dash > 0 { branch[0..dash - 1].clone() } else { branch.clone() }
+    stem.replace("-", " ")
+}
+
+/// Squash-merges the task's branch into its target, refusing when the target moved behind
+/// git's back since the task started.
+pub fn merge_worktree_branch(st: ouid.State, project_path: str, branch: str, message: Option<str>, target: Option<str>) -> std.json.Value needs { ouid.Os } {
+    let merge_to: str = if target is .Some(t) && t.len() > 0 { t.clone() } else { main_branch(st, project_path) }
+    let task = ouid.db.tasks.by_branch(st.db, project_path, branch) catch { ouid.db.DbError { .. } => .None }
+    if task is .Some(t) && t.protected_refs is .Some(json) {
+        let moved = refs_moved_outside_git(project_path, std.json.Value.parse(json) ?? std.json.Value.Null)
+        if moved.len() > 0 {
+            let names: Vec<str> = []
+            for m in moved {
+                names.push(short_ref(m))
+            }
+            let pronoun = if moved.len() > 1 { "them" } else { "it" }
+            return failure("${std.text.join(names, " and ")} moved since this task started, and not by git on this computer. Check $pronoun before merging.")
+        }
+    }
+    let status = git_at(st, project_path, ["status", "--porcelain"])
+    if !status.ok {
+        return failure("Failed to check git status")
+    }
+    if status.out.len() > 0 {
+        return failure("Uncommitted changes in main repo. Commit or stash first.")
+    }
+    let .Some(current) = git_line_at(st, project_path, ["rev-parse", "--abbrev-ref", "HEAD"]) else { return failure("Not a git repository") }
+    if current != merge_to {
+        let co = git_at(st, project_path, ["checkout", merge_to.clone()])
+        if !co.ok {
+            return failure(if co.err.contains("Your local changes") { "Uncommitted changes would be overwritten" } else { "Failed to checkout $merge_to" })
+        }
+    }
+    let squash = git_at(st, project_path, ["merge", "--squash", branch.clone()])
+    let commit = if squash.ok {
+        git_at(st, project_path, ["commit", "-m", if message is .Some(m) && m.len() > 0 { m.clone() } else { squash_message(branch) }])
+    } else {
+        squash
+    }
+    if commit.ok {
+        return merged(branch.clone())
+    }
+    let conflicts = conflicted_files(st, project_path)
+    if !git_at(st, project_path, ["merge", "--abort"]).ok {
+        let _ = git_at(st, project_path, ["reset", "--hard", "HEAD"])
+    }
+    if current != merge_to {
+        let _ = git_at(st, project_path, ["checkout", current.clone()])
+    }
+    merge_failed(conflicts)
+}
+
+/// Merges the task's branch into its merge target, once its worktree has nothing uncommitted.
+pub fn ship_worktree(st: ouid.State, project_path: str, branch: str, message: Option<str>) -> std.json.Value needs { ouid.Os } {
+    if worktree_for_branch(st.paths.worktrees, project_path, branch) is .Some(w) {
+        let status = git_at(st, w, ["status", "--porcelain"])
+        if status.ok && status.out.trim().len() > 0 {
+            return failure("Uncommitted changes in worktree. Commit or stash first.")
+        }
+    }
+    let task = ouid.db.tasks.by_branch(st.db, project_path, branch) catch { ouid.db.DbError { .. } => .None }
+    let target: Option<str> = if task is .Some(t) { t.merge_target.clone() } else { .None }
+    merge_worktree_branch(st, project_path, branch, message, target)
+}
+
+pub fn list_branches(st: ouid.State, project_path: str) -> std.json.Value needs { ouid.Os } {
+    let main = main_branch(st, project_path)
+    let out: Vec<std.json.Value> = []
+    for name in (git_line_at(st, project_path, ["for-each-ref", "--sort=-committerdate", "--format=%(refname:short)", "refs/heads/"]) ?? "").split("\n") {
+        let n: str = name.trim().clone()
+        if n.len() > 0 {
+            out.push(obj2("name", ouid.text(n), "isMain", ouid.flag(n == main)))
+        }
+    }
+    ouid.list(move out)
+}

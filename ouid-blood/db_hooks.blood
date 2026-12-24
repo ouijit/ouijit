@@ -1,0 +1,97 @@
+namespace ouid.db.hooks
+
+/// The hook types whose terminal can run in a sandbox; the others always run
+/// on the host. Matches `SANDBOXABLE_HOOK_TYPES` in `src/sandbox/types.ts`.
+pub const SANDBOXABLE_HOOK_TYPES: [str; 4] = ["start", "continue", "review", "done"]
+priv const SANDBOX_PROVIDER_IDS: [str; 3] = ["none", "nono", "custom"]
+
+pub fn is_sandbox_provider_id(id: str) -> bool {
+    listed(SANDBOX_PROVIDER_IDS, id)
+}
+
+priv fn listed(names: [str], name: str) -> bool {
+    for n in names {
+        if n == name { return true }
+    }
+    false
+}
+
+pub struct HookRow {
+    pub id: str
+    pub project_path: str
+    pub r#type: str
+    pub name: str
+    pub command: str
+    pub description: Option<str>
+    pub restart_if_running: bool
+    pub sandbox: Option<str>
+}
+
+pub struct Hook {
+    pub id: Option<str> = .None
+    pub r#type: str
+    pub name: str
+    pub command: str
+    pub description: Option<str> = .None
+    pub restart_if_running: bool = false
+    pub sandbox: Option<str> = .None
+}
+
+priv fn from_row(r: ouid.db.Row) -> HookRow {
+    HookRow {
+        id: r.text("id") ?? ""
+        project_path: r.text("project_path") ?? ""
+        r#type: r.text("type") ?? ""
+        name: r.text("name") ?? ""
+        command: r.text("command") ?? ""
+        description: r.text("description")
+        restart_if_running: r.int("restart_if_running") == .Some(1)
+        sandbox: r.text("sandbox")
+    }
+}
+
+pub fn for_project(db: ouid.db.Db, project_path: str) -> Vec<HookRow> needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    let rows: Vec<HookRow> = []
+    for r in db.query("SELECT * FROM hooks WHERE project_path = ? ORDER BY type", [.Text(project_path.clone())])? {
+        rows.push(from_row(r))
+    }
+    rows
+}
+
+pub fn by_type(db: ouid.db.Db, project_path: str, hook_type: str) -> Option<HookRow> needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    let r = db.get("SELECT * FROM hooks WHERE project_path = ? AND type = ?", [.Text(project_path.clone()), .Text(hook_type.clone())])?
+    if r is .Some(row) { .Some(from_row(row)) } else { .None }
+}
+
+/// Saves the project's hook of this type, replacing the one it had, and adds
+/// the project if it is not yet known. A sandbox is kept only on a hook type
+/// that can run in one, and only if it names a known provider.
+pub fn save(db: ouid.db.Db, project_path: str, hook: Hook) -> HookRow needs { ouid.db.Sqlite, std.sys.Random } fails { ouid.db.DbError, std.os.Errno } {
+    ouid.db.projects.ensure(db, project_path)?
+    let id = if hook.id is .Some(given) { given.clone() } else { std.Uuid.v4()?.text() }
+    let sandbox: ouid.db.Sql = if hook.sandbox is .Some(s) && listed(SANDBOXABLE_HOOK_TYPES, hook.r#type) && is_sandbox_provider_id(s) {
+        .Text(s.clone())
+    } else {
+        .Null
+    }
+    let _ = db.run(
+        "INSERT INTO hooks (id, project_path, type, name, command, description, restart_if_running, sandbox) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(project_path, type) DO UPDATE SET id = excluded.id, name = excluded.name, command = excluded.command, description = excluded.description, restart_if_running = excluded.restart_if_running, sandbox = excluded.sandbox",
+        [
+            .Text(id),
+            .Text(project_path.clone()),
+            .Text(hook.r#type.clone()),
+            .Text(hook.name.clone()),
+            .Text(hook.command.clone()),
+            ouid.db.Sql.text_or_null(hook.description),
+            .Int(if hook.restart_if_running { 1 } else { 0 }),
+            sandbox,
+        ],
+    )?
+    let saved = by_type(db, project_path, hook.r#type)?
+    let .Some(row) = saved else { fail ouid.db.DbError { code: 0, message: "hook vanished after saving" } }
+    row
+}
+
+pub fn delete_by_type(db: ouid.db.Db, project_path: str, hook_type: str) needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    let _ = db.run("DELETE FROM hooks WHERE project_path = ? AND type = ?", [.Text(project_path.clone()), .Text(hook_type.clone())])?
+}

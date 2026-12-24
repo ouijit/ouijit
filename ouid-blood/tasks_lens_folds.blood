@@ -1,0 +1,100 @@
+namespace ouid.tasks
+
+// What a reader has folded away in a worktree's diff, as `src/diffFoldService.ts` keeps it. A
+// mark on a file holds only while the file is as it was when marked, and anything under a lens
+// part only while that writing of the lens is stored for one of the worktree's comparisons.
+
+/// What git diffs: a symlink's target rather than what it points at, a file's executable bit with
+/// its bytes, a deletion as `absent` and a directory (a submodule) as one. None when it cannot be
+/// read otherwise, which says nothing about whether it changed.
+priv fn content_hash(worktree: str, file: str) -> Option<str> needs { ouid.Os } {
+    let at = std.path.join(worktree, file)
+    try {
+        let s = std.sys.Fs.stat(at)?
+        let data = std.bytes.Bytes.new()
+        match s.kind {
+            .Dir => return .Some("directory"),
+            .Symlink => {
+                data.push_str("symlink\u{0}")
+                data.push_str(std.sys.Fs.read_link(at)?)
+            },
+            .File => {
+                data.push_str(if (s.mode & 64u16) != 0 { "executable\u{0}" } else { "file\u{0}" })
+                data.push_bytes(std.sys.Fs.read(at)?)
+            },
+            .Other => return .None,
+        }
+        let hex: str = ""
+        std.enc.push_hex_in(mut hex, std.crypto.sha1(data.view_of()), 20, std.enc.Case.Lower)
+        .Some(hex)
+    } catch {
+        std.sys.IoError { kind, .. } => if kind is .NotFound || kind is .NotDir { .Some("absent") } else { .None },
+    }
+}
+
+priv fn live_writings(st: ouid.State, worktree: str) -> Vec<str> needs { ouid.Os } fails { ouid.db.DbError } {
+    let out: Vec<str> = []
+    for body in lens_groups_under(st.db, "wt:$worktree:")? {
+        let groups = stored_lens_groups(body)
+        if !groups.is_null() { out.push(writing_of(groups)) }
+    }
+    out
+}
+
+/// Releases every mark that no longer holds and answers the ids of those that do. `hashed` false
+/// skips rereading the files: an edit is released by the list that follows the diff changing.
+priv fn sweep_folds(st: ouid.State, worktree: str, live: Vec<str>, hashed: bool) -> std.json.Value needs { ouid.Os } fails { ouid.db.DbError } {
+    let hashes: Map<str, Option<str>> = Map.new()
+    let held: Vec<str> = []
+    let gone: Vec<str> = []
+    for row in fold_rows(st.db, worktree)? {
+        let hash: Option<str> = match row.path {
+            .Some(p) if hashed => {
+                if !hashes.contains(p) { hashes.insert(p.clone(), content_hash(worktree, p)) }
+                hashes.lookup(p) ?? .None
+            },
+            _ => .None,
+        }
+        let lens_live = row.lens.is_empty() || live.contains(row.lens)
+        let unchanged = match hash {
+            .None => true,
+            .Some(h) => row.content_hash == .Some(h),
+        }
+        if lens_live && unchanged { held.push(row.id.clone()) } else { gone.push(row.id.clone()) }
+    }
+    apply_folds(st.db, worktree, gone, [])?
+    ouid.texts(held)
+}
+
+pub fn folds_in_diff(st: ouid.State, worktree: str) -> std.json.Value needs { ouid.Os } fails { ouid.db.DbError } {
+    let live = live_writings(st, worktree)?
+    // A worktree moved to the trash would read every marked file as deleted.
+    sweep_folds(st, worktree, live, std.sys.Fs.exists(worktree) ?? false)?
+}
+
+pub fn set_diff_folds(st: ouid.State, worktree: str, changes: std.json.Value) -> std.json.Value needs { ouid.Os } fails { ouid.db.DbError } {
+    let live = live_writings(st, worktree)?
+    let removed: Vec<str> = []
+    let added: Vec<FoldRow> = []
+    for i in 0..changes.len() {
+        let change = ouid.arg(changes, i)
+        let id = ouid.field_str(change, "id") ?? ""
+        if ouid.field_bool(change, "folded") != .Some(true) {
+            removed.push(id)
+            continue
+        }
+        let writing: str = id.split(":")[0].clone()
+        let file = ouid.field_str(change, "file")
+        added.push(FoldRow {
+            id: id.clone(),
+            lens: if live.contains(writing) { writing } else { "" },
+            path: file.clone(),
+            content_hash: match file {
+                .Some(f) => content_hash(worktree, f),
+                .None => .None,
+            },
+        })
+    }
+    apply_folds(st.db, worktree, removed, added)?
+    sweep_folds(st, worktree, live, false)?
+}

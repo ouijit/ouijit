@@ -1,0 +1,21 @@
+namespace ouid.analysis
+
+test "numstat's rename notations carry a file's history to its new path" {
+    assert parse_rename_path("src/{a => b}/f.ts") == ("src/b/f.ts", Option<str>.Some("src/a/f.ts"))
+    assert parse_rename_path("src/{ => deep}/f.ts") == ("src/deep/f.ts", Option<str>.Some("src/f.ts"))
+    assert parse_rename_path("old name.ts => new.ts") == ("new.ts", Option<str>.Some("old name.ts"))
+    assert parse_rename_path("{x}.ts") == ("{x}.ts", Option<str>.None)
+
+    let log = "\u{1}c2\u{2}1766448000\u{2}b@x\u{2}B\n\n3\t1\tsrc/{a => b}/f.ts\n-\t-\tlogo.png\n\u{1}c1\u{2}1766400000\u{2}a@x\u{2}A\n\n5\t0\tsrc/a/f.ts\n2\t0\tlogo.png\n"
+    let commits = parse_log(log)
+    assert commits.len() == 2 && commits[0].files[1].added == 0
+    let oldest_first: Vec<Commit> = [commits[1].clone(), commits[0].clone()]
+    let m = Model.new()
+    fold_commits(mut m, oldest_first)
+    assert m.files.keys_view() == ["logo.png", "src/b/f.ts"]
+    let f = m.files.values_view()[1]
+    assert f.commits == 2 && f.added == 8 && f.deleted == 1
+    assert m.couplings.lookup(pair_key("logo.png", "src/b/f.ts")) == .Some(2)
+    assert m.authors.lookup("src/b/f.ts") is .Some(authors) && authors.len() == 2
+    assert m.dirs.keys_view() == ["src", "src/a", "src/b"]
+}

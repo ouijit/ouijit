@@ -1,0 +1,117 @@
+namespace ouid.hooks
+
+// What the window is told after a route changes something, as `runApi` in `src/api/router.ts`
+// pushes it. The core calls `changed` after a 200; a route that answers `.Later`, or has pushes of
+// its own that must follow this one, calls it itself, and the core's call is then a no-op.
+
+pub fn changed(mut st: ouid.State, req: ouid.Request) needs { ouid.Os } {
+    if !req.path.starts_with("/api/") || !mutating("${req.method} ${req.route}") {
+        return
+    }
+    if st.hooks.told == .Some((req.call.fd, req.call.serial)) {
+        return
+    }
+    st.hooks.told = .Some((req.call.fd, req.call.serial))
+    let project = req.query_value("project") ?? ""
+    let resource: str = if req.segments.len() > 0 { req.segments[0].clone() } else { "" }
+    let o = std.json.object()
+    o.push("project", ouid.text(project))
+    o.push("action", ouid.text("${req.method} ${req.path}"))
+    o.push("resource", ouid.text(resource))
+    o.push("ts", ouid.number((std.sys.Clock.wall().ns / 1000000).to_u64()))
+    st.push("cli-change", [o.finish()])
+    if resource == "themes" {
+        st.push("cli:theme-changed", [])
+    }
+    if resource == "chat-settings" {
+        st.push("cli:chat-settings-changed", [])
+    }
+    if resource == "project-lenses" || resource == "lens-agent" {
+        st.push("lens:list-changed", [ouid.text(project)])
+    }
+}
+
+priv fn mutating(key: str) -> bool {
+    for k in MUTATING_ROUTES {
+        if k == key { return true }
+    }
+    false
+}
+
+/// The routes `src/api/router.ts` marks mutating.
+priv const MUTATING_ROUTES: [str; 74] = [
+    "POST tasks",
+    "POST tasks/start",
+    "POST tasks/:number/start",
+    "PATCH tasks/:number/status",
+    "PATCH tasks/:number/name",
+    "PATCH tasks/:number/description",
+    "PATCH tasks/:number/merge-target",
+    "DELETE tasks/:number",
+    "POST tasks/:number/restore",
+    "PUT hooks/:type",
+    "DELETE hooks/:type",
+    "PUT task-opening",
+    "PUT chat-hooks/:type",
+    "DELETE chat-hooks/:type",
+    "PUT worktree-settings",
+    "PUT lens-agent",
+    "POST project-lenses",
+    "PUT project-lenses/:lens",
+    "DELETE project-lenses/:lens",
+    "PUT sandbox-settings",
+    "POST terminals",
+    "DELETE terminals/:ptyId",
+    "POST terminals/:ptyId/paste",
+    "POST terminals/:ptyId/diff",
+    "DELETE terminals/:ptyId/diff",
+    "POST terminals/:ptyId/tags",
+    "DELETE terminals/:ptyId/tags/:tag",
+    "DELETE terminals/:ptyId/tags",
+    "POST chats/:id/restore",
+    "POST chats",
+    "POST chats/:id/messages",
+    "POST chats/:id/requests/:requestId",
+    "PUT chat-settings",
+    "POST machines",
+    "POST machines/:name/:action",
+    "PATCH machines/:name",
+    "DELETE machines/:name",
+    "PUT following/tasks/:number",
+    "DELETE following/tasks/:number",
+    "PUT following/chats/:id",
+    "DELETE following/chats/:id",
+    "POST chats/:id/interrupt",
+    "POST projects",
+    "POST projects/add",
+    "PUT projects/icon",
+    "DELETE projects/icon",
+    "POST automations",
+    "PATCH automations/:id",
+    "DELETE automations/:id",
+    "POST automations/:id/create",
+    "POST automations/:id/pause",
+    "POST automations/:id/dismiss",
+    "POST automations/:id/resume",
+    "POST automations/:id/run",
+    "POST automations/:id/trigger",
+    "POST automations/:id/secret",
+    "PUT scripts/:id",
+    "DELETE scripts/:id",
+    "PUT themes/preference",
+    "PUT themes/custom/:id",
+    "DELETE themes/custom/:id",
+    "POST pulls/:pr/link",
+    "POST issues/:issue/link",
+    "POST pulls/:pr/drafts",
+    "DELETE pulls/:pr/drafts/:id",
+    "PUT pulls/:pr/lens",
+    "DELETE pulls/:pr/lens",
+    "POST linear/issues/:id/link",
+    "POST linear/issues/:id/drafts",
+    "DELETE linear/issues/:id/drafts/:draftId",
+    "POST panels/:ptyId/focus",
+    "POST panels/:ptyId/hide",
+    "POST panels/:ptyId/close",
+    "POST panels/:ptyId/:kind",
+]

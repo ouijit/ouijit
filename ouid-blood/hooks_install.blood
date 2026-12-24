@@ -1,0 +1,83 @@
+namespace ouid.hooks
+
+// What ouid installs under ~/.config at start, as `installWrapper` in `src/hookServer.ts` does: the
+// agent wrappers that report status through `ouijit-hook`, the CLI references the agents read,
+// shell integration, and a copy of the `ouijit` command, which never moves so a sandbox can be
+// granted it.
+
+pub struct WrapperFile {
+    pub path: str,
+    pub mode: u32,
+    pub text: str,
+    /// The file is `text` followed by the whole CLI reference.
+    pub then_reference: bool,
+}
+
+pub fn config_dir() -> str needs { ouid.Os } {
+    std.path.join(std.sys.Env.var("HOME") ?? "/", ".config")
+}
+
+pub fn install_wrappers(st: ouid.State) needs { ouid.Os } {
+    let config = config_dir()
+    for f in WRAPPER_FILES {
+        let file = std.path.join(config, f.path)
+        std.sys.Fs.make_dir_all(std.path.parent(file) ?? config) ?? ()
+        let text: str = f.text.clone()
+        if f.then_reference {
+            text.push(CLI_REFERENCE)
+        }
+        let written = try {
+            std.sys.Fs.write_atomic(file, std.bytes.of_str(text))?
+            true
+        } catch {
+            std.sys.IoError { .. } => false,
+        }
+        if !written {
+            st.warn("failed to install wrapper", ouid.object1("file", ouid.text(file)))
+        }
+        ouid.chmod(file, f.mode)
+    }
+    let bin = wrapper_bin_dir()
+    let cli = find_on([std.path.join(st.paths.resources, "bin"), std.path.join(st.paths.app_resources, "bin")], "ouijit")
+    if cli is .Some(source) {
+        install_executable(st, link_target(source), std.path.join(bin, "ouijit"))
+    } else {
+        st.warn("failed to install wrapper", ouid.object1("error", ouid.text("No ouijit in this build")))
+    }
+    let bundled_nono = find_on([std.path.join(st.paths.resources, "bin"), std.path.join(st.paths.app_resources, "bin")], "nono")
+    if bundled_nono is .Some(source) {
+        install_executable(st, source, std.path.join(bin, "nono"))
+    } else {
+        std.sys.Fs.remove(std.path.join(bin, "nono")) ?? ()
+    }
+}
+
+/// A copy of `source` at `dest` unless the same one is there, written beside it and renamed over
+/// it, so a session running the old one keeps it whole and the next run gets the new one. The
+/// copy keeps the source's time, which is how the next start tells it is the same.
+priv fn install_executable(st: ouid.State, source: str, dest: str) needs { ouid.Os } {
+    let source_stat: Option<std.sys.Stat> = try { .Some(std.sys.Fs.stat(source)?) } catch { std.sys.IoError { .. } => .None }
+    let .Some(from) = source_stat else { return }
+    let dest_stat: Option<std.sys.Stat> = try { .Some(std.sys.Fs.stat(dest)?) } catch { std.sys.IoError { .. } => .None }
+    if dest_stat is .Some(there) {
+        let apart = if there.modified.ns > from.modified.ns { there.modified.ns - from.modified.ns } else { from.modified.ns - there.modified.ns }
+        if there.len == from.len && apart < 2000000 {
+            return
+        }
+    }
+    let partial = "$dest.${st.pid}.partial"
+    let copied = try {
+        let _ = std.sys.Fs.copy_file(source, partial)?
+        true
+    } catch {
+        std.sys.IoError { .. } => false,
+    }
+    if !copied {
+        st.warn("failed to install wrapper", ouid.object1("file", ouid.text(dest)))
+        return
+    }
+    ouid.chmod(partial, 0o755)
+    let at = std.os.Timespec { sec: from.modified.ns / 1000000000, nsec: from.modified.ns % 1000000000 }
+    std.os.utimens(partial, std.os.FileTimes { access: at, modified: at }, 0) ?? ()
+    let _ = std.os.Libc.rename(partial, dest) ?? 0
+}

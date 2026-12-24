@@ -1,0 +1,393 @@
+namespace ouid.window
+
+// Cloning a GitHub repo into a new project, as `src/repoCloner.ts` and
+// `src/services/cloneRegistry.ts` do on this machine: a clone occupies the path its project will
+// have, reports git's progress, and is registered as a project once it lands.
+
+priv const STDERR_TAIL: u64 = 8192
+
+priv const KILL_GRACE_MS: u64 = 2000
+
+pub struct Clone {
+    pub job: std.json.Value,
+    pub identity: std.json.Value,
+    pub parent: str,
+    pub staging: str,
+    pub child: Option<u64>,
+    pub canceled: bool,
+    pub tail: str,
+    pub carry: str,
+    /// What this attempt wrote to stderr, which names why it failed.
+    pub err: str,
+    /// The clones still to try, in order, should this one fail.
+    pub fallbacks: Vec<Vec<str>>,
+    pub env: Vec<str>,
+    pub via_gh: bool,
+    pub remote: bool,
+}
+
+priv fn home() -> str needs { ouid.Os } {
+    std.sys.Env.var("HOME") ?? "/"
+}
+
+pub fn default_projects_dir(st: ouid.State) -> str needs { ouid.Os } {
+    let configured = (ouid.db.settings.get(st.db, "projects:folder") ?? .None) ?? ""
+    if configured.starts_with("/") { configured } else { std.path.join(home(), "Ouijit/projects") }
+}
+
+priv fn slug(identity: std.json.Value) -> str {
+    "${ouid.field_str(identity, "owner") ?? ""}/${ouid.field_str(identity, "repo") ?? ""}"
+}
+
+priv fn clone_jobs(st: ouid.State) -> std.json.Value {
+    let out: Vec<std.json.Value> = []
+    for k in st.window.clones.keys_view() {
+        if st.window.clones.get_view(k) is .Some(c) {
+            out.push(c.job.clone())
+        }
+    }
+    ouid.list(move out)
+}
+
+priv fn publish_clones(mut st: ouid.State) needs { ouid.Os } {
+    let jobs = clone_jobs(st)
+    st.push("clone:changed", [jobs, ouid.text(home())])
+}
+
+priv fn start_result(ok_: bool, project_or_error: str) -> std.json.Value {
+    let o = std.json.object()
+    o.push("success", ouid.flag(ok_))
+    o.push(if ok_ { "projectPath" } else { "error" }, ouid.text(project_or_error))
+    o.finish()
+}
+
+pub fn clone_call(mut st: ouid.State, channel: str, args: std.json.Value) -> std.json.Value needs { ouid.Os } {
+    if channel == "clone:list" {
+        return clone_jobs(st)
+    }
+    let project = ouid.arg_str(args, 0) ?? ""
+    if channel == "clone:cancel" {
+        cancel_clone(mut st, project)
+        return std.json.Value.Null
+    }
+    if channel == "clone:retry" {
+        let .Some(c) = st.window.clones.get_view(project) else { return start_result(false, "That clone is no longer listed") }
+        if ouid.field_str(c.job, "status") != .Some("failed") {
+            return start_result(false, "That clone is still running")
+        }
+        let options = std.json.object()
+        options.push("repo", c.identity.clone())
+        options.push("parentDir", ouid.text(c.parent))
+        return start_clone(mut st, options.finish(), project)
+    }
+    start_clone(mut st, ouid.arg(args, 0), "")
+}
+
+pub fn start_clone(mut st: ouid.State, options: std.json.Value, replacing: str) -> std.json.Value needs { ouid.Os } {
+    let identity = ouid.field(options, "repo")
+    let name = ouid.field_str(identity, "repo") ?? ""
+    let parent = ouid.field_str(options, "parentDir") ?? default_projects_dir(st)
+    if !parent.starts_with("/") {
+        return start_result(false, "The project location must be an absolute path")
+    }
+    let project = std.path.join(parent, name)
+    if name.len() == 0 || name.contains("/") || name == "." || name == ".." {
+        return start_result(false, "Invalid repository name")
+    }
+    if std.sys.Fs.exists(project) ?? false {
+        return start_result(false, "A folder named $name already exists in that location")
+    }
+    if st.window.clones.contains(project.clone()) && project != replacing {
+        return start_result(false, "$name is already being cloned")
+    }
+    if st.window.clones.remove(project.clone()) is .Some(old) && old.child is .Some(id) {
+        let _ = st.signal_child(id, 9)
+    }
+    let job = std.json.object()
+    job.push("projectPath", ouid.text(project))
+    job.push("name", ouid.text(name))
+    job.push("identity", identity.clone())
+    job.push("status", ouid.text("cloning"))
+    job.push("phase", ouid.text("Connecting"))
+    job.push("percent", std.json.Value.Null)
+    job.push("detail", std.json.Value.Null)
+    job.push("startedAt", ouid.number(now_ms()))
+    let staging = std.path.join(parent, ".$name.cloning")
+    std.sys.Fs.remove_tree(staging) ?? ()
+    std.sys.Fs.make_dir_all(parent) ?? ()
+    let host = ouid.field_str(identity, "host") ?? "github.com"
+    let remote = ouid.machines.on_another_machine()
+    let gh_clone: Vec<str> = ["gh", "repo", "clone", slug(identity), staging.clone(), "--", "--progress"]
+    let https_clone: Vec<str> = ["git", "clone", "--progress", "https://$host/${slug(identity)}.git", staging.clone()]
+    let env: Vec<str> = []
+    for s in ouid.hooks.user_env(st) {
+        if !(remote && s.starts_with("SSH_AUTH_SOCK=")) { env.push(s.clone()) }
+    }
+    for extra in ["GH_PROMPT_DISABLED=1", "GH_NO_UPDATE_NOTIFIER=1", "CLICOLOR=0", "NO_COLOR=1", "GIT_TERMINAL_PROMPT=0", "GIT_SSH_COMMAND=ssh -o BatchMode=yes"] {
+        env.push(extra.clone())
+    }
+    if host != "github.com" {
+        env.push("GH_HOST=$host")
+    }
+    // ouid on another machine outlives the login that started it, so its own SSH_AUTH_SOCK is
+    // stale; a forwarded agent is at the session link.
+    if remote {
+        match ouid.machines.session_agent_socket(st) {
+            .Some(agent) => env.push("SSH_AUTH_SOCK=$agent"),
+            .None => if std.sys.Env.var("SSH_AUTH_SOCK") is .Some(own) { env.push("SSH_AUTH_SOCK=$own") },
+        }
+    }
+    let gh = has_gh(env)
+    let via_gh = gh && (!remote || gh_signed_in(env))
+    let commands: Vec<Vec<str>> = if via_gh {
+        [gh_clone]
+    } else if remote {
+        [["git", "clone", "--progress", "git@$host:${slug(identity)}.git", staging.clone()], https_clone]
+    } else {
+        [https_clone]
+    }
+    let c = Clone { job: job.finish(), identity: identity.clone(), parent: parent.clone(), staging: staging.clone(), child: .None, canceled: false, tail: "", carry: "", err: "", fallbacks: commands, env, via_gh, remote }
+    attempt(mut st, project, move c)
+}
+
+/// Starts the next clone `c` has to try and keeps it, or keeps it failed when git cannot start.
+priv fn attempt(mut st: ouid.State, project: str, move c: Clone) -> std.json.Value needs { ouid.Os } {
+    let argv = c.fallbacks.remove(0) ?? []
+    c.err = ""
+    match (try st.start_child("window", "clone:$project", argv, c.parent, c.env)).ok() {
+        .Some(id) => c.child = .Some(id),
+        .None => {
+            c.child = .None
+            c.job = merged(c.job, failure_fields("Git is required. Install via `xcode-select --install` (macOS) or your package manager (Linux).", ""))
+        },
+    }
+    st.window.clones.insert(project.clone(), move c)
+    publish_clones(mut st)
+    start_result(true, project)
+}
+
+/// `gh auth status` checks the token with GitHub; `gh auth token` only reads it, so the loop
+/// never waits on the network.
+priv fn gh_signed_in(env: Vec<str>) -> bool needs { ouid.Os } {
+    let r = try { ouid.run(["gh", "auth", "token"], "/", .Some(env.clone()), "")? } catch { std.sys.IoError { .. } => return false }
+    r.code == 0
+}
+
+priv fn has_gh(env: Vec<str>) -> bool needs { ouid.Os } {
+    let r = try { ouid.run(["/bin/sh", "-c", "command -v gh"], "/", .Some(env.clone()), "")? } catch { std.sys.IoError { .. } => return false }
+    r.code == 0
+}
+
+priv fn failure_fields(error: str, output: str) -> std.json.Value {
+    let o = std.json.object()
+    o.push("status", ouid.text("failed"))
+    o.push("error", ouid.text(error))
+    if output.len() > 0 {
+        o.push("output", ouid.text(output))
+    }
+    o.finish()
+}
+
+pub fn cancel_clone(mut st: ouid.State, project: str) needs { ouid.Os } {
+    let .Some(c) = st.window.clones.remove(project.clone()) else { return }
+    st.info("clone canceled", ouid.object1("projectPath", ouid.text(project)))
+    if ouid.field_str(c.job, "status") == .Some("failed") {
+        publish_clones(mut st)
+        return
+    }
+    c.canceled = true
+    // The process group: git forks a transport helper that keeps downloading after its parent goes.
+    if c.child is .Some(id) {
+        let _ = st.signal_child(id, 15)
+        st.after(KILL_GRACE_MS, "window", "clonekill:$project")
+    }
+    st.window.clones.insert(project.clone(), move c)
+}
+
+pub fn clone_kill(mut st: ouid.State, project: str) needs { ouid.Os } {
+    if st.window.clones.get_view(project) is .Some(c) && c.canceled && c.child is .Some(id) {
+        let _ = st.signal_child(id, 9)
+    }
+}
+
+pub fn clone_child(mut st: ouid.State, project: str, event: ouid.ChildEvent) needs { ouid.Os } {
+    let .Some(c) = st.window.clones.remove(project.clone()) else { return }
+    match event {
+        .Output { stream, bytes } => {
+            let text = std.text.from_utf8_lossy(bytes)
+            c.tail.push(text)
+            if stream == .Stderr {
+                c.err.push(text)
+                if c.err.len() > STDERR_TAIL {
+                    c.err = c.err[c.err.floor_char_boundary(c.err.len() - STDERR_TAIL)..].clone()
+                }
+            }
+            if c.tail.len() > STDERR_TAIL {
+                c.tail = c.tail[c.tail.floor_char_boundary(c.tail.len() - STDERR_TAIL)..].clone()
+            }
+            if stream == .Stderr {
+                c.carry.push(text)
+                let lines = c.carry.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+                c.carry = lines[lines.len() - 1].clone()
+                for i in 0..lines.len() - 1 {
+                    if parse_clone_progress(lines[i]) is .Some(p) {
+                        c.job = merged(c.job, p)
+                    }
+                }
+            }
+            st.window.clones.insert(project.clone(), move c)
+            publish_clones(mut st)
+        },
+        .Exited { code, signal } => {
+            st.cancel_timer("window", "clonekill:$project")
+            if c.canceled {
+                std.sys.Fs.remove_tree(c.staging) ?? ()
+                publish_clones(mut st)
+                return
+            }
+            if code == 0 && signal == 0 && (try std.sys.Fs.rename(c.staging, project)).is_ok() {
+                let added = try { ouid.db.projects.add(st.db, project, std.path.file_name_in(std.path.PathFlavor.Posix, project) ?? project)?; "" } catch { ouid.db.DbError { message, .. } => message }
+                if added.len() > 0 {
+                    c.job = merged(c.job, failure_fields("$project is on disk, but registering it as a project failed: $added", ""))
+                    st.window.clones.insert(project.clone(), move c)
+                    publish_clones(mut st)
+                    return
+                }
+                let _ = ouid.db.settings.set(st.db, "projects:folder", c.parent) ?? ()
+                st.push("clone:landed", [ouid.text(project)])
+                publish_clones(mut st)
+                return
+            }
+            std.sys.Fs.remove_tree(c.staging) ?? ()
+            if c.fallbacks.len() > 0 {
+                let _ = attempt(mut st, project, move c)
+                return
+            }
+            let name = slug(c.identity)
+            if c.remote && !c.via_gh && (access_refused(c.err) || not_found(c.err)) {
+                let failed = failure_fields("No access to $name: gh is not signed in, and GitHub accepted no SSH key.", "")
+                c.job = merged(merged(c.job, failed), ouid.object1("noAccess", ouid.flag(true)))
+            } else {
+                c.job = merged(c.job, failure_fields(clone_error_message(c.err, name), c.tail))
+            }
+            st.window.clones.insert(project.clone(), move c)
+            publish_clones(mut st)
+        },
+    }
+}
+
+/// git's progress line as `{phase, percent, detail}`, as `parseCloneProgress` reads it.
+pub fn parse_clone_progress(line: str) -> Option<std.json.Value> {
+    let t: str = line.trim().clone()
+    if t.starts_with("remote:") {
+        t = t[7..].trim_start().clone()
+    }
+    let colon = (try t.find(":")).ok() ?? return .None
+    let phase: str = t[0..colon].clone()
+    if phase.len() == 0 || !is_letter(phase.byte(0)) {
+        return .None
+    }
+    for i in 0..phase.len() {
+        if !is_letter(phase.byte(i)) && phase.byte(i) != ' ' {
+            return .None
+        }
+    }
+    let rest: str = t[colon + 1..].clone()
+    if rest.len() == 0 || rest.byte(0) != ' ' && rest.byte(0) != '\t' {
+        return .None
+    }
+    let rest = rest.trim_start().clone()
+    let digits = count_digits(rest, 0)
+    if digits == 0 {
+        return .None
+    }
+    let o = std.json.object()
+    o.push("phase", ouid.text(phase))
+    if digits < rest.len() && rest.byte(digits) == '%' {
+        let percent = std.num.parse_u64(rest[0..digits].clone()) ?? 0
+        let after: str = rest[digits + 1..].clone()
+        let counts = after.trim_start().clone()
+        if counts.len() == after.len() || !counts.starts_with("(") {
+            return .None
+        }
+        let close = (try counts.find(")")).ok() ?? return .None
+        let inner: str = counts[1..close].clone()
+        let slash = (try inner.find("/")).ok() ?? return .None
+        if count_digits(inner, 0) != slash || slash == 0 || count_digits(inner, slash + 1) != inner.len() - slash - 1 || slash + 1 == inner.len() {
+            return .None
+        }
+        let detail: str = counts[close + 1..].trim().clone()
+        if detail.starts_with(",") {
+            detail = detail[1..].trim_start().clone()
+        }
+        for done in [", done.", ",done.", "done."] {
+            if detail.ends_with(done) {
+                detail = detail[0..detail.len() - done.len()].clone()
+            }
+        }
+        detail = detail.trim().clone()
+        o.push("percent", ouid.number(percent))
+        o.push("detail", if detail.len() > 0 { ouid.text(detail) } else { std.json.Value.Null })
+        return .Some(o.finish())
+    }
+    if digits < rest.len() && rest.byte(digits) != ',' {
+        return .None
+    }
+    o.push("percent", std.json.Value.Null)
+    o.push("detail", std.json.Value.Null)
+    .Some(o.finish())
+}
+
+priv fn is_letter(c: u8) -> bool {
+    (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+}
+
+priv fn count_digits(s: str, from: u64) -> u64 {
+    let n: u64 = 0
+    loop (i: u64 = from) {
+        if i >= s.len() || s.byte(i) < '0' || s.byte(i) > '9' {
+            break
+        }
+        n += 1
+        continue(i + 1)
+    }
+    n
+}
+
+priv fn mentions(stderr: str, phrases: Vec<str>) -> bool {
+    let low = lower(stderr)
+    for p in phrases {
+        if low.contains(p) { return true }
+    }
+    false
+}
+
+priv fn access_refused(stderr: str) -> bool {
+    mentions(stderr, ["authentication", "permission denied", "could not read username", "http 401", "http 403"])
+}
+
+priv fn not_found(stderr: str) -> bool {
+    mentions(stderr, ["not found", "could not resolve to a", "could not read from remote", "http 404"])
+}
+
+priv fn clone_error_message(stderr: str, slug: str) -> str {
+    let low = lower(stderr)
+    if access_refused(stderr) {
+        return "GitHub refused access to $slug. Run `gh auth login` in a terminal."
+    }
+    if not_found(stderr) {
+        return "$slug was not found. Check the name, or run `gh auth login` if it is private."
+    }
+    for offline in ["could not resolve host", "network is unreachable", "connection refused", "etimedout"] {
+        if low.contains(offline) {
+            return "Could not reach GitHub."
+        }
+    }
+    let last: str = ""
+    for l in stderr.split("\n") {
+        if l.trim().len() > 0 {
+            last = l.trim().clone()
+        }
+    }
+    if last.len() > 0 { last } else { "Could not clone $slug." }
+}

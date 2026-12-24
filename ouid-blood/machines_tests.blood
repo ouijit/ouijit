@@ -1,0 +1,38 @@
+namespace ouid.machines
+
+test "a machine's paths cross as ssh:// paths, in keys too, and text a person wrote is left alone" {
+    let there = std.json.Value.parse("{\"path\":\"/home/me/proj\",\"/home/me/proj\":1,\"text\":\"see\\n/home/me/proj\",\"other\":\"/etc\",\"raw\":{\"$$bytes\":\"L2hvbWU=\"}}") ?? std.json.Value.Null
+    let here = map_strings(there, .ToLocal, "box", ["/home/me"])
+    assert ouid.field_str(here, "path") == .Some("ssh://box/home/me/proj")
+    assert ouid.field_u64(here, "ssh://box/home/me/proj") == .Some(1)
+    assert ouid.field_str(here, "text") == .Some("see\n/home/me/proj")
+    assert ouid.field_str(here, "other") == .Some("/etc")
+    assert to_remote("box", here).encode() == there.encode()
+
+    assert any_string(std.json.Value.parse("{\"project\":\"ssh://box/p\"}") ?? std.json.Value.Null, "ssh://box/")
+    assert !any_string(std.json.Value.parse("{\"prompt\":\"ssh://box/p\"}") ?? std.json.Value.Null, "ssh://box/")
+}
+
+test "what is kept about a machine reads back as it was written, and what a probe finds names its system" {
+    let c = Config.empty()
+    c.enabled = true
+    c.name = "lab"
+    c.pin = "abc"
+    c.projects = ouid.list([ouid.text("ssh://lab/p")])
+    let all = OrderedConfigs { hosts: [], configs: [] }
+    all.put("me@locked:2222", move c)
+    let back = Config.from_json(ouid.field(all.to_json(), "me@locked:2222"))
+    assert back.enabled && !back.added && back.name == "lab" && back.pin == "abc"
+    assert back.projects.len() == 1
+    assert all.to_json().encode().contains("\"forwardAgent\":false")
+    all.delete("me@locked:2222")
+    assert all.hosts.len() == 0
+
+    let facts = parse_facts("\nsystem=Darwin arm64\nglibc=\nversion=dev\nos=macOS 26.1\n")
+    assert fact(facts, "version") == "dev"
+    assert system_of(facts) == "macOS 26.1, arm64"
+    assert runs_there(facts)
+    assert !runs_there(parse_facts("system=Linux x86_64"))
+    assert fingerprint("id").len() == 10
+    assert agent_plist("/h/.ouijit/ouid/ouid", "/h/log").contains("<key>RunAtLoad</key>\n  <true/>")
+}

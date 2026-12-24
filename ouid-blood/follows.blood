@@ -1,0 +1,234 @@
+namespace ouid.follows
+
+pub struct State {
+    pub live: Map<str, std.json.Value>
+    pub last_status: Map<str, str>
+    pub pending: Map<str, Vec<str>>
+    pub tool_calls: Map<str, Map<str, std.json.Value>>
+    pub openers: Map<str, str>
+    pub terminal_tasks: Map<str, TaskRef>
+    pub automations: Map<str, AutomationFacts>
+    pub run_sessions: Map<str, str>
+    pub boxes: Map<str, Box>
+    pub sending: Set<str>
+    pub kept: Vec<News>
+    pub seq: u64
+    pub quiet: Set<str>
+    pub leases: Map<str, Lease>
+    pub watching: bool
+    pub rebuild_due: bool
+    pub part: std.json.Value
+    pub version: u64
+    pub overview_automations: Vec<std.json.Value>
+    pub steps: Map<str, str>
+    pub subagents: Map<str, Vec<std.json.Value>>
+    pub active_at: Map<str, u64>
+    pub messages: Set<str>
+    pub prompted: Set<str>
+    pub links: std.OrderedMap<str, Link>
+    pub remotes: std.OrderedMap<str, Remote>
+    pub whole: bool
+    pub machine_news: Map<str, HeardNews>
+    pub letters: Vec<Letter>
+    pub resumes: Vec<str>
+    pub announced: u64
+    pub elsewhere: Elsewhere
+}
+
+pub fn State.new() -> State {
+    State {
+        live: Map.new(),
+        last_status: Map.new(),
+        pending: Map.new(),
+        tool_calls: Map.new(),
+        openers: Map.new(),
+        terminal_tasks: Map.new(),
+        automations: Map.new(),
+        run_sessions: Map.new(),
+        boxes: Map.new(),
+        sending: Set.new(),
+        kept: [],
+        seq: 0,
+        quiet: Set.new(),
+        leases: Map.new(),
+        watching: false,
+        rebuild_due: false,
+        part: empty_part(),
+        version: 0,
+        overview_automations: [],
+        steps: Map.new(),
+        subagents: Map.new(),
+        active_at: Map.new(),
+        messages: Set.new(),
+        prompted: Set.new(),
+        links: std.OrderedMap.new(),
+        remotes: std.OrderedMap.new(),
+        whole: false,
+        machine_news: Map.new(),
+        letters: [],
+        resumes: [],
+        announced: 0,
+        elsewhere: Elsewhere.new(),
+    }
+}
+
+pub fn invoke(st: ouid.State) -> Vec<str> {
+    ["chat:unfollow", "chat:news-since", "homeChat:wake", "orchestration:watch", "orchestration:renew", "orchestration:unwatch"]
+}
+
+pub fn sends(st: ouid.State) -> Vec<str> {
+    []
+}
+
+pub fn routes(st: ouid.State) -> Vec<ouid.Route> {
+    [
+        ouid.route("GET", "following", "follows"),
+        ouid.route("PUT", "following/tasks/:number", "follows"),
+        ouid.route("DELETE", "following/tasks/:number", "follows"),
+        ouid.route("PUT", "following/chats/:id", "follows"),
+        ouid.route("DELETE", "following/chats/:id", "follows"),
+    ]
+}
+
+pub fn start(mut st: ouid.State) needs { ouid.Os } {
+    ouid.db.chat_subscriptions.drop_reports(st.db) ?? ()
+    restore_boxes(mut st)
+}
+
+pub fn stop(mut st: ouid.State, how: str) needs { ouid.Os } {}
+
+pub fn holds_restart(st: ouid.State) -> bool {
+    false
+}
+
+pub fn call(mut st: ouid.State, c: ouid.Call, channel: str, args: std.json.Value) -> ouid.Reply needs { ouid.Os } {
+    if channel == "chat:unfollow" {
+        unfollow(mut st, ouid.arg_str(args, 0) ?? "")
+        return .Done { value: std.json.Value.Null }
+    }
+    if channel == "chat:news-since" {
+        return .Done { value: news_since(st, ouid.arg(args, 0).as_u64() ?? 0) }
+    }
+    if channel == "homeChat:wake" {
+        let about = ouid.arg(args, 3)
+        let subject: Option<str> = .None
+        if ouid.field(about, "taskNumber").as_i64() is .Some(n) {
+            subject = .Some(task_key(ouid.field_str(about, "projectPath") ?? "", n))
+        }
+        let note = std.json.object()
+        note.push("kind", ouid.text("event"))
+        note.push("text", ouid.text(ouid.arg_str(args, 2) ?? ""))
+        wake_follower(mut st, ouid.arg_str(args, 0), ouid.arg_str(args, 1) ?? "", note.finish(), subject, .None)
+        return .Done { value: std.json.Value.Null }
+    }
+    if channel == "orchestration:watch" {
+        return .Done { value: watch(mut st, ouid.arg_str(args, 0) ?? "", ouid.arg_bool(args, 1)) }
+    }
+    if channel == "orchestration:renew" {
+        return .Done { value: ouid.flag(renew(mut st, ouid.arg_str(args, 0) ?? "")) }
+    }
+    if channel == "orchestration:unwatch" {
+        unwatch(mut st, ouid.arg_str(args, 0) ?? "")
+        return .Done { value: std.json.Value.Null }
+    }
+    .Failed { message: "No handler for $channel" }
+}
+
+pub fn send(mut st: ouid.State, channel: str, args: std.json.Value) needs { ouid.Os } {}
+
+pub fn http(mut st: ouid.State, req: ouid.Request) -> ouid.HttpReply needs { ouid.Os } {
+    if !req.auth.host && !sandbox_allows(st, req) {
+        return ouid.http_error(403, "Forbidden")
+    }
+    let caller = req.auth.session.clone()
+    let is_chat = caller.len() > 0 && is_live(st, caller)
+    if !is_chat {
+        return ouid.http_error(403, "Only a chat follows tasks and chats")
+    }
+    if req.route == "following" {
+        return following_reply(mut st, req, caller)
+    }
+    if req.route == "following/tasks/:number" {
+        let .Some(project) = req.query_value("project") else {
+            return ouid.http_error(400, "Missing ?project= query parameter")
+        }
+        let .Some(n) = leading_int(req.param("number")) else {
+            return ouid.http_error(400, "Task number must be an integer")
+        }
+        let subject = task_key(project, n)
+        if req.method == "PUT" {
+            if machine_of(st, subject) is .Some(host) {
+                return follow_task_elsewhere(mut st, req, caller, host, subject, n)
+            }
+            let row = ouid.db.tasks.by_number(st.db, project, n) ?? .None
+            if row.is_none() {
+                return ouid.http_error(404, "Task $n not found")
+            }
+            follow(mut st, .Some(caller), subject, .None)
+        } else {
+            unfollow(mut st, subject)
+        }
+        return ouid.data(ouid.object1("success", ouid.flag(true)))
+    }
+    let id = req.param("id")
+    if req.method == "PUT" {
+        if chat_info(st, id).is_none() && ouid.machines.machine_named(st, [ouid.text(id)]) is .Some(host) {
+            return follow_chat_elsewhere(mut st, req, caller, host, id)
+        }
+        let .Some(subject) = follow_subject(st, id) else {
+            return ouid.http_error(404, "No chat or automation $id")
+        }
+        follow(mut st, .Some(caller), subject, .None)
+    } else {
+        unfollow(mut st, follow_subject(st, id) ?? id.clone())
+    }
+    ouid.data(ouid.object1("success", ouid.flag(true)))
+}
+
+/// `parseInt` as the router reads a task number: digits after an optional sign, the rest ignored.
+priv fn leading_int(s: str) -> Option<i64> {
+    let t: str = s.trim().clone()
+    let end: u64 = 0
+    if t.starts_with("-") || t.starts_with("+") { end = 1 }
+    let start = end
+    while end < t.len() && t.byte(end) >= '0' && t.byte(end) <= '9' {
+        end += 1
+    }
+    if end == start {
+        return .None
+    }
+    try { .Some(std.num.parse_i64(t[0..end].clone().replace("+", ""))?) } catch { std.Overflow { .. } => .None, std.Malformed { .. } => .None }
+}
+
+/// Following only routes news to a chat, so a project's chat follows its own project's work at any
+/// access, and Chat at View follows anything.
+priv fn sandbox_allows(st: ouid.State, req: ouid.Request) -> bool needs { ouid.Os } {
+    let caller = req.auth.session
+    let role = role_of(st, caller)
+    if role == .Some("home") {
+        return true
+    }
+    if role != .Some("card") {
+        return false
+    }
+    let .Some(own) = chat_info(st, caller) else { return false }
+    let own_project = ouid.field_str(own, "projectPath")
+    if req.params.contains("id") {
+        let .Some(theirs) = chat_info(st, req.param("id")) else { return false }
+        return ouid.field_str(theirs, "projectPath") == own_project
+    }
+    if req.params.contains("number") {
+        return req.query_value("project") == own_project
+    }
+    true
+}
+
+pub fn timer(mut st: ouid.State, key: str) needs { ouid.Os } {
+    if key.starts_with("overview:renew\t") {
+        renew_remote(mut st, key[15..].clone())
+    } else if key.starts_with("overview:") {
+        overview_timer(mut st, key)
+    }
+}
+
+pub fn child(mut st: ouid.State, key: str, event: ouid.ChildEvent) needs { ouid.Os } {}

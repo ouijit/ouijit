@@ -1,0 +1,115 @@
+namespace ouid.hooks
+
+priv fn request(method: str, route: str, path: str, session: str, host: bool, project: Option<str>, params: [(str, str)]) -> ouid.Request {
+    let query: Vec<ouid.Param> = []
+    if project is .Some(p) {
+        query.push(ouid.Param { key: "project", value: p.clone() })
+    }
+    let named: Map<str, str> = Map.new()
+    for (k, v) in params {
+        named.insert(k.clone(), v.clone())
+    }
+    ouid.Request {
+        call: ouid.HttpCall { fd: -1, serial: 0 },
+        method: method.clone(),
+        path: path.clone(),
+        segments: ouid.segments_of(path[5..].clone()),
+        query,
+        headers: [],
+        body: std.json.object().finish(),
+        auth: ouid.Auth { session: session.clone(), host, forwarded: false },
+        route: route.clone(),
+        params: named,
+    }
+}
+
+test "a sandbox reaches its own terminal and task as far as its project's CLI access lets it" {
+    provide { std.sys.Host, std.sys.ProcSys, std.os.Libc, ouid.Posix, ouid.db.Sqlite } {
+        let t = std.r#test.TempDir.with_prefix("ouid-access")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        let dir = t.path().clone()
+        let db = ouid.db.Db.open_migrated(std.path.join(dir, "ouijit.db"))?
+        let paths = ouid.Paths { user_data: dir.clone(), worktrees: dir.clone(), resources: "", app_resources: "", ouid_dir: dir.clone(), socket: "" }
+        let st = ouid.State.new(paths, ouid.parse_args([]), ouid.Log { file: std.path.join(dir, "ouid.log"), to_stderr: false }, move db)
+        let custom = SandboxSpec { provider: "custom", settings: "/p/app" }
+        let known: Map<str, Session> = Map.new()
+        known.insert("agent", Session { kind: .Terminal, project_path: "/p/app", task_id: .Some(1), worktree_path: "/w/1", sandbox: .Some(custom.clone()), runner_of: "" })
+        known.insert("buddy", Session { kind: .Terminal, project_path: "/p/app", task_id: .Some(1), worktree_path: "/w/1", sandbox: .Some(custom.clone()), runner_of: "" })
+        known.insert("shell", Session { kind: .Terminal, project_path: "/p/app", task_id: .None, worktree_path: "", sandbox: .None, runner_of: "" })
+
+        let own_task = request("GET", "tasks/:number", "/api/tasks/1", "agent", false, .Some("/p/app"), [("number", "1")])
+        let other_task = request("GET", "tasks/:number", "/api/tasks/2", "agent", false, .Some("/p/app"), [("number", "2")])
+        let elsewhere = request("GET", "tasks/:number", "/api/tasks/1", "agent", false, .Some("/p/other"), [("number", "1")])
+        let move_own = request("PATCH", "tasks/:number/status", "/api/tasks/1/status", "agent", false, .Some("/p/app"), [("number", "1")])
+        let buddy_screen = request("GET", "terminals/:ptyId/screen", "/api/terminals/buddy/screen", "agent", false, .None, [("ptyId", "buddy")])
+        let shell_screen = request("GET", "terminals/:ptyId/screen", "/api/terminals/shell/screen", "agent", false, .None, [("ptyId", "shell")])
+        let hooks = request("GET", "hooks", "/api/hooks", "agent", false, .Some("/p/app"), [])
+
+        assert allows_among(st, own_task, known) && !allows_among(st, other_task, known) && !allows_among(st, elsewhere, known)
+        assert !allows_among(st, move_own, known) && !allows_among(st, buddy_screen, known) && !allows_among(st, hooks, known)
+        assert allows(st, request("GET", "hooks", "/api/hooks", "shell", true, .Some("/p/app"), []))
+
+        ouid.db.settings.set(st.db, "sandboxCliAccess:/p/app", "task")?
+        assert allows_among(st, move_own, known) && allows_among(st, buddy_screen, known) && !allows_among(st, shell_screen, known) && !allows_among(st, hooks, known)
+
+        ouid.db.settings.set(st.db, "sandboxCliAccess:/p/app", "all")?
+        assert allows_among(st, hooks, known) && allows_among(st, other_task, known)
+        assert caller_among(st, hooks, known.get_view("agent").map { move s => s.to_owned() }).sandboxed
+
+        known.remove("agent")
+        ouid.db.settings.set(st.db, "sandboxCliAccess:/p/app", "task")?
+        assert !allows_among(st, own_task, known)
+    }
+}
+
+test "launchers split as a shell reads them, and a move's hook control is refused where the API refuses it" {
+    provide { std.sys.Host, std.sys.ProcSys, std.os.Libc, ouid.Posix, ouid.db.Sqlite } {
+        assert tokenize("/opt/sb --strict 'a b' \"c\\\"d\" e\\ f")? == ["/opt/sb", "--strict", "a b", "c\"d", "e f"]
+        assert (try { tokenize("sb 'open")?; false } catch { Refused { status, .. } => status == 400 })
+        assert (try { launcher_tokens("scripts/sandbox")?; false } catch { Refused { message, .. } => message.contains("relative path") })
+        assert launcher_tokens("~/bin/sb")?[0] == std.path.join(std.sys.Env.var("HOME") ?? "/", "bin/sb")
+    }
+    let body = std.json.Value.parse("{\"hookMode\":\"command\",\"hookCommand\":\"make\",\"hookSandbox\":\"host\",\"agent\":\"pi\"}")?
+    assert parse_hook_control(body)?.encode() == "{\"hookMode\":\"command\",\"hookCommand\":\"make\",\"hookSandbox\":\"none\",\"surface\":\"chat\",\"agent\":\"pi\"}"
+    for bad in ["{\"hookMode\":\"command\"}", "{\"hookMode\":\"later\"}", "{\"agent\":\"pi\",\"surface\":\"terminal\"}", "{\"hookSandbox\":\"vm\"}", "{\"model\":\" \"}"] {
+        let v = std.json.Value.parse(bad)?
+        assert (try { parse_hook_control(v)?; false } catch { Refused { status, .. } => status == 400 })
+    }
+    assert percent_decoded("Risk%20first") == "Risk first"
+    let name = project_profile_name("/Users/me/My App!")
+    assert name.starts_with("ouijit-my-app-") && name.len() == 20
+}
+
+test "a task's sandbox may write its own worktree's git entry and branch, and only read the rest of the repository" {
+    provide { std.sys.Host, std.sys.ProcSys, std.os.Libc, ouid.Posix, ouid.db.Sqlite } {
+        let t = std.r#test.TempDir.with_prefix("ouid-grants")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        let dir = std.sys.Fs.resolve(t.path())?
+        let repo = std.path.join(dir, "repo")
+        let worktree = std.path.join(dir, "T-1")
+        std.sys.Fs.make_dir_all(repo)?
+        let setup: Vec<Vec<str>> = [["init", "-q", "-b", "main"].to_vec(), ["-c", "user.email=a@b", "-c", "user.name=a", "commit", "-q", "--allow-empty", "-m", "first"].to_vec(), ["worktree", "add", "-q", "-b", "fix-auth", worktree.clone()].to_vec()]
+        for args in setup {
+            assert ouid.tasks.git(repo, args.clone()).ok
+        }
+        let db = ouid.db.Db.open_migrated(std.path.join(dir, "ouijit.db"))?
+        let paths = ouid.Paths { user_data: dir.clone(), worktrees: dir.clone(), resources: "", app_resources: "", ouid_dir: dir.clone(), socket: "" }
+        let st = ouid.State.new(paths, ouid.parse_args([]), ouid.Log { file: std.path.join(dir, "ouid.log"), to_stderr: false }, move db)
+        let _ = ouid.db.tasks.create(st.db, repo, 1, "Fix auth", ouid.db.tasks.NewTask { branch: .Some("fix-auth"), worktree_path: .Some(worktree.clone()) })?
+        let git = std.path.join(repo, ".git")
+
+        let g = git_grants(st, repo, .Some(1)) ?? GitGrants { git_dir: "", writable_dirs: [], writable_files: [] }
+        assert g.git_dir == git
+        assert g.writable_dirs == [std.path.join(git, "objects"), std.path.join(git, "worktrees/T-1")]
+        assert g.writable_files == [std.path.join(git, "refs/heads/fix-auth"), std.path.join(git, "refs/heads/fix-auth.lock"), std.path.join(git, "logs/refs/heads/fix-auth"), std.path.join(git, "packed-refs.lock")]
+        assert git_grants(st, repo, .None).map { move x => x.writable_dirs.len() } == .Some(1)
+        assert git_grants(st, worktree, .None).map { move x => x.git_dir } == .Some(git.clone())
+        assert git_grants(st, dir, .None).is_none()
+
+        ouid.db.settings.set(st.db, "customSandbox:$repo", "{\"command\":\"/opt/sb --strict\"}")?
+        let .Ok(launched) = sandbox_launch(mut st, SandboxSpec { provider: "custom", settings: repo.clone() }, worktree, worktree, .Some(1), [], "/bin/zsh", ["-l"]) else { assert false; return }
+        assert launched.file == "/opt/sb" && launched.args == ["--strict", "--", "/bin/zsh", "-l"]
+        assert env_value(launched.env, "OUIJIT_SANDBOX_GIT_WRITABLE_DIRS") == .Some("${std.path.join(git, "objects")}:${std.path.join(git, "worktrees/T-1")}")
+        assert env_value(launched.env, "OUIJIT_SANDBOX_WORKTREE") == .Some(worktree.clone())
+    }
+}

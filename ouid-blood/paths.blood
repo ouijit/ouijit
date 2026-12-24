@@ -1,0 +1,59 @@
+namespace ouid
+
+/// Where one ouid keeps its things, from its arguments.
+pub struct Paths {
+    pub user_data: str,
+    pub worktrees: str,
+    pub resources: str,
+    pub app_resources: str,
+    pub ouid_dir: str,
+    pub socket: str,
+}
+
+/// A socket path has to fit in `sun_path`, 104 bytes on macOS, so a deep user data directory moves
+/// the sockets under /tmp, in a directory named for it.
+pub fn socket_dir_for(user_data: str) -> str needs { Posix } {
+    let beside = std.path.join(std.path.join(user_data, "ouid"), "run")
+    if beside.len() <= 76 {
+        return beside
+    }
+    let digest = std.crypto.sha256(std.bytes.of_str(user_data))
+    let hash: str = ""
+    std.enc.push_hex_in(mut hash, digest, 6, std.enc.Case.Lower)
+    std.path.join("/tmp/ouijit-${Posix.getuid()}", hash)
+}
+
+/// A directory only this user can enter: the sockets and records in it are trusted for being there.
+pub fn private_dir(dir: str) -> str needs { Os } {
+    std.sys.Fs.make_dir_all(dir) ?? ()
+    chmod(dir, 0o700)
+    dir.clone()
+}
+
+pub fn paths_for(args: Args) -> Paths needs { Os } {
+    let ouid_dir = private_dir(std.path.join(args.user_data, "ouid"))
+    let socket_dir = socket_dir_for(args.user_data)
+    private_dir(std.path.parent(socket_dir) ?? socket_dir)
+    private_dir(socket_dir)
+    Paths {
+        user_data: args.user_data.clone(),
+        worktrees: args.worktrees.clone(),
+        resources: if args.resources.is_empty() { resources_beside_binary() } else { args.resources.clone() },
+        app_resources: args.app_resources.clone(),
+        ouid_dir,
+        socket: std.path.join(socket_dir, "ouid.sock"),
+    }
+}
+
+/// Without `--resources`, the holder and CLI sit beside the binary, or in the checkout's
+/// `resources/` when it runs from a build directory there, as `src/ouid/node.ts` looks for them.
+priv fn resources_beside_binary() -> str needs { Os } {
+    let exe = std.os.self_path() ?? ""
+    let here = std.path.parent(exe) ?? ""
+    for dir in [here.clone(), std.path.join(std.path.parent(here) ?? here, "resources")] {
+        if std.sys.Fs.exists(std.path.join(dir, "bin/ouijit-holder")) ?? false {
+            return dir.clone()
+        }
+    }
+    ""
+}

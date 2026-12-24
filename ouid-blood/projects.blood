@@ -1,0 +1,269 @@
+namespace ouid.projects
+
+// Projects as the board lists them, and adding, creating, removing and ordering them, as
+// `src/projectCreator.ts`, `src/services/projectRegistration.ts` and `src/projectsFolder.ts` do.
+
+pub struct State {}
+
+pub fn State.new() -> State {
+    State {}
+}
+
+pub fn invoke(st: ouid.State) -> Vec<str> {
+    ["get-projects", "refresh-projects", "add-project", "create-project", "remove-project", "reorder-projects", "projects:get-default-folder", "init-git-repo"]
+}
+
+pub fn routes(st: ouid.State) -> Vec<ouid.Route> {
+    [ouid.route("GET", "projects", "projects"), ouid.route("POST", "projects", "projects"), ouid.route("POST", "projects/add", "projects")]
+}
+
+pub fn call(mut st: ouid.State, c: ouid.Call, channel: str, args: std.json.Value) -> ouid.Reply needs { ouid.Os } {
+    if channel == "get-projects" || channel == "refresh-projects" {
+        return answer(project_list(st))
+    }
+    let first = ouid.arg(args, 0)
+    if channel == "add-project" {
+        return .Done { value: add_existing(st, first.as_str() ?? "", "added") }
+    }
+    if channel == "create-project" {
+        return .Done { value: create(st, ouid.field_str(first, "name") ?? "", ouid.field_str(first, "parentDir")) }
+    }
+    if channel == "remove-project" {
+        remove(mut st, first.as_str() ?? "")
+        return .Done { value: ouid.tasks.success() }
+    }
+    if channel == "reorder-projects" {
+        let paths: Vec<str> = []
+        if first is std.json.Value.List { items } {
+            for i in 0..items.len() {
+                if items.get(i).as_str() is .Some(p) { paths.push(p) }
+            }
+        }
+        let ok = try { ouid.db.projects.reorder(st.db, paths)?; true } catch { ouid.db.DbError { .. } => false }
+        return .Done { value: ouid.object1("success", ouid.flag(ok)) }
+    }
+    if channel == "projects:get-default-folder" {
+        return .Done { value: ouid.text(default_folder(st)) }
+    }
+    if channel == "init-git-repo" {
+        return .Done { value: init_git_repo(first.as_str() ?? "", ouid.field_bool(ouid.arg(args, 1), "initialCommit") ?? false) }
+    }
+    .Failed { message: "No handler for $channel" }
+}
+
+pub fn http(mut st: ouid.State, req: ouid.Request) -> ouid.HttpReply needs { ouid.Os } {
+    let caller = ouid.tasks.caller_of(st, req.auth)
+    if !caller.host_scope {
+        return ouid.http_error(403, "Forbidden")
+    }
+    if req.method == "GET" {
+        return match project_list(st) {
+            .Ok(v) => ouid.data(v),
+            .Err(e) => ouid.http_error(500, e),
+        }
+    }
+    let result: std.json.Value = if req.route == "projects/add" {
+        let p = ouid.field_str(req.body, "path") ?? ""
+        if !std.path.is_abs(p) {
+            return ouid.http_error(400, "Missing an absolute path in body")
+        }
+        add_existing(st, p, "added")
+    } else {
+        let name = (ouid.field_str(req.body, "name") ?? "").trim().clone()
+        if name.len() == 0 {
+            return ouid.http_error(400, "Missing name in body")
+        }
+        if ouid.field_str(req.body, "machine") is .Some(machine) {
+            return ouid.machines.create_project_on(mut st, req, machine, name)
+        }
+        create(st, name, .None)
+    }
+    ouid.tasks.push_cli_change(mut st, req)
+    ouid.data(result)
+}
+
+priv fn answer(move r: Result<std.json.Value, str>) -> ouid.Reply {
+    match move r {
+        .Ok(v) => .Done { value: v },
+        .Err(e) => .Failed { message: e },
+    }
+}
+
+/// Every project whose folder is still there, in the board's order.
+pub fn project_list(st: ouid.State) -> Result<std.json.Value, str> needs { ouid.Os } {
+    let rows = try { ouid.db.projects.all(st.db)? } catch { ouid.db.DbError { message, .. } => return .Err(message) }
+    let out: Vec<std.json.Value> = []
+    for row in rows {
+        if !(std.sys.Fs.exists(row.path) ?? false) {
+            continue
+        }
+        let o = std.json.object()
+        o.push("name", ouid.text(std.path.file_name_in(std.path.PathFlavor.Posix, row.path) ?? row.path))
+        o.push("path", ouid.text(row.path))
+        if row.icon_color is .Some(color) {
+            o.push("iconColor", ouid.text(color))
+        }
+        ouid.window.push_icon_fields(mut o, st, row.icon_image)
+        out.push(o.finish())
+    }
+    .Ok(ouid.list(move out))
+}
+
+priv fn refusal(error: str, reason: str) -> std.json.Value {
+    let o = std.json.object()
+    o.push("success", ouid.flag(false))
+    o.push("error", ouid.text(error))
+    if reason.len() > 0 {
+        o.push("reason", ouid.text(reason))
+    }
+    o.finish()
+}
+
+priv fn is_dir(p: str) -> Option<bool> needs { ouid.Os } {
+    try { .Some(std.sys.Fs.stat(p)?.kind is .Dir) } catch { std.sys.IoError { .. } => .None }
+}
+
+/// A folder becomes a project once it is a directory with a `.git`, a file in a worktree.
+pub fn add_existing(st: ouid.State, path: str, source: str) -> std.json.Value needs { ouid.Os } {
+    let dir = is_dir(path)
+    if dir.is_none() {
+        return refusal("ENOENT: no such file or directory, stat '$path'", "not-found")
+    }
+    if dir == .Some(false) {
+        return refusal("Path is not a directory", "not-a-directory")
+    }
+    if !ouid.tasks.exists(std.path.join(path, ".git")) {
+        return refusal("Selected folder is not a git repository. Run `git init` or pick another folder.", "not-a-git-repo")
+    }
+    try {
+        ouid.db.projects.add(st.db, path, std.path.file_name_in(std.path.PathFlavor.Posix, path) ?? path)?
+    } catch {
+        ouid.db.DbError { message, .. } => return refusal(message, ""),
+    }
+    record_first_project(st, path, source)
+    remember_folder(st, path)
+    ouid.tasks.success()
+}
+
+priv fn setting(st: ouid.State, key: str) -> Option<str> needs { ouid.Os } {
+    ouid.db.settings.get(st.db, key) catch { ouid.db.DbError { .. } => .None }
+}
+
+priv fn set_setting(st: ouid.State, key: str, value: str) needs { ouid.Os } {
+    ouid.db.settings.set(st.db, key, value) ?? ()
+}
+
+/// The onboarding panel stays on the first project ever added; someone who already had several
+/// projects never sees it.
+priv fn record_first_project(st: ouid.State, path: str, source: str) needs { ouid.Os } {
+    let stored = std.json.Value.parse(setting(st, "onboarding:state") ?? "") ?? std.json.Value.Null
+    if (ouid.field_str(stored, "firstProjectPath") ?? "").len() > 0 {
+        return
+    }
+    let count = match project_list(st) { .Ok(v) => v.len(), .Err(_) => 0 }
+    let first: str = if count > 1 { ouid.field_str(stored, "firstProjectPath") ?? "" } else { path.clone() }
+    let o = std.json.object()
+    o.push("version", ouid.number(1))
+    o.push("firstProjectPath", ouid.text(first))
+    let kept_source = ouid.field_str(stored, "source") ?? "added"
+    o.push("source", ouid.text(if count > 1 { kept_source } else { source.clone() }))
+    let seeded = ouid.field(stored, "seededTaskNumber")
+    o.push("seededTaskNumber", if seeded.is_number() { seeded } else { std.json.Value.Null })
+    o.push("dismissed", ouid.flag(count > 1 || ouid.field_bool(stored, "dismissed") == .Some(true)))
+    set_setting(st, "onboarding:state", o.finish().encode())
+}
+
+priv fn remember_folder(st: ouid.State, dir: str) needs { ouid.Os } {
+    let stored = std.json.Value.parse(setting(st, "folders:recent") ?? "[]") ?? std.json.Value.Null
+    let recent: Vec<str> = [dir.clone()]
+    if stored is std.json.Value.List { items } {
+        for i in 0..items.len() {
+            if items.get(i).as_str() is .Some(p) && p != dir && recent.len() < 8 {
+                recent.push(p)
+            }
+        }
+    }
+    set_setting(st, "folders:recent", ouid.texts(recent).encode())
+}
+
+/// Where new projects go: the chosen folder, else `~/Ouijit/projects`.
+pub fn default_folder(st: ouid.State) -> str needs { ouid.Os } {
+    let configured = setting(st, "projects:folder") ?? ""
+    if std.path.is_abs(configured) {
+        return configured
+    }
+    std.path.join(std.path.join(std.sys.Env.var("HOME") ?? "/", "Ouijit"), "projects")
+}
+
+/// A new folder with `git init` in it, added as a project, its folder remembered as where the
+/// next one goes.
+pub fn create(st: ouid.State, name: str, parent_dir: Option<str>) -> std.json.Value needs { ouid.Os } {
+    let parent: str = parent_dir.clone() ?? default_folder(st)
+    if !std.path.is_abs(parent) {
+        return refusal("The project location must be an absolute path", "")
+    }
+    let project_path = std.path.join(parent, name)
+    if !std.path.normalize(project_path).starts_with("${std.path.normalize(parent)}/") {
+        return refusal("Invalid project name", "")
+    }
+    if ouid.tasks.exists(project_path) {
+        return refusal("A project with this name already exists", "")
+    }
+    try {
+        std.sys.Fs.make_dir_all(parent)?
+        std.sys.Fs.create_dir(project_path)?
+    } catch {
+        std.sys.IoError { .. } => return refusal("Could not create $project_path", ""),
+    }
+    let init = ouid.run(["git", "init"], project_path, .None, "") catch { std.sys.IoError { .. } => ouid.RunResult { code: -1, stdout: "", stderr: "" } }
+    if init.code != 0 {
+        std.sys.Fs.remove_tree(project_path) ?? ()
+        return refusal("Git is required. Install via `xcode-select --install` (macOS) or your package manager (Linux).", "")
+    }
+    let added = add_existing(st, project_path, "created")
+    if !ouid.tasks.succeeded(added) {
+        return refusal("$project_path is on disk, but registering it as a project failed: ${ouid.field_str(added, "error") ?? ""}", "")
+    }
+    set_setting(st, "projects:folder", parent)
+    let o = std.json.object()
+    o.push("success", ouid.flag(true))
+    o.push("projectPath", ouid.text(project_path))
+    o.finish()
+}
+
+/// `git init` in a folder picked as a project that was not yet a repository, with a first commit
+/// of what it holds when asked.
+pub fn init_git_repo(path: str, initial_commit: bool) -> std.json.Value needs { ouid.Os } {
+    let dir = is_dir(path)
+    if dir.is_none() {
+        return ouid.tasks.failure("Folder not found")
+    }
+    if dir == .Some(false) {
+        return ouid.tasks.failure("Path is not a directory")
+    }
+    if ouid.tasks.exists(std.path.join(path, ".git")) {
+        return ouid.tasks.success()
+    }
+    let init = ouid.run(["git", "init"], path, .None, "") catch { std.sys.IoError { .. } => ouid.RunResult { code: -1, stdout: "", stderr: "" } }
+    if init.code != 0 {
+        return ouid.tasks.failure("Could not initialize git. Install via `xcode-select --install` (macOS) or your package manager (Linux).")
+    }
+    if initial_commit {
+        let _ = ouid.tasks.git(path, ["add", "-A"])
+        let named = (ouid.tasks.git_line(path, ["config", "user.name"]) ?? "").len() > 0 && (ouid.tasks.git_line(path, ["config", "user.email"]) ?? "").len() > 0
+        let args: Vec<str> = if named { [] } else { ["-c", "user.name=Ouijit", "-c", "user.email=noreply@ouijit.dev"] }
+        args.push("commit")
+        args.push("-m")
+        args.push("Initial commit")
+        let _ = ouid.tasks.git(path, args)
+    }
+    ouid.tasks.success()
+}
+
+/// Unregisters the project and ends its terminals and chats.
+pub fn remove(mut st: ouid.State, path: str) needs { ouid.Os } {
+    ouid.tasks.invalidate_analysis(mut st, path)
+    let _ = ouid.window.clear_icon(mut st, path)
+    ouid.db.projects.remove(st.db, path) ?? ()
+    ouid.tasks.end_project_sessions(mut st, path)
+}

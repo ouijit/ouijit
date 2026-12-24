@@ -1,0 +1,326 @@
+namespace ouid.follows
+
+// Machines this one is connected to: news of what their chats follow, and their part of the
+// Overview, for a watcher of the whole picture (a lease that is not `own`). Another machine
+// watching this one asks for this machine's part alone.
+
+priv const RENEW_MS: u64 = 10000
+/// Over what the other ouid keeps, so nothing it still hands over on a reconnect is told again.
+priv const MAX_SEEN_NEWS: u64 = 200
+
+pub struct Link {
+    pub name: str
+    pub overview: bool
+}
+
+pub struct Remote {
+    pub name: str
+    pub part: std.json.Value
+    /// Its snapshot is on the way; patches before it are already in it.
+    pub pending: bool
+}
+
+/// The news heard from one run of the ouid on a machine, by its `seq`.
+pub struct HeardNews {
+    pub run: str
+    pub seen: Vec<u64>
+}
+
+/// A machine whose ouid has said hello: `overview` when that ouid serves `orchestration:watch`.
+pub fn machine_linked(mut st: ouid.State, host: str, name: str, overview: bool) needs { ouid.Os } {
+    st.follows.links.insert(host.clone(), Link { name: name.clone(), overview })
+    if st.follows.whole {
+        link_remote(mut st, host)
+    }
+}
+
+pub fn machine_unlinked(mut st: ouid.State, host: str) needs { ouid.Os } {
+    if st.follows.links.remove(host.clone()).is_none() {
+        return
+    }
+    st.cancel_timer("follows", "overview:renew\t$host")
+    let .Some(r) = st.follows.remotes.remove(host.clone()) else { return }
+    let version = (ouid.field_u64(r.part, "version") ?? 0) + 1
+    let part = with_field(with_field(r.part, "state", ouid.text("unreachable")), "version", ouid.number(version))
+    st.follows.remotes.insert(host.clone(), Remote { name: r.name.clone(), part, pending: false })
+    let p = std.json.object()
+    p.push("host", ouid.text(host))
+    p.push("version", ouid.number(version))
+    p.push("state", ouid.text("unreachable"))
+    st.push("orchestration:patch", [p.finish()])
+}
+
+/// News a machine's ouid pushed or handed over on connecting, told once per run of that ouid.
+pub fn hear_machine_news(mut st: ouid.State, host: str, run: str, news: std.json.Value) needs { ouid.Os } {
+    let .Some(seq) = ouid.field_u64(news, "seq") else { return }
+    let heard = st.follows.machine_news.remove(host.clone()) ?? HeardNews { run: run.clone(), seen: [] }
+    if heard.run != run {
+        heard = HeardNews { run: run.clone(), seen: [] }
+    }
+    let fresh = !heard.seen.contains(seq)
+    if fresh {
+        heard.seen.push(seq)
+        if heard.seen.len() > MAX_SEEN_NEWS {
+            heard.seen = heard.seen.slice(1, heard.seen.len())
+        }
+    }
+    st.follows.machine_news.insert(host.clone(), move heard)
+    if !fresh {
+        return
+    }
+    let subject = ouid.field_str(news, "subject") ?? ""
+    hear_news(mut st, ouid.field_str(news, "kind"), ouid.field_str(news, "text") ?? "", ouid.field(news, "note"), subject)
+}
+
+/// What a machine's ouid pushed on an `orchestration:` channel, its paths already made local.
+pub fn overview_heard(mut st: ouid.State, host: str, channel: str, args: std.json.Value) needs { ouid.Os } {
+    let .Some(r) = st.follows.remotes.get_view(host.clone()).map { move r => r.to_owned() } else { return }
+    if r.pending || ouid.field_str(r.part, "state") != .Some("live") {
+        return
+    }
+    let first = ouid.arg(args, 0)
+    if channel == "orchestration:message" {
+        let from = ouid.field_str(first, "from") ?? ""
+        st.push("orchestration:message", [with_field(first, "from", ouid.text(qualify(host, from)))])
+        return
+    }
+    if channel != "orchestration:patch" || ouid.field_str(first, "host") != .Some("local") {
+        return
+    }
+    let ours = qualify_patch(host, r.name, first)
+    let .Some(part) = apply_to_part(r.part, ours) else {
+        link_remote(mut st, host)
+        return
+    }
+    st.follows.remotes.insert(host.clone(), Remote { name: r.name.clone(), part, pending: false })
+    st.push("orchestration:patch", [ours])
+}
+
+/// A reply to a call follows made on a machine (`what` is `watch`, `renew` or `news`).
+pub fn machine_replied(mut st: ouid.State, host: str, what: str, ok: bool, value: std.json.Value) needs { ouid.Os } {
+    if what == "news" {
+        if ok {
+            let run = machine_run(st, host)
+            for news in items_of(value) {
+                hear_machine_news(mut st, host, run, news)
+            }
+        }
+        return
+    }
+    if what == "renew" {
+        if ok && value.as_bool() == .Some(false) && st.follows.remotes.get_view(host.clone()).is_some() {
+            link_remote(mut st, host)
+        }
+        return
+    }
+    if what != "watch" {
+        return
+    }
+    let .Some(r) = st.follows.remotes.remove(host.clone()) else { return }
+    if !ok {
+        st.follows.remotes.insert(host.clone(), Remote { name: r.name.clone(), part: r.part.clone(), pending: false })
+        return
+    }
+    let theirs = items_of(ouid.field(value, "parts")).find_index { p => ouid.field_str(p, "host") == .Some("local") }
+    let .Some(at) = theirs else {
+        st.follows.remotes.insert(host.clone(), Remote { name: r.name.clone(), part: r.part.clone(), pending: false })
+        return
+    }
+    let part = qualify_part(host, r.name, items_of(ouid.field(value, "parts"))[at])
+    st.follows.remotes.insert(host.clone(), Remote { name: r.name.clone(), part: part.clone(), pending: false })
+    push_reset(mut st, host, part)
+    st.cancel_timer("follows", "overview:renew\t$host")
+    st.after(RENEW_MS, "follows", "overview:renew\t$host")
+}
+
+pub fn machine_run(st: ouid.State, host: str) -> str {
+    let .Some(i) = ouid.machines.find(st, host) else { return "" }
+    "${st.machines.all[i].hello.id}:${st.machines.all[i].hello.pid}"
+}
+
+priv fn machine_lease(st: ouid.State) -> str {
+    "machine:${st.id}"
+}
+
+/// Other machines' parts are wanted only by a watcher of the whole picture, not by another machine.
+pub fn follow_machines(mut st: ouid.State, wanted: bool) needs { ouid.Os } {
+    if wanted == st.follows.whole {
+        return
+    }
+    st.follows.whole = wanted
+    let hosts: Vec<str> = []
+    if wanted {
+        st.follows.links.for_each { host, _l => hosts.push(host.clone()) }
+        for host in hosts {
+            link_remote(mut st, host)
+        }
+        return
+    }
+    st.follows.remotes.for_each { host, _r => hosts.push(host.clone()) }
+    for host in hosts {
+        st.cancel_timer("follows", "overview:renew\t$host")
+        st.follows.remotes.remove(host.clone())
+        let overview = st.follows.links.get_view(host.clone()) is .Some(l) && l.overview
+        if overview {
+            let _ = ouid.machines.remote_call(mut st, host, "orchestration:unwatch", ouid.list([ouid.text(machine_lease(st))]), ouid.machines.Purpose.Follows { what: "unwatch" })
+        }
+    }
+}
+
+priv fn link_remote(mut st: ouid.State, host: str) needs { ouid.Os } {
+    let .Some(link) = st.follows.links.get_view(host.clone()).map { move l => l.to_owned() } else { return }
+    let had = st.follows.remotes.remove(host.clone())
+    if had is .Some(h) && h.pending {
+        st.follows.remotes.insert(host.clone(), h.clone())
+        return
+    }
+    st.cancel_timer("follows", "overview:renew\t$host")
+    let before: std.json.Value = match had {
+        .Some(h) => h.part.clone(),
+        .None => remote_empty(host, link.name, "live"),
+    }
+    let version = ouid.field_u64(before, "version") ?? 0
+    if !link.overview {
+        let part = with_field(remote_empty(host, link.name, "older"), "version", ouid.number(version + 1))
+        st.follows.remotes.insert(host.clone(), Remote { name: link.name.clone(), part: part.clone(), pending: false })
+        push_reset(mut st, host, part)
+        return
+    }
+    st.follows.remotes.insert(host.clone(), Remote { name: link.name.clone(), part: before, pending: true })
+    let asked = ouid.machines.remote_call(mut st, host, "orchestration:watch", ouid.list([ouid.text(machine_lease(st)), ouid.flag(true)]), ouid.machines.Purpose.Follows { what: "watch" })
+    if !asked {
+        let .Some(r) = st.follows.remotes.remove(host.clone()) else { return }
+        st.follows.remotes.insert(host.clone(), Remote { name: r.name.clone(), part: r.part.clone(), pending: false })
+    }
+}
+
+/// Keeps this machine's lease on another's picture.
+pub fn renew_remote(mut st: ouid.State, host: str) needs { ouid.Os } {
+    if st.follows.remotes.get_view(host.clone()).is_none() {
+        return
+    }
+    let _ = ouid.machines.remote_call(mut st, host, "orchestration:renew", ouid.list([ouid.text(machine_lease(st))]), ouid.machines.Purpose.Follows { what: "renew" })
+    st.after(RENEW_MS, "follows", "overview:renew\t$host")
+}
+
+priv fn push_reset(mut st: ouid.State, host: str, part: std.json.Value) {
+    let p = std.json.object()
+    p.push("host", ouid.text(host))
+    p.push("version", ouid.field(part, "version"))
+    p.push("reset", part)
+    st.push("orchestration:patch", [p.finish()])
+}
+
+priv fn remote_empty(host: str, name: str, state: str) -> std.json.Value {
+    with_field(with_field(with_field(empty_part(), "host", ouid.text(host)), "name", ouid.text(name)), "state", ouid.text(state))
+}
+
+/// Another machine's automation is named for it, so one there cannot be taken for one here with
+/// the same id.
+pub fn qualify(host: str, key: str) -> str {
+    if automation_of_key(key) is .Some(id) { "automation:$host:$id" } else { key.clone() }
+}
+
+priv fn qualify_field(v: std.json.Value, field: str, host: str) -> std.json.Value {
+    match ouid.field_str(v, field) {
+        .Some(k) => with_field(v, field, ouid.text(qualify(host, k))),
+        .None => v.clone(),
+    }
+}
+
+priv fn qualify_each(items: std.json.Value, field: str, host: str) -> std.json.Value {
+    let out: Vec<std.json.Value> = []
+    for item in items_of(items) {
+        out.push(qualify_field(item, field, host))
+    }
+    ouid.list(move out)
+}
+
+pub fn qualify_part(host: str, name: str, part: std.json.Value) -> std.json.Value {
+    let p = with_field(with_field(part, "host", ouid.text(host)), "name", ouid.text(name))
+    p = with_field(p, "chats", qualify_each(ouid.field(p, "chats"), "automation", host))
+    p = with_field(p, "automations", qualify_each(ouid.field(p, "automations"), "key", host))
+    with_field(p, "follows", qualify_each(ouid.field(p, "follows"), "subject", host))
+}
+
+pub fn qualify_patch(host: str, name: str, patch: std.json.Value) -> std.json.Value {
+    let p = with_field(patch, "host", ouid.text(host))
+    let reset = ouid.field(p, "reset")
+    if !reset.is_null() {
+        p = with_field(p, "reset", qualify_part(host, name, reset))
+    }
+    let chats = ouid.field(p, "chats")
+    if !ouid.field(chats, "set").is_null() {
+        p = with_field(p, "chats", with_field(chats, "set", qualify_each(ouid.field(chats, "set"), "automation", host)))
+    }
+    let automations = ouid.field(p, "automations")
+    if !automations.is_null() {
+        let a = automations.clone()
+        if !ouid.field(a, "set").is_null() {
+            a = with_field(a, "set", qualify_each(ouid.field(a, "set"), "key", host))
+        }
+        if !ouid.field(a, "remove").is_null() {
+            let removed: Vec<str> = []
+            for k in items_of(ouid.field(a, "remove")) {
+                removed.push(qualify(host, k.as_str() ?? ""))
+            }
+            a = with_field(a, "remove", ouid.texts(removed))
+        }
+        p = with_field(p, "automations", a)
+    }
+    if !ouid.field(p, "follows").is_null() {
+        p = with_field(p, "follows", qualify_each(ouid.field(p, "follows"), "subject", host))
+    }
+    p
+}
+
+/// The part with the patch applied, or none when the patch does not follow on from it and a fresh
+/// one is needed.
+pub fn apply_to_part(part: std.json.Value, patch: std.json.Value) -> Option<std.json.Value> {
+    let version = ouid.field(patch, "version")
+    let reset = ouid.field(patch, "reset")
+    if !reset.is_null() {
+        return .Some(with_field(reset, "version", version))
+    }
+    if version.as_u64() != .Some((ouid.field_u64(part, "version") ?? 0) + 1) {
+        return .None
+    }
+    let next = with_field(part, "version", version)
+    if ouid.field_str(patch, "state") is .Some(s) {
+        next = with_field(next, "state", ouid.text(s))
+    }
+    for name in ["chats", "tasks", "automations", "prs"] {
+        let change = ouid.field(patch, name)
+        if change.is_null() { continue }
+        let removed: Vec<str> = []
+        for k in items_of(ouid.field(change, "remove")) {
+            removed.push(k.as_str() ?? "")
+        }
+        let set = items_of(ouid.field(change, "set"))
+        let out: Vec<std.json.Value> = []
+        let replaced: Set<str> = Set.new()
+        for item in items_of(ouid.field(part, name)) {
+            let k = key_of(item)
+            if removed.contains(k) { continue }
+            let found = set.find_index { s => key_of(s) == k }
+            match found {
+                .Some(i) => {
+                    out.push(set[i].clone())
+                    replaced.insert(k)
+                },
+                .None => out.push(item.clone()),
+            }
+        }
+        for s in set {
+            if !replaced.contains(key_of(s)) { out.push(s.clone()) }
+        }
+        next = with_field(next, name, ouid.list(move out))
+    }
+    if !ouid.field(patch, "follows").is_null() {
+        next = with_field(next, "follows", ouid.field(patch, "follows"))
+    }
+    if patch.get_view("prTrouble").is_some() {
+        next = with_field(next, "prTrouble", ouid.field(patch, "prTrouble"))
+    }
+    .Some(next)
+}

@@ -1,0 +1,76 @@
+namespace ouid.tasks
+
+// The writes `DiffLensRepo` and `DiffFoldRepo` in `src/db/repos/` make that the shared
+// `ouid.db.diff_lenses` repo has no call for yet, SQL verbatim.
+
+priv fn save_lens_row(db: ouid.db.Db, project: str, key: str, pin: str, groups: str, lens_id: str, lens_name: str, omitted: i64) needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    let _ = db.run(
+        "INSERT INTO diff_lenses (project_path, subject_key, pin, groups, lens_id, lens_name, omitted) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(project_path, subject_key) DO UPDATE SET pin = excluded.pin, groups = excluded.groups, lens_id = excluded.lens_id, lens_name = excluded.lens_name, omitted = excluded.omitted, running_lens_id = NULL, running_since = NULL",
+        [.Text(project.clone()), .Text(key.clone()), .Text(pin.clone()), .Text(groups.clone()), .Text(lens_id.clone()), .Text(lens_name.clone()), .Int(omitted)],
+    )?
+}
+
+/// Written rather than held in memory, so a run cut short by ouid ending still shows as asked for.
+priv fn start_lens_row(db: ouid.db.Db, project: str, key: str, lens_id: str) needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    let _ = db.run(
+        "INSERT INTO diff_lenses (project_path, subject_key, running_lens_id, running_since) VALUES (?, ?, ?, strftime('%Y-%m-%dT%H:%M:%SZ', 'now')) ON CONFLICT(project_path, subject_key) DO UPDATE SET running_lens_id = excluded.running_lens_id, running_since = excluded.running_since",
+        [.Text(project.clone()), .Text(key.clone()), .Text(lens_id.clone())],
+    )?
+}
+
+priv fn end_lens_row(db: ouid.db.Db, project: str, key: str) needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    let _ = db.run(
+        "UPDATE diff_lenses SET running_lens_id = NULL, running_since = NULL WHERE project_path = ? AND subject_key = ?",
+        [.Text(project.clone()), .Text(key.clone())],
+    )?
+}
+
+priv fn lens_groups_under(db: ouid.db.Db, prefix: str) -> Vec<str> needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    let out: Vec<str> = []
+    for row in db.query("SELECT groups FROM diff_lenses WHERE instr(subject_key, ?) = 1 AND groups IS NOT NULL", [.Text(prefix.clone())])? {
+        if row.text("groups") is .Some(g) { out.push(g) }
+    }
+    out
+}
+
+pub struct FoldRow {
+    pub id: str,
+    pub lens: str,
+    pub path: Option<str>,
+    pub content_hash: Option<str>,
+}
+
+priv fn fold_rows(db: ouid.db.Db, worktree: str) -> Vec<FoldRow> needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    let out: Vec<FoldRow> = []
+    for row in db.query("SELECT * FROM diff_folds WHERE worktree_path = ?", [.Text(worktree.clone())])? {
+        out.push(FoldRow {
+            id: row.text("id") ?? "",
+            lens: row.text("lens") ?? "",
+            path: row.text("path"),
+            content_hash: row.text("content_hash"),
+        })
+    }
+    out
+}
+
+priv fn sql_opt(move v: Option<str>) -> ouid.db.Sql {
+    match v {
+        .Some(s) => .Text(s),
+        .None => .Null,
+    }
+}
+
+priv fn apply_folds(db: ouid.db.Db, worktree: str, removed: Vec<str>, added: Vec<FoldRow>) needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    if removed.len() == 0 && added.len() == 0 { return }
+    db.transaction() {
+        for id in removed {
+            let _ = db.run("DELETE FROM diff_folds WHERE worktree_path = ? AND id = ?", [.Text(worktree.clone()), .Text(id.clone())])?
+        }
+        for row in added {
+            let _ = db.run(
+                "INSERT OR REPLACE INTO diff_folds (worktree_path, id, lens, path, content_hash) VALUES (?, ?, ?, ?, ?)",
+                [.Text(worktree.clone()), .Text(row.id.clone()), .Text(row.lens.clone()), sql_opt(row.path.clone()), sql_opt(row.content_hash.clone())],
+            )?
+        }
+    }?
+}

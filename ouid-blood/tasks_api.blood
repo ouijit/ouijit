@@ -1,0 +1,472 @@
+namespace ouid.tasks
+
+// The task routes of `src/api/router.ts`, with the pushes `runApi` sends after a change.
+
+@derive(Show)
+pub struct ApiError {
+    pub status: u16,
+    pub message: str,
+}
+
+priv const CHAT_AGENTS: [str; 5] = ["claude", "codex", "pi", "opencode", "acp"]
+
+pub fn require_project(req: ouid.Request) -> str fails { ApiError } {
+    let p = req.query_value("project") ?? ""
+    if p.len() == 0 {
+        fail ApiError { status: 400, message: "Missing ?project= query parameter" }
+    }
+    p
+}
+
+/// `parseInt(value, 10)`: an optional sign and the digits that lead.
+pub fn parse_int(value: str) -> Option<i64> {
+    let s = value.trim()
+    let i: u64 = 0
+    let negative = false
+    if s.len() > 0 && (s.byte(0) == 45 || s.byte(0) == 43) {
+        negative = s.byte(0) == 45
+        i = 1
+    }
+    let start = i
+    let n: i64 = 0
+    while i < s.len() && s.byte(i) >= 48 && s.byte(i) <= 57 && i - start < 18 {
+        n = n * 10 + (s.byte(i) - 48).to_i64()
+        i += 1
+    }
+    if i == start {
+        return .None
+    }
+    .Some(if negative { 0 - n } else { n })
+}
+
+pub fn require_int(value: str, label: str) -> i64 fails { ApiError } {
+    let .Some(n) = parse_int(value) else { fail ApiError { status: 400, message: "$label must be an integer" } }
+    n
+}
+
+priv fn task_number(req: ouid.Request) -> i64 fails { ApiError } {
+    require_int(req.param("number"), "Task number")?
+}
+
+/// Who runs the hook a move fires and how, as the request asked: `hookMode`, `hookCommand`,
+/// `hookSandbox` (stored as `none` for the host), `surface`, `agent` and `model`.
+pub struct HookControl {
+    pub mode: Option<str>,
+    pub command: Option<str>,
+    pub sandbox: Option<str>,
+    pub surface: Option<str>,
+    pub agent: Option<str>,
+    pub model: Option<str>,
+}
+
+priv fn present(body: std.json.Value, key: str) -> bool {
+    body.get_view(key).is_some()
+}
+
+priv fn shown(body: std.json.Value, key: str) -> str {
+    let v = ouid.field(body, key)
+    v.as_str() ?? v.encode()
+}
+
+pub fn parse_sandbox(body: std.json.Value, key: str) -> Option<str> fails { ApiError } {
+    if !present(body, key) {
+        return .None
+    }
+    let v = ouid.field_str(body, key) ?? ""
+    if v == "host" {
+        return .Some("none")
+    }
+    if v == "none" || v == "nono" || v == "custom" {
+        return .Some(v)
+    }
+    fail ApiError { status: 400, message: "Invalid $key: ${shown(body, key)}. Must be one of: host, nono, custom" }
+}
+
+pub fn parse_hook_control(body: std.json.Value) -> HookControl fails { ApiError } {
+    let sandbox = parse_sandbox(body, "hookSandbox")?
+    let agent: Option<str> = .None
+    if present(body, "agent") {
+        let a = ouid.field_str(body, "agent") ?? ""
+        if !listed(CHAT_AGENTS, a) {
+            fail ApiError { status: 400, message: "Invalid agent: ${shown(body, "agent")}. Must be one of: claude, codex, pi, opencode, acp" }
+        }
+        agent = .Some(a)
+    }
+    let model: Option<str> = .None
+    if present(body, "model") {
+        let m = (ouid.field_str(body, "model") ?? "").trim().clone()
+        if m.len() == 0 {
+            fail ApiError { status: 400, message: "model must be a model id or name" }
+        }
+        model = .Some(m)
+    }
+    let surface: Option<str> = if present(body, "surface") {
+        let s = ouid.field_str(body, "surface") ?? ""
+        if s != "terminal" && s != "chat" {
+            fail ApiError { status: 400, message: "Invalid surface: ${shown(body, "surface")}. Must be terminal or chat" }
+        }
+        .Some(s)
+    } else if agent.is_some() || model.is_some() {
+        .Some("chat")
+    } else {
+        .None
+    }
+    if agent.is_some() && surface != .Some("chat") {
+        fail ApiError { status: 400, message: "An agent opens the task as a chat" }
+    }
+    if model.is_some() && surface != .Some("chat") {
+        fail ApiError { status: 400, message: "A model opens the task as a chat" }
+    }
+    let mode: Option<str> = .None
+    let command: Option<str> = .None
+    if present(body, "hookMode") {
+        let m = ouid.field_str(body, "hookMode") ?? ""
+        if m != "run" && m != "skip" && m != "command" {
+            fail ApiError { status: 400, message: "Invalid hookMode: ${shown(body, "hookMode")}. Must be run, skip, or command" }
+        }
+        if m == "command" {
+            let c = ouid.field_str(body, "hookCommand") ?? ""
+            if c.trim().len() == 0 {
+                fail ApiError { status: 400, message: "hookMode \"command\" requires a non-empty hookCommand" }
+            }
+            command = .Some(c)
+        }
+        mode = .Some(m)
+    }
+    HookControl { mode, command, sandbox, surface, agent, model }
+}
+
+priv const SANDBOXABLE_HOOKS: [str; 4] = ["start", "continue", "review", "done"]
+
+/// Where a hook runs, as `resolveSandbox` decides: a sandboxed caller's own sandbox, else the
+/// placement asked for, else the project's default; `.None` is the host.
+pub fn resolve_sandbox(st: ouid.State, project_path: str, placement: Option<str>, caller: Option<Sandbox>, hook_type: str) -> Option<Sandbox> needs { ouid.Os } {
+    if hook_type.len() > 0 && !listed(SANDBOXABLE_HOOKS, hook_type) {
+        return .None
+    }
+    if caller is .Some(c) {
+        return .Some(c.clone())
+    }
+    let provider: str = if placement is .Some(p) {
+        p.clone()
+    } else {
+        (ouid.db.settings.get(st.db, "defaultSandbox:$project_path") catch { ouid.db.DbError { .. } => .None }) ?? "none"
+    }
+    if provider == "nono" || provider == "custom" {
+        return .Some(Sandbox { provider, settings: project_path.clone() })
+    }
+    .None
+}
+
+priv fn sandbox_json(s: Sandbox) -> std.json.Value {
+    let o = std.json.object()
+    o.push("provider", ouid.text(s.provider))
+    o.push("settings", ouid.text(s.settings))
+    o.finish()
+}
+
+/// What a CLI move asks of the hook it fires, and who asked, as `cliMove` puts it in a push.
+pub fn push_cli_move(mut o: std.json.ObjectBuilder, st: ouid.State, c: Caller, h: HookControl, project_path: str, hook_type: str) needs { ouid.Os } {
+    if h.mode is .Some(m) { o.push("hookMode", ouid.text(m)) }
+    if h.command is .Some(m) { o.push("hookCommand", ouid.text(m)) }
+    if h.surface is .Some(m) { o.push("surface", ouid.text(m)) }
+    if h.agent is .Some(m) { o.push("agent", ouid.text(m)) }
+    if h.model is .Some(m) { o.push("model", ouid.text(m)) }
+    o.push("fromPtyId", ouid.text(caller_terminal(st, c.session)))
+    if c.sandboxed {
+        o.push("fromSandbox", ouid.flag(true))
+    }
+    let own = caller_sandbox(st, c)
+    if own.is_some() || h.sandbox.is_some() {
+        let decided = resolve_sandbox(st, project_path, h.sandbox, own, hook_type)
+        o.push("sandbox", if decided is .Some(s) { sandbox_json(s) } else { ouid.text("none") })
+    }
+}
+
+/// Every change through the API tells the window what changed.
+pub fn push_cli_change(mut st: ouid.State, req: ouid.Request) needs { ouid.Os } {
+    ouid.hooks.changed(mut st, req)
+}
+
+/// A task started from the API needs its terminal and start hook, which the window opens.
+priv fn push_started(mut st: ouid.State, req: ouid.Request, c: Caller, h: HookControl, project_path: str, result: std.json.Value) needs { ouid.Os } {
+    if !succeeded(result) {
+        return
+    }
+    let .Some(worktree) = ouid.field_str(result, "worktreePath") else { return }
+    let task = ouid.field(result, "task")
+    let .Some(branch) = ouid.field_str(task, "branch") else { return }
+    let o = std.json.object()
+    o.push("project", ouid.text(project_path))
+    o.push("taskNumber", ouid.field(task, "taskNumber"))
+    o.push("worktreePath", ouid.text(worktree))
+    o.push("branch", ouid.text(branch))
+    o.push("createdAt", ouid.field(task, "createdAt"))
+    if is_home_chat(st, c.session) {
+        o.push("surface", ouid.text("chat"))
+    }
+    push_cli_move(mut o, st, c, h, project_path, "start")
+    st.push("cli:task-started", [o.finish()])
+}
+
+priv fn json_body(move r: Option<std.json.Value>) -> std.json.Value {
+    r ?? std.json.Value.Null
+}
+
+priv fn listed(names: [str], name: str) -> bool {
+    for n in names {
+        if n == name {
+            return true
+        }
+    }
+    false
+}
+
+priv fn opt_text(body: std.json.Value, key: str) -> Option<str> {
+    ouid.field_str(body, key)
+}
+
+/// One task route, already let through. Its answer is the route's `data`.
+pub fn serve(mut st: ouid.State, req: ouid.Request, c: Caller) -> std.json.Value needs { ouid.Os } fails { ApiError } {
+    let route = "${req.method} ${req.route}"
+    if route == "GET projects/current" {
+        let .Some(s) = session_of(st, c.session) else {
+            fail ApiError { status: 404, message: "PTY ${c.session} not found or inactive" }
+        }
+        return ouid.object1("projectPath", ouid.text(s.project_path))
+    }
+    if route == "GET tasks/current" {
+        let own = session_of(st, c.session)
+        let .Some(s) = own else { fail ApiError { status: 404, message: "This session is not on a task" } }
+        let .Some(n) = s.task_id else { fail ApiError { status: 404, message: "This session is not on a task" } }
+        let .Some(t) = get_task(st, s.project_path, n) else { fail ApiError { status: 404, message: "Task $n not found" } }
+        return with_field(t, "sessions", task_sessions(st, s.project_path, n))
+    }
+    if route == "GET trash" {
+        let only: Option<str> = if req.query_value("project").is_some() { .Some(require_project(req)?) } else { .None }
+        return list_trash(st, only)
+    }
+    let project = require_project(req)?
+    if route == "GET tasks" {
+        return list_tasks(st, project)
+    }
+    if route == "GET tasks/:number" {
+        let n = task_number(req)?
+        return match get_task(st, project, n) {
+            .Some(t) => with_field(t, "sessions", task_sessions(st, project, n)),
+            .None => std.json.Value.Null,
+        }
+    }
+    if route == "POST tasks" {
+        return create_todo(st, project, opt_text(req.body, "name"), opt_text(req.body, "prompt"))
+    }
+    if route == "POST tasks/start" {
+        let h = parse_hook_control(req.body)?
+        let result = create_and_start(st, project, opt_text(req.body, "name"), opt_text(req.body, "prompt"), opt_text(req.body, "branchName"))
+        push_cli_change(mut st, req)
+        push_started(mut st, req, c, h, project, result)
+        return result
+    }
+    if route == "POST tasks/:number/start" {
+        let n = task_number(req)?
+        let h = parse_hook_control(req.body)?
+        let result = begin_task(mut st, project, n, opt_text(req.body, "branchName"), req.auth.session)
+        push_cli_change(mut st, req)
+        push_started(mut st, req, c, h, project, result)
+        return result
+    }
+    if route == "PATCH tasks/:number/status" {
+        let n = task_number(req)?
+        let quiet = is_home_chat(st, c.session)
+        if quiet { ouid.follows.begin_quiet_move(mut st, project, n) }
+        let result = try patch_status(mut st, req, c, project)
+        if quiet { ouid.follows.end_quiet_move(mut st, project, n) }
+        return result?
+    }
+    if route == "PATCH tasks/:number/name" {
+        let n = task_number(req)?
+        let .Some(name) = opt_text(req.body, "name") else { fail ApiError { status: 400, message: "Missing name in body" } }
+        return set_field(st, project, n, "name", .Some(name))
+    }
+    if route == "PATCH tasks/:number/description" {
+        let n = task_number(req)?
+        let .Some(text) = opt_text(req.body, "description") else { fail ApiError { status: 400, message: "Missing description in body" } }
+        return set_field(st, project, n, "prompt", .Some(text))
+    }
+    if route == "PATCH tasks/:number/merge-target" {
+        let n = task_number(req)?
+        let .Some(target) = opt_text(req.body, "mergeTarget") else { fail ApiError { status: 400, message: "Missing mergeTarget in body" } }
+        return set_field(st, project, n, "merge_target", .Some(target))
+    }
+    if route == "DELETE tasks/:number" {
+        let n = task_number(req)?
+        let permanent = req.query_value("permanent") == .Some("1")
+        if permanent && c.sandboxed {
+            fail ApiError { status: 403, message: "Deleting a task for good is not allowed from a sandbox" }
+        }
+        let quiet = is_home_chat(st, c.session)
+        if quiet { ouid.follows.begin_quiet_move(mut st, project, n) }
+        let trashed = trash_task(mut st, project, n)
+        if quiet { ouid.follows.end_quiet_move(mut st, project, n) }
+        if st.tasks.task_trash.is_some() {
+            return trashed
+        }
+        if !permanent || !succeeded(trashed) {
+            return trashed
+        }
+        let purged = purge_task(st, project, n, true)
+        let out = with_field(purged, "taskNumber", ouid.int(n))
+        out = with_field(out, "deleted", ouid.flag(succeeded(purged)))
+        if ouid.field_str(trashed, "branch") is .Some(b) {
+            out = with_field(out, "branch", ouid.text(b))
+            out = with_field(out, "branchDeleted", ouid.flag(ouid.field_str(purged, "branchKept").is_none()))
+        }
+        if ouid.field_str(trashed, "worktreeTrashed") is .Some(w) {
+            out = with_field(out, "worktreeTrashed", ouid.text(w))
+        }
+        return out
+    }
+    if route == "POST tasks/:number/restore" {
+        let n = task_number(req)?
+        let quiet = is_home_chat(st, c.session)
+        if quiet { ouid.follows.begin_quiet_move(mut st, project, n) }
+        let restored = restore_task(st, project, n)
+        if quiet { ouid.follows.end_quiet_move(mut st, project, n) }
+        if !succeeded(restored) {
+            fail ApiError { status: 404, message: ouid.field_str(restored, "error") ?? "Task $n is not in the trash" }
+        }
+        return with_field(restored, "task", json_body(get_task(st, project, n)))
+    }
+    fail ApiError { status: 404, message: "No route for ${req.method} ${req.path}" }
+}
+
+priv fn hook_type_for(from: str, to: str) -> str {
+    if to == "in_review" { "review" } else if from == "todo" { "start" } else { "continue" }
+}
+
+/// A move to in progress, in review or done fires a hook in the window, which needs the status it
+/// came from; a move to where the task already is fires nothing.
+priv fn patch_status(mut st: ouid.State, req: ouid.Request, c: Caller, project: str) -> std.json.Value needs { ouid.Os } fails { ApiError } {
+    let n = task_number(req)?
+    let .Some(status) = opt_text(req.body, "status") else { fail ApiError { status: 400, message: "Missing status in body" } }
+    if !c.host_scope && (ouid.field_str(req.body, "hookMode") == .Some("command") || present(req.body, "hookSandbox")) {
+        fail ApiError { status: 403, message: "A sandboxed terminal runs the hook as configured, or none" }
+    }
+    let hooked = status == "in_progress" || status == "in_review" || status == "done"
+    let h = if hooked { parse_hook_control(req.body)? } else { HookControl { mode: .None, command: .None, sandbox: .None, surface: .None, agent: .None, model: .None } }
+    let before = row(st, project, n)
+    let prev: str = if before is .Some(t) { t.status.clone() } else { "" }
+    let closing: Vec<str> = if status == "done" && prev != "done" { chats_on_task(st, project, n) } else { [] }
+    let result = set_status(mut st, project, n, status, req.auth.session)
+    if closing.len() > 0 && succeeded(result) {
+        result = with_field(result, "endedChats", ouid.texts(closing))
+    }
+    push_cli_change(mut st, req)
+    if !succeeded(result) || !hooked {
+        return result
+    }
+    if status == "done" && prev != "done" {
+        if get_task(st, project, n) is .Some(task) {
+            let o = std.json.object()
+            o.push("project", ouid.text(project))
+            o.push("taskNumber", ouid.int(n))
+            o.push("task", task)
+            push_cli_move(mut o, st, c, h, project, "done")
+            st.push("cli:task-completed", [o.finish()])
+        }
+    } else if status != "done" && prev.len() > 0 && prev != status {
+        if get_task(st, project, n) is .Some(task) {
+            let o = std.json.object()
+            o.push("project", ouid.text(project))
+            o.push("taskNumber", ouid.int(n))
+            o.push("origStatus", ouid.text(prev))
+            o.push("newStatus", ouid.text(status))
+            o.push("task", task)
+            push_cli_move(mut o, st, c, h, project, hook_type_for(prev, status))
+            st.push("cli:task-transitioned", [o.finish()])
+        }
+    }
+    result
+}
+
+pub fn api_routes() -> Vec<ouid.Route> {
+    [
+        ouid.route("GET", "tasks", "tasks"),
+        ouid.route("GET", "tasks/current", "tasks"),
+        ouid.route("GET", "tasks/:number", "tasks"),
+        ouid.route("POST", "tasks", "tasks"),
+        ouid.route("POST", "tasks/start", "tasks"),
+        ouid.route("POST", "tasks/:number/start", "tasks"),
+        ouid.route("PATCH", "tasks/:number/status", "tasks"),
+        ouid.route("PATCH", "tasks/:number/name", "tasks"),
+        ouid.route("PATCH", "tasks/:number/description", "tasks"),
+        ouid.route("PATCH", "tasks/:number/merge-target", "tasks"),
+        ouid.route("DELETE", "tasks/:number", "tasks"),
+        ouid.route("POST", "tasks/:number/restore", "tasks"),
+        ouid.route("GET", "trash", "tasks"),
+        ouid.route("GET", "projects/current", "tasks"),
+    ]
+}
+
+/// Who in a sandbox may call each route; `.None` is the host only.
+pub fn route_rule(method: str, pattern: str) -> Option<Rule> {
+    let key = "$method $pattern"
+    if key == "GET tasks/current" || key == "GET projects/current" { return rule("read", "") }
+    if key == "GET tasks/:number" { return rule("read", "task") }
+    if key == "POST tasks" { return rule("task", "") }
+    if key == "PATCH tasks/:number/status" || key == "PATCH tasks/:number/name" || key == "PATCH tasks/:number/description" {
+        return rule("task", "task")
+    }
+    host_only()
+}
+
+pub fn http_tasks(mut st: ouid.State, req: ouid.Request) -> ouid.HttpReply needs { ouid.Os } {
+    let c = caller_of(st, req.auth)
+    if !allows(st, req, c, route_rule(req.method, req.route)) {
+        return ouid.http_error(403, "Forbidden")
+    }
+    if req.method == "POST" && (req.route == "tasks/start" || req.route == "tasks/:number/start") {
+        let number: Option<i64> = if req.route == "tasks/start" { .None } else { parse_int(req.param("number")) }
+        if hold_for_base_fetch(mut st, req.query_value("project") ?? "", number, .Http { req: req.clone() }) {
+            return .Later
+        }
+    }
+    let mutating = req.method != "GET"
+    try {
+        let v = serve(mut st, req, c)?
+        if hold_for_task_trash(mut st, .Http { req: req.clone() }) {
+            return .Later
+        }
+        let pushed_already = req.route == "tasks/start" || req.route == "tasks/:number/start" || req.route == "tasks/:number/status"
+        if mutating && !pushed_already {
+            push_cli_change(mut st, req)
+        }
+        if req.route == "tasks/start" || req.route == "tasks/:number/start" {
+            ouid.follows.set_going(mut st, req, v)
+        }
+        record_run(st, req, v)
+        ouid.data(v)
+    } catch {
+        ApiError { status, message } => ouid.http_error(status, message),
+    }
+}
+
+/// A task an automation's run creates or starts is marked with that run.
+fn record_run(st: ouid.State, req: ouid.Request, result: std.json.Value) needs { ouid.Os } {
+    let route = "${req.method} ${req.route}"
+    let creating = route == "POST tasks" || route == "POST tasks/start"
+    let starting = route == "POST tasks/start" || route == "POST tasks/:number/start"
+    if !creating && !starting {
+        return
+    }
+    if ouid.field_bool(result, "success") != .Some(true) {
+        return
+    }
+    let .Some(n) = ouid.field_u64(ouid.field(result, "task"), "taskNumber") else { return }
+    let .Some(run) = ouid.automations.run_of_caller(st, req.auth.session) else { return }
+    let project = req.query_value("project") ?? ""
+    let _ = try {
+        if creating { ouid.db.tasks.set_run(st.db, project, n.to_i64(), "created", run)? }
+        if starting { ouid.db.tasks.set_run(st.db, project, n.to_i64(), "started", run)? }
+    }
+}

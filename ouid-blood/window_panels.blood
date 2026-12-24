@@ -1,0 +1,558 @@
+namespace ouid.window
+
+// A terminal's panels, tags and screen, which live in the window: each route asks it, as the
+// panel, tag and terminal routes of `src/api/router.ts` do.
+
+priv const SHELL_LABEL: str = "Shell"
+
+/// A sandbox spec as `resolveSandbox` in `src/sandbox/resolve.ts` gives it: the caller's own,
+/// else the placement asked for, else the project's default; null for the host.
+pub fn resolve_sandbox(st: ouid.State, project: str, placement: str) -> std.json.Value needs { ouid.Os } {
+    let provider = if placement.len() > 0 { placement.clone() } else { (ouid.db.settings.get(st.db, "defaultSandbox:$project") ?? .None) ?? "" }
+    if provider != "nono" && provider != "custom" {
+        return std.json.Value.Null
+    }
+    let o = std.json.object()
+    o.push("provider", ouid.text(provider))
+    o.push("settings", ouid.text(project))
+    o.finish()
+}
+
+/// `host` is the host's other name; absent is empty.
+priv fn parse_sandbox(body: std.json.Value) -> Result<str, ouid.HttpReply> {
+    let v = ouid.field(body, "sandbox")
+    if v.is_null() {
+        return .Ok("")
+    }
+    let s = v.as_str() ?? "?"
+    if s == "host" || s == "none" {
+        return .Ok("none")
+    }
+    if s == "nono" || s == "custom" {
+        return .Ok(s)
+    }
+    .Err(ouid.http_error(400, "Invalid sandbox: $s. Must be one of: host, nono, custom"))
+}
+
+priv fn same_sandbox(a: std.json.Value, b: std.json.Value) -> bool {
+    ouid.field_str(a, "provider") == ouid.field_str(b, "provider") && ouid.field_str(a, "settings") == ouid.field_str(b, "settings")
+}
+
+/// A sandboxed caller's own sandbox, which everything it starts runs in.
+priv fn caller_sandbox(st: ouid.State, who: Caller) -> std.json.Value {
+    if !who.sandboxed {
+        return std.json.Value.Null
+    }
+    match session(st, who.id) {
+        .Some(s) => s.sandbox.clone(),
+        .None => std.json.Value.Null,
+    }
+}
+
+priv fn not_live(pty: str) -> ouid.HttpReply {
+    ouid.http_error(404, "PTY $pty not found or inactive")
+}
+
+priv fn op_of(pty: str, action: str) -> std.json.ObjectBuilder {
+    let o = std.json.object()
+    o.push("ptyId", ouid.text(pty))
+    o.push("action", ouid.text(action))
+    o
+}
+
+// ── Answers ──────────────────────────────────────────────────────────
+
+/// The window's answer to a route's request, as that route shapes it.
+pub fn answer_route(mut st: ouid.State, then: Then, r: std.json.Value) needs { ouid.Os } {
+    let fine = ouid.field_bool(r, "ok") == .Some(true)
+    let error = ouid.field_str(r, "error")
+    match then {
+        .Tags { call, pty } => {
+            if !fine { return st.respond(call, 404, ouid.object1("error", ouid.text(error ?? "Tag operation failed"))) }
+            let tags = ouid.field(r, "tags")
+            let o = std.json.object()
+            o.push("sessionId", ouid.text(pty))
+            o.push("tags", if tags.is_null() { ouid.list([]) } else { tags })
+            st.respond(call, 200, ouid.object1("data", o.finish()))
+        },
+        .TagList { call } => {
+            if !fine { return st.respond(call, 404, ouid.object1("error", ouid.text(error ?? "Tag operation failed"))) }
+            let listing = ouid.field(r, "listing")
+            st.respond(call, 200, ouid.object1("data", if listing.is_null() { ouid.list([]) } else { listing }))
+        },
+        .PanelAdd { call, pty, kind } => {
+            if !fine { return st.respond(call, 404, ouid.object1("error", ouid.text(error ?? "Panel operation failed"))) }
+            let panels = ouid.field(r, "panels")
+            let o = std.json.object()
+            o.push("sessionId", ouid.text(pty))
+            o.push("kind", ouid.text(kind))
+            o.push("panels", if panels.is_null() { ouid.list([]) } else { panels })
+            st.respond(call, 200, ouid.object1("data", o.finish()))
+        },
+        .Panels { call, pty } => {
+            if !fine { return st.respond(call, 404, ouid.object1("error", ouid.text(error ?? "Panel operation failed"))) }
+            let panels = ouid.field(r, "panels")
+            let o = std.json.object()
+            o.push("sessionId", ouid.text(pty))
+            o.push("panels", if panels.is_null() { ouid.list([]) } else { panels })
+            o.push("diffOpen", ouid.flag(ouid.field_bool(r, "diffOpen") == .Some(true)))
+            st.respond(call, 200, ouid.object1("data", o.finish()))
+        },
+        .PanelScreen { call, pty, id } => {
+            if !fine { return st.respond(call, 404, ouid.object1("error", ouid.text(error ?? "Panel read failed"))) }
+            let o = std.json.object()
+            o.push("sessionId", ouid.text(pty))
+            o.push("id", ouid.text(id))
+            st.respond(call, 200, ouid.object1("data", merged(o.finish(), ouid.field(r, "read"))))
+        },
+        .TerminalOpen { call } => {
+            if !fine { return st.respond(call, 404, ouid.object1("error", ouid.text(error ?? "Terminal operation failed"))) }
+            let pty = ouid.field_str(r, "ptyId") ?? ""
+            match describe_session(st, pty) {
+                .Some(d) => st.respond(call, 200, ouid.object1("data", d)),
+                .None => st.respond(call, 404, ouid.object1("error", ouid.text("The terminal did not open"))),
+            }
+        },
+        .TerminalClose { call, pty } => {
+            if !fine { return st.respond(call, 404, ouid.object1("error", ouid.text(error ?? "Terminal operation failed"))) }
+            let o = std.json.object()
+            o.push("sessionId", ouid.text(pty))
+            o.push("closed", ouid.flag(true))
+            st.respond(call, 200, ouid.object1("data", o.finish()))
+        },
+        .TerminalRead { call, pty } => {
+            if !fine { return st.respond(call, 404, ouid.object1("error", ouid.text(error ?? "Terminal operation failed"))) }
+            let o = std.json.object()
+            o.push("sessionId", ouid.text(pty))
+            o.push("text", ouid.text(ouid.field_str(r, "text") ?? ""))
+            o.push("alternateScreen", ouid.flag(ouid.field_bool(r, "alternateScreen") == .Some(true)))
+            st.respond(call, 200, ouid.object1("data", o.finish()))
+        },
+        .TerminalPaste { call, pty } => {
+            if !fine { return st.respond(call, 400, ouid.object1("error", ouid.text(error ?? "Terminal operation failed"))) }
+            let o = std.json.object()
+            o.push("sessionId", ouid.text(pty))
+            o.push("pasted", ouid.flag(true))
+            st.respond(call, 200, ouid.object1("data", o.finish()))
+        },
+        _ => (),
+    }
+}
+
+/// `{...a, ...b}` for two objects.
+priv fn merged(a: std.json.Value, b: std.json.Value) -> std.json.Value {
+    let o = std.json.object()
+    if a is .Object { keys, values } {
+        for i in 0..keys.len() {
+            o.push(keys[i], values[i].clone())
+        }
+    }
+    if b is .Object { keys, values } {
+        for i in 0..keys.len() {
+            o.push(keys[i], values[i].clone())
+        }
+    }
+    o.finish()
+}
+
+// ── Tags ─────────────────────────────────────────────────────────────
+
+pub fn tag_route(mut st: ouid.State, req: ouid.Request) -> ouid.HttpReply needs { ouid.Os } {
+    if req.route == "tags" {
+        ask_window(mut st, "tag", ouid.object1("action", ouid.text("list")), move .TagList { call: req.call })
+        return .Later
+    }
+    let pty = req.param("ptyId")
+    let op = std.json.object()
+    if req.method == "GET" {
+        op.push("action", ouid.text("get"))
+        op.push("ptyId", ouid.text(pty))
+    } else if req.method == "POST" {
+        let tag: str = (ouid.field_str(req.body, "tag") ?? "").trim().clone()
+        if tag.len() == 0 {
+            return ouid.http_error(400, "Missing tag in body")
+        }
+        op.push("action", ouid.text("add"))
+        op.push("ptyId", ouid.text(pty))
+        op.push("tag", ouid.text(tag))
+    } else if req.route.ends_with(":tag") {
+        op.push("action", ouid.text("remove"))
+        op.push("ptyId", ouid.text(pty))
+        op.push("tag", ouid.text(decoded(req.param("tag"))))
+    } else {
+        op.push("action", ouid.text("clear"))
+        op.push("ptyId", ouid.text(pty))
+    }
+    if !live(st, pty) {
+        return not_live(pty)
+    }
+    ask_window(mut st, "tag", op.finish(), move .Tags { call: req.call, pty })
+    .Later
+}
+
+// ── Panels ───────────────────────────────────────────────────────────
+
+/// An op on every panel of a terminal, or on its diff, which is not a panel.
+priv fn panels_op(mut st: ouid.State, req: ouid.Request, pty: str, action: str, value: str) -> ouid.HttpReply needs { ouid.Os } {
+    if !live(st, pty) {
+        return not_live(pty)
+    }
+    let op = op_of(pty, action)
+    if value.len() > 0 {
+        op.push("value", ouid.text(value))
+    }
+    ask_window(mut st, "panel", op.finish(), move .Panels { call: req.call, pty: pty.clone() })
+    .Later
+}
+
+priv fn panel_add(mut st: ouid.State, req: ouid.Request, pty: str, kind: str, value: str, sandbox: std.json.Value, shell: bool) -> ouid.HttpReply needs { ouid.Os } {
+    if !live(st, pty) {
+        return not_live(pty)
+    }
+    let op = op_of(pty, "add")
+    op.push("kind", ouid.text(kind))
+    if value.len() > 0 {
+        op.push("value", ouid.text(value))
+    }
+    if !sandbox.is_null() {
+        op.push("sandbox", sandbox)
+    }
+    if shell {
+        op.push("shell", ouid.flag(true))
+    }
+    ask_window(mut st, "panel", op.finish(), move .PanelAdd { call: req.call, pty: pty.clone(), kind: kind.clone() })
+    .Later
+}
+
+pub fn panel_route(mut st: ouid.State, req: ouid.Request, who: Caller) -> ouid.HttpReply needs { ouid.Os } {
+    let pty = req.param("ptyId")
+    if req.route == "panels/:ptyId" {
+        return panels_op(mut st, req, pty, "list-all", "")
+    }
+    if req.route == "panels/:ptyId/hide" {
+        return panels_op(mut st, req, pty, "hide", "")
+    }
+    if req.route == "panels/:ptyId/focus" || req.route == "panels/:ptyId/close" {
+        let id = ouid.field_str(req.body, "id") ?? ""
+        if id.len() == 0 {
+            return ouid.http_error(400, "Missing id")
+        }
+        return panels_op(mut st, req, pty, if req.route.ends_with("focus") { "focus" } else { "close" }, id)
+    }
+    if req.route == "panels/:ptyId/:id/screen" {
+        let id = req.param("id")
+        let op = op_of(pty, "read")
+        op.push("value", ouid.text(id))
+        let lines = match read_lines(req) {
+            .Ok(n) => n,
+            .Err(no) => return no,
+        }
+        if lines > 0 {
+            op.push("lines", ouid.number(lines))
+        }
+        if who.sandboxed {
+            op.push("readerSandbox", caller_sandbox(st, who))
+            op.push("readerPtyId", ouid.text(who.id))
+        }
+        ask_window(mut st, "panel", op.finish(), move .PanelScreen { call: req.call, pty, id })
+        return .Later
+    }
+    let kind = req.param("kind")
+    if kind != "markdown" && kind != "browser" && kind != "runner" && kind != "overview" {
+        return ouid.http_error(404, "Unknown panel kind '$kind' (expected 'markdown', 'browser', 'runner' or 'overview')")
+    }
+    if kind == "runner" && ouid.field_bool(req.body, "shell") == .Some(true) {
+        return add_shell(mut st, req, who, pty)
+    }
+    if kind == "overview" {
+        return panel_add(mut st, req, pty, kind, "", std.json.Value.Null, false)
+    }
+    let value = match panel_value(kind, req.body) {
+        .Ok(v) => v,
+        .Err(no) => return no,
+    }
+    if who.sandboxed {
+        return add_sandboxed_panel(mut st, req, who, pty, kind, value)
+    }
+    let sandbox = if kind == "runner" {
+        match host_runner_sandbox(st, req, pty) {
+            .Ok(s) => s,
+            .Err(no) => return no,
+        }
+    } else {
+        std.json.Value.Null
+    }
+    panel_add(mut st, req, pty, kind, value, sandbox, false)
+}
+
+/// Markdown paths are made absolute, so a removal matches the path an earlier add stored.
+priv fn panel_value(kind: str, body: std.json.Value) -> Result<str, ouid.HttpReply> {
+    if kind == "runner" {
+        let script = ouid.field_str(body, "script") ?? ""
+        return if script.len() == 0 { .Err(ouid.http_error(400, "Missing script")) } else { .Ok(script) }
+    }
+    if kind == "markdown" {
+        let p = ouid.field_str(body, "path") ?? ""
+        if p.len() == 0 {
+            return .Err(ouid.http_error(400, "Missing path"))
+        }
+        if !p.ends_with(".md") {
+            return .Err(ouid.http_error(400, "Markdown path must be a .md file"))
+        }
+        return .Ok(std.path.normalize(p))
+    }
+    let url = ouid.field_str(body, "url") ?? ""
+    if url.len() == 0 {
+        return .Err(ouid.http_error(400, "Missing url"))
+    }
+    let .Some((scheme, _)) = url_parts(url) else { return .Err(ouid.http_error(400, "Invalid url: $url")) }
+    if scheme != "http" && scheme != "https" {
+        return .Err(ouid.http_error(400, "A browser url must be http(s)"))
+    }
+    .Ok(url)
+}
+
+/// A URL's scheme, lowercased, and host without port or credentials.
+pub fn url_parts(url: str) -> Option<(str, str)> {
+    let at = url.find("://") ?? return .None
+    let scheme = lower(url[0..at].clone())
+    if scheme.len() == 0 {
+        return .None
+    }
+    let rest: str = url[at + 3..].clone()
+    let end = rest.len()
+    for i in 0..rest.len() {
+        let c = rest.byte(i)
+        if end == rest.len() && (c == '/' || c == '?' || c == '#') {
+            end = i
+        }
+    }
+    let authority: str = rest[0..end].clone()
+    let host: str = match (try authority.rfind("@")).ok() {
+        .Some(i) => authority[i + 1..].clone(),
+        .None => authority,
+    }
+    if host.starts_with("[") {
+        let close = host.find("]") ?? return .None
+        return .Some((scheme, lower(host[0..close + 1].clone())))
+    }
+    let name: str = match (try host.find(":")).ok() {
+        .Some(i) => host[0..i].clone(),
+        .None => host,
+    }
+    .Some((scheme, lower(name)))
+}
+
+/// `?lines=`, at least 1; 0 when absent.
+priv fn read_lines(req: ouid.Request) -> Result<u64, ouid.HttpReply> {
+    let .Some(raw) = req.query_value("lines") else { return .Ok(0) }
+    let parsed: Option<i64> = try std.num.parse_i64(raw.trim())
+    match parsed {
+        .Some(n) => .Ok(if n < 1 { 1 } else { n.to_u64() }),
+        .None => .Err(ouid.http_error(400, "lines must be an integer")),
+    }
+}
+
+/// Where a host caller's runner runs: as asked, or where the window's project default says.
+priv fn host_runner_sandbox(st: ouid.State, req: ouid.Request, pty: str) -> Result<std.json.Value, ouid.HttpReply> needs { ouid.Os } {
+    let asked = match parse_sandbox(req.body) {
+        .Ok(a) => a,
+        .Err(no) => return .Err(no),
+    }
+    let .Some(s) = session(st, pty) else { return .Ok(std.json.Value.Null) }
+    if asked.len() == 0 {
+        return .Ok(std.json.Value.Null)
+    }
+    let spec = resolve_sandbox(st, s.project_path, asked)
+    .Ok(if spec.is_null() { ouid.text("none") } else { spec })
+}
+
+/// Where a sandboxed caller asked for something to run, when that is outside its own sandbox:
+/// `.Some(null)` for the host, `.Some(spec)` for another sandbox; nothing to stay in its own.
+priv fn elsewhere(st: ouid.State, req: ouid.Request, who: Caller) -> Result<Option<std.json.Value>, ouid.HttpReply> needs { ouid.Os } {
+    let asked = match parse_sandbox(req.body) {
+        .Ok(a) => a,
+        .Err(no) => return .Err(no),
+    }
+    let own = caller_sandbox(st, who)
+    if !own.is_null() && (asked.len() == 0 || ouid.field_str(own, "provider") == .Some(asked.clone())) {
+        return .Ok(.None)
+    }
+    if asked.len() == 0 || asked == "none" {
+        return .Ok(.Some(std.json.Value.Null))
+    }
+    let .Some(ctx) = session(st, who.id) else { return .Err(not_live(who.id)) }
+    .Ok(.Some(resolve_sandbox(st, ctx.project_path, asked)))
+}
+
+/// What a sandboxed caller adds runs in its own sandbox. A runner on the host, or a page other
+/// than its own machine's, waits for the user as an ask does.
+priv fn add_sandboxed_panel(mut st: ouid.State, req: ouid.Request, who: Caller, pty: str, kind: str, value: str) -> ouid.HttpReply needs { ouid.Os } {
+    if kind == "markdown" {
+        let inside = match session(st, who.id) {
+            .Some(s) => value.starts_with("/") && relative_within(s.cwd(), value) is .Some(rel) && rel.len() > 0,
+            .None => false,
+        }
+        if !inside {
+            return ouid.http_error(403, "A sandboxed terminal attaches markdown from its own worktree")
+        }
+        return panel_add(mut st, req, pty, kind, value, std.json.Value.Null, false)
+    }
+    if kind == "browser" {
+        let host = match url_parts(value) {
+            .Some((_, h)) => h,
+            .None => "",
+        }
+        if host == "localhost" || host == "127.0.0.1" || host == "[::1]" {
+            return panel_add(mut st, req, pty, kind, value, std.json.Value.Null, false)
+        }
+        let .Some(ctx) = session(st, who.id) else { return not_live(who.id) }
+        let ask = std.json.object()
+        ask.push("command", ouid.text(value))
+        ask.push("cwd", ouid.text(ctx.cwd()))
+        ask.push("url", ouid.text(value))
+        let _ = hold(mut st, who.id, ask.finish(), ask_message(req), false, .OpenPanel { onto: pty.clone(), url: value.clone() })
+        let o = std.json.object()
+        o.push("sessionId", ouid.text(pty))
+        o.push("kind", ouid.text(kind))
+        o.push("status", ouid.text("pending"))
+        return ok(o.finish())
+    }
+    match elsewhere(st, req, who) {
+        .Err(no) => no,
+        .Ok(.Some(place)) => {
+            let .Some(ctx) = session(st, who.id) else { return not_live(who.id) }
+            match ask_run(st, req, ctx) {
+                .Ok(ask) => ask_user(mut st, req, who, with_sandbox(ask, place), .Run),
+                .Err(no) => no,
+            }
+        },
+        .Ok(.None) => panel_add(mut st, req, pty, kind, value, caller_sandbox(st, who), false),
+    }
+}
+
+priv fn with_sandbox(ask: std.json.Value, sandbox: std.json.Value) -> std.json.Value {
+    if sandbox.is_null() { ask } else { merged(ask, ouid.object1("sandbox", sandbox)) }
+}
+
+/// A sandboxed caller's shell opens in its own sandbox; anywhere else, once the user approves.
+priv fn add_shell(mut st: ouid.State, req: ouid.Request, who: Caller, pty: str) -> ouid.HttpReply needs { ouid.Os } {
+    if !who.sandboxed {
+        let sandbox = match host_runner_sandbox(st, req, pty) {
+            .Ok(s) => s,
+            .Err(no) => return no,
+        }
+        return panel_add(mut st, req, pty, "runner", SHELL_LABEL, sandbox, true)
+    }
+    match elsewhere(st, req, who) {
+        .Err(no) => no,
+        .Ok(.Some(place)) => {
+            let .Some(ctx) = session(st, who.id) else { return not_live(who.id) }
+            let ask = std.json.object()
+            ask.push("command", ouid.text(std.sys.Env.var("SHELL") ?? "/bin/sh"))
+            ask.push("cwd", ouid.text(ctx.cwd()))
+            ask.push("shell", ouid.flag(true))
+            ask_user(mut st, req, who, with_sandbox(ask.finish(), place), .Run)
+        },
+        .Ok(.None) => panel_add(mut st, req, pty, "runner", SHELL_LABEL, caller_sandbox(st, who), true),
+    }
+}
+
+// ── Terminals ────────────────────────────────────────────────────────
+
+/// A sandboxed caller reads and types into only the terminals in its own sandbox: one outside
+/// it may be the user's own shell.
+priv fn outside_own_sandbox(st: ouid.State, who: Caller, pty: str) -> Option<ouid.HttpReply> {
+    if !who.sandboxed || pty == who.id {
+        return .None
+    }
+    let own = caller_sandbox(st, who)
+    let theirs = match session(st, pty) {
+        .Some(s) => s.sandbox.clone(),
+        .None => std.json.Value.Null,
+    }
+    if !own.is_null() && same_sandbox(theirs, own) {
+        return .None
+    }
+    .Some(ouid.http_error(403, "Terminal $pty runs outside your sandbox"))
+}
+
+pub fn terminal_route(mut st: ouid.State, req: ouid.Request, who: Caller) -> ouid.HttpReply needs { ouid.Os } {
+    let pty = req.param("ptyId")
+    if req.route.ends_with("/diff") {
+        return panels_op(mut st, req, pty, if req.method == "POST" { "diff-open" } else { "diff-close" }, "")
+    }
+    if req.route == "terminals" {
+        if ouid.opens_elsewhere(req.auth) {
+            return ouid.http_error(403, "Forbidden")
+        }
+        return open_terminal(mut st, req, who)
+    }
+    if req.route == "terminals/:ptyId/paste" {
+        let text = ouid.field_str(req.body, "text") ?? ""
+        if text.len() == 0 {
+            return ouid.http_error(400, "Missing text")
+        }
+        if outside_own_sandbox(st, who, pty) is .Some(no) {
+            return no
+        }
+        if !live(st, pty) {
+            return not_live(pty)
+        }
+        let op = op_of(pty, "paste")
+        op.push("text", ouid.text(text))
+        ask_window(mut st, "terminal", op.finish(), move .TerminalPaste { call: req.call, pty })
+        return .Later
+    }
+    if req.route == "terminals/:ptyId/screen" {
+        if outside_own_sandbox(st, who, pty) is .Some(no) {
+            return no
+        }
+        let op = op_of(pty, "read")
+        let lines = match read_lines(req) {
+            .Ok(n) => n,
+            .Err(no) => return no,
+        }
+        if lines > 0 {
+            op.push("lines", ouid.number(lines))
+        }
+        if !live(st, pty) {
+            return not_live(pty)
+        }
+        ask_window(mut st, "terminal", op.finish(), move .TerminalRead { call: req.call, pty })
+        return .Later
+    }
+    if !live(st, pty) {
+        return not_live(pty)
+    }
+    ask_window(mut st, "terminal", op_of(pty, "close").finish(), move .TerminalClose { call: req.call, pty })
+    .Later
+}
+
+priv fn open_terminal(mut st: ouid.State, req: ouid.Request, who: Caller) -> ouid.HttpReply needs { ouid.Os } {
+    let .Some(project) = req.query_value("project") else { return ouid.http_error(400, "Missing ?project= query parameter") }
+    let op = std.json.object()
+    op.push("action", ouid.text("open"))
+    op.push("projectPath", ouid.text(project))
+    let task = ouid.field(req.body, "task")
+    if !task.is_null() {
+        let raw = if task.is_str() { task.as_str() ?? "" } else { task.encode() }
+        let parsed: Option<i64> = try std.num.parse_i64(raw.trim())
+        match parsed {
+            .Some(n) => op.push("taskNumber", ouid.int(n)),
+            .None => return ouid.http_error(400, "Task number must be an integer"),
+        }
+    }
+    op.push("resume", ouid.flag(ouid.field_bool(req.body, "resume") == .Some(true)))
+    let asked = match parse_sandbox(req.body) {
+        .Ok(a) => a,
+        .Err(no) => return no,
+    }
+    let own = caller_sandbox(st, who)
+    if !own.is_null() || asked.len() > 0 {
+        let spec = if !own.is_null() { own } else { resolve_sandbox(st, project, asked) }
+        op.push("sandbox", if spec.is_null() { ouid.text("none") } else { spec })
+    }
+    ask_window(mut st, "terminal", op.finish(), move .TerminalOpen { call: req.call })
+    .Later
+}

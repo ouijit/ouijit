@@ -1,0 +1,134 @@
+namespace ouid.tasks
+
+// The system Trash, as `trashItem` in `src/platform.ts`: a `trash` on the login shell's PATH,
+// else NSFileManager through osascript. Either can take as long as the disk does, so it runs as
+// a child and the call that asked for it is answered once it ends.
+
+/// NSFileManager rather than Finder: moving to the Trash through Finder asks for Automation access.
+priv const NS_TRASH: str = "function run(argv) {
+  ObjC.import('Foundation');
+  const error = Ref();
+  const url = $$.NSURL.fileURLWithPath(argv[0]);
+  if (!$$.NSFileManager.defaultManager.trashItemAtURLResultingItemURLError(url, null, error)) {
+    throw new Error(ObjC.unwrap(error[0].localizedDescription));
+  }
+}"
+
+pub enum Answer {
+    Socket { call: ouid.Call, reply: ouid.Reply },
+    Http { call: ouid.HttpCall, status: u16, body: std.json.Value },
+}
+
+pub struct TrashJob {
+    pub paths: Vec<str>,
+    pub origin: str,
+    pub waiter: Waiter,
+    pub err: std.bytes.Bytes,
+    pub error: str,
+}
+
+/// A trashed task's worktree, computed before its trip to the Trash and finished after it.
+pub struct TrashPrep {
+    pub path: str,
+    pub result: std.json.Value,
+    pub changes: Option<str>,
+}
+
+/// Moves `path` to the Trash once the call in progress has replied: its reply waits for it, and a
+/// failure is logged and leaves the path where it is.
+pub fn trash_soon(mut st: ouid.State, path: str) needs { ouid.Os } {
+    if exists(path) {
+        st.tasks.wanted_trash.push(path.clone())
+    }
+}
+
+/// Holds `answer` back until what the call asked to trash is gone. False when it asked for nothing.
+pub fn hold_for_trash(mut st: ouid.State, move answer: Answer) -> bool needs { ouid.Os } {
+    if st.tasks.wanted_trash.len() == 0 {
+        return false
+    }
+    let paths = st.tasks.wanted_trash.clone()
+    st.tasks.wanted_trash = []
+    start_trash(mut st, move paths, .Hold { answer: move answer })
+    true
+}
+
+/// The task trash asked for in this call, if any: it runs, then `waiter` runs the call again.
+pub fn hold_for_task_trash(mut st: ouid.State, move waiter: Waiter) -> bool needs { ouid.Os } {
+    let path: str = st.tasks.task_trash.clone() ?? ""
+    if path.len() == 0 {
+        return false
+    }
+    st.tasks.task_trash = .None
+    start_trash(mut st, [move path], move waiter)
+    true
+}
+
+priv fn start_trash(mut st: ouid.State, move paths: Vec<str>, move waiter: Waiter) needs { ouid.Os } {
+    let id = st.tasks.next_fetch
+    st.tasks.next_fetch += 1
+    st.tasks.trash_jobs.insert(id, TrashJob { origin: paths[0].clone(), paths, waiter, err: std.bytes.Bytes.new(), error: "" })
+    trash_next(mut st, id)
+}
+
+/// The login shell's PATH decides which `trash` runs, so nothing starts before it is read.
+pub fn trash_next(mut st: ouid.State, id: u64) needs { ouid.Os } {
+    let .Some(job) = st.tasks.trash_jobs.remove(id) else { return }
+    if job.paths.len() == 0 || job.error.len() > 0 {
+        return finish_trash_job(mut st, move job)
+    }
+    if !ouid.hooks.env_loaded(st) {
+        st.tasks.trash_jobs.insert(id, move job)
+        st.after(100, "tasks", "trash:$id")
+        return
+    }
+    let path: str = job.paths[0].clone()
+    let argv: Vec<str> = match ouid.hooks.find_on(ouid.hooks.user_path(st).split(":"), "trash") {
+        .Some(trash) => [trash, path.clone()],
+        .None => ["/usr/bin/osascript", "-l", "JavaScript", "-e", NS_TRASH, path.clone()],
+    }
+    let started = try { st.start_child("tasks", "trash:$id", argv, "/", ouid.hooks.user_env(st))?; true } catch { std.sys.IoError { .. } => false }
+    if !started {
+        job.error = "Error: could not start ${argv[0]}"
+        return finish_trash_job(mut st, move job)
+    }
+    st.tasks.trash_jobs.insert(id, move job)
+}
+
+pub fn trash_child(mut st: ouid.State, id: u64, event: ouid.ChildEvent) needs { ouid.Os } {
+    let .Some(job) = st.tasks.trash_jobs.remove(id) else { return }
+    match event {
+        .Output { stream, bytes } => {
+            if stream == .Stderr { job.err.push_bytes(bytes) }
+        },
+        .Exited { code, signal } => {
+            let path = job.paths.remove(0) ?? ""
+            if code != 0 || signal != 0 {
+                let err = std.text.from_utf8_lossy(job.err.view_of())
+                job.error = "Error: Command failed: trash $path\n${err.trim()}"
+            }
+            job.err.clear()
+            st.tasks.trash_jobs.insert(id, move job)
+            return trash_next(mut st, id)
+        },
+    }
+    st.tasks.trash_jobs.insert(id, move job)
+}
+
+priv fn finish_trash_job(mut st: ouid.State, move job: TrashJob) needs { ouid.Os } {
+    match job.waiter {
+        .Hold { answer } => {
+            if job.error.len() > 0 {
+                st.warn("folder was not trashed", ouid.object1("error", ouid.text(job.error)))
+            }
+            match answer {
+                .Socket { call, reply } => st.answer(call, reply),
+                .Http { call, status, body } => st.respond(call, status, body),
+            }
+        },
+        waiter => {
+            st.tasks.trash_outcomes.insert(job.origin.clone(), job.error.clone())
+            rerun(mut st, waiter)
+        },
+    }
+}

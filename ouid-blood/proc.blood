@@ -1,0 +1,233 @@
+namespace ouid
+
+/// A child started with its standard streams on pipes, the parent's ends non-blocking.
+@derive(Copy)
+pub struct Spawned {
+    pub pid: i32,
+    pub stdin: i32,
+    pub stdout: i32,
+    pub stderr: i32,
+}
+
+/// Signals a child gets back at their default action: ouid ignores or watches these itself, and
+/// a spawned process inherits ignored dispositions (Darwin numbers: HUP INT QUIT PIPE TERM USR1 USR2).
+priv const CHILD_DEFAULT_SIGNALS: u64 = 1610633223
+
+priv const WNOHANG: i32 = 1
+
+/// Starts `argv` (found on `PATH` when `argv[0]` has no slash) in `cwd` with `env`
+/// (`KEY=VALUE` entries), in a process group of its own so a whole tree can be signalled.
+pub fn spawn(argv: Vec<str>, cwd: str, env: Vec<str>) -> Spawned needs { Os } fails { std.sys.IoError } {
+    if argv.len() == 0 {
+        fail std.sys.io(std.sys.IoKind.NotFound, "")
+    }
+    let program = argv[0].clone()
+    let inp = std.sys.PipePair { read: -1, write: -1 }
+    let out = std.sys.PipePair { read: -1, write: -1 }
+    let err = std.sys.PipePair { read: -1, write: -1 }
+    let piped = try {
+        std.sys.ProcSys.pipe(mut inp)?
+        std.sys.ProcSys.pipe(mut out)?
+        std.sys.ProcSys.pipe(mut err)?
+        0
+    } catch {
+        std.os.Errno { code } => code,
+    }
+    let ends = [inp.read, inp.write, out.read, out.write, err.read, err.write]
+    if piped != 0 {
+        close_all(ends)
+        fail std.sys.io_of(piped, program)
+    }
+    for fd in ends {
+        std.sys.close_on_exec(fd) ?? ()
+    }
+    let actions = std.sys.SpawnActions { words: [0; 12] }
+    std.sys.ProcSys.actions_init(mut actions)
+    std.sys.ProcSys.actions_dup(mut actions, inp.read, 0)
+    std.sys.ProcSys.actions_dup(mut actions, out.write, 1)
+    std.sys.ProcSys.actions_dup(mut actions, err.write, 2)
+    if cwd.len() > 0 {
+        std.sys.ProcSys.actions_dir(mut actions, cwd) ?? 0
+    }
+    let attrs = std.sys.SpawnAttrs { words: [0; 48] }
+    std.sys.ProcSys.attrs_init(mut attrs)
+    std.sys.ProcSys.attrs_flags(mut attrs, std.sys.SPAWN_SETSIGDEF | std.sys.SPAWN_SETSIGMASK | std.sys.SPAWN_SETPGROUP)
+    std.sys.ProcSys.attrs_pgroup(mut attrs, 0)
+    let defaults = std.sys.SigSet { words: [0; 16] }
+    defaults.words[0] = CHILD_DEFAULT_SIGNALS
+    std.sys.ProcSys.attrs_sigdefault(mut attrs, mut defaults)
+    let unmasked = std.sys.SigSet { words: [0; 16] }
+    std.sys.ProcSys.attrs_sigmask(mut attrs, mut unmasked)
+    let pid = std.sys.SpawnPid { value: 0 }
+    // posix_spawnp answers its error rather than setting errno, so a failure is a non-zero result.
+    let started = try {
+        std.sys.ProcSys.spawn_attrs(mut pid, program, .Some(actions), .Some(attrs), argv, env)?
+    } catch {
+        std.os.Errno { code } => code,
+    }
+    std.sys.ProcSys.actions_destroy(mut actions)
+    std.sys.ProcSys.attrs_destroy(mut attrs)
+    close_all([inp.read, out.write, err.write])
+    if started != 0 {
+        close_all([inp.write, out.read, err.read])
+        fail std.sys.io_of(started, program)
+    }
+    for fd in [inp.write, out.read, err.read] {
+        set_nonblocking(fd)
+    }
+    Spawned { pid: pid.value, stdin: inp.write, stdout: out.read, stderr: err.read }
+}
+
+pub fn set_nonblocking(fd: i32) needs { Os } {
+    let f = std.os.from_raw(fd)
+    std.os.set_nonblocking(f) ?? ()
+    let _ = std.os.into_raw(move f)
+}
+
+pub fn close_fd(fd: i32) needs { Os } {
+    if fd >= 0 {
+        std.sys.close_raw(fd)
+    }
+}
+
+priv fn close_all(fds: [i32]) needs { Os } {
+    for fd in fds {
+        close_fd(fd)
+    }
+}
+
+/// How a child ended: its exit code, or `-1` and the signal that ended it.
+@derive(Copy, Eq)
+pub enum Reaped {
+    Running,
+    Exited { code: i32, signal: i32 },
+}
+
+pub fn reap(pid: i32) -> Reaped needs { Os } {
+    let status = std.sys.SpawnStatus { value: 0 }
+    let got = try { std.sys.ProcSys.wait(pid, mut status, WNOHANG)? } catch { std.os.Errno { .. } => -1 }
+    if got == 0 {
+        return .Running
+    }
+    if got < 0 {
+        return .Exited { code: -1, signal: 0 }
+    }
+    let sig = status.value & 127
+    if sig == 0 {
+        .Exited { code: (status.value >> 8) & 255, signal: 0 }
+    } else {
+        .Exited { code: -1, signal: sig }
+    }
+}
+
+/// Sends `sig` to `pid`; a negative `pid` signals that process group.
+pub fn signal_pid(pid: i32, sig: i32) -> bool needs { Os } {
+    try {
+        std.sys.ProcSys.send_signal(pid, sig)?
+        true
+    } catch {
+        std.os.Errno { .. } => false,
+    }
+}
+
+/// Whether a process with this id is alive (or at least exists).
+pub fn alive(pid: u64) -> bool needs { Os } {
+    if pid == 0 || pid > 2147483647 {
+        return false
+    }
+    signal_pid(pid.to_i32(), 0)
+}
+
+/// What a short command run to its end printed, and how it ended (`code` is `-1` when a signal
+/// ended it).
+pub struct RunResult {
+    pub code: i32,
+    pub stdout: str,
+    pub stderr: str,
+}
+
+/// Runs a short command to its end, blocking the whole server meanwhile: for git and the like,
+/// never for anything that can wait on a person or the network for long. `env` `.None` inherits
+/// ouid's own environment.
+pub fn run(argv: Vec<str>, cwd: str, env: Option<Vec<str>>, input: str) -> RunResult needs { Os } fails { std.sys.IoError } {
+    if argv.len() == 0 {
+        fail std.sys.io(std.sys.IoKind.NotFound, "")
+    }
+    let rest: Vec<str> = []
+    for i in 1..argv.len() {
+        rest.push(argv[i].clone())
+    }
+    let cmd = std.sys.Command {
+        program: argv[0].clone(),
+        args: rest,
+        cwd: cwd.clone(),
+        env: env.clone(),
+        stdout: std.sys.Stream.Capture,
+        stderr: std.sys.Stream.Capture,
+        timeout_ns: 0,
+    }
+    let child = std.sys.spawn_io(cmd, std.sys.SpawnOptions.piped())?
+    if input.len() > 0 {
+        child.write_all(std.bytes.of_str(input)) ?? ()
+    }
+    child.close_stdin()
+    let output = child.close()?
+    let code: i32 = match output.status {
+        .Code(c) => c.to_i32(),
+        _ => -1,
+    }
+    RunResult { code, stdout: output.stdout, stderr: output.stderr }
+}
+
+test "a program that is not there fails to spawn rather than starting as pid 0" {
+    provide { std.sys.Host, std.sys.ProcSys, std.os.Libc, Posix, ouid.db.Sqlite } {
+        let failed = try {
+            let _ = spawn(["/nonexistent/program"], "/tmp", [])?
+            false
+        } catch {
+            std.sys.IoError { .. } => true,
+        }
+        assert failed
+        let r = run(["/bin/sh", "-c", "exit 0"], "/tmp", .None, "")?
+        assert r.code == 0
+    }
+}
+
+test "a spawned child's output arrives on its pipe and its exit is reaped" {
+    provide { std.sys.Host, std.sys.ProcSys, std.os.Libc, Posix, ouid.db.Sqlite } {
+        let r = run(["/bin/sh", "-c", "read x; echo \"[$$x]\"; echo err >&2; exit 3"], "/tmp", .None, "hello\n")?
+        assert r.code == 3
+        assert r.stdout == "[hello]\n"
+        assert r.stderr == "err\n"
+    }
+}
+
+test "a child spawned on pipes reads its input, writes its output and is reaped" {
+    provide { std.sys.Host, std.sys.ProcSys, std.os.Libc, Posix, ouid.db.Sqlite } {
+        let s = spawn(["sh", "-c", "read x; echo \"out $$x $$PWD\"; echo err >&2; exit 4"], "/tmp", ["PATH=/bin:/usr/bin"])?
+        let wrote = std.os.Libc.write(s.stdin, std.bytes.of_str("hi\n"))?
+        close_fd(s.stdin)
+        let out = std.bytes.Bytes.new()
+        let f = std.os.from_raw(s.stdout)
+        loop {
+            let n = try { out.read_from_fd_upto(f, 4096)? } catch { std.os.Errno { .. } => 1 }
+            if n == 0 {
+                break
+            }
+            std.time.sleep(std.time.millis(5))
+        }
+        let _ = std.os.into_raw(move f)
+        let ended = loop {
+            let r = reap(s.pid)
+            if r != .Running {
+                break r
+            }
+            std.time.sleep(std.time.millis(5))
+        }
+        close_fd(s.stdout)
+        close_fd(s.stderr)
+        assert wrote == 3
+        assert out.to_str()? == "out hi /private/tmp\n"
+        assert ended == Reaped.Exited { code: 4, signal: 0 }
+    }
+}

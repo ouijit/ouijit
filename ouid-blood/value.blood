@@ -1,0 +1,124 @@
+namespace ouid
+
+pub fn text(s: str) -> std.json.Value {
+    std.json.Value.Str(s.clone())
+}
+
+pub fn number(n: u64) -> std.json.Value {
+    std.json.Value.from_u64(n)
+}
+
+pub fn int(n: i64) -> std.json.Value {
+    std.json.Value.from_i64(n)
+}
+
+pub fn flag(b: bool) -> std.json.Value {
+    std.json.Value.Bool(b)
+}
+
+pub fn list(move items: Vec<std.json.Value>) -> std.json.Value {
+    let b = std.buf.new<std.json.Value>()
+    for item in move items {
+        b.push(move item)
+    }
+    std.json.Value.List { items: b }
+}
+
+pub fn texts(items: Vec<str>) -> std.json.Value {
+    let b = std.buf.new<std.json.Value>()
+    for item in items {
+        b.push(text(item))
+    }
+    std.json.Value.List { items: b }
+}
+
+pub fn object1(key: str, value: std.json.Value) -> std.json.Value {
+    let o = std.json.object()
+    o.push(key, value)
+    o.finish()
+}
+
+pub fn field(v: std.json.Value, key: str) -> std.json.Value {
+    match v.get_view(key) {
+        .Some(found) => found.to_owned(),
+        .None => std.json.Value.Null,
+    }
+}
+
+pub fn field_str(v: std.json.Value, key: str) -> Option<str> {
+    match v.get_view(key) {
+        .Some(found) => found.as_str(),
+        .None => .None,
+    }
+}
+
+pub fn field_u64(v: std.json.Value, key: str) -> Option<u64> {
+    match v.get_view(key) {
+        .Some(found) => found.as_u64(),
+        .None => .None,
+    }
+}
+
+pub fn field_bool(v: std.json.Value, key: str) -> Option<bool> {
+    match v.get_view(key) {
+        .Some(found) => found.as_bool(),
+        .None => .None,
+    }
+}
+
+/// Argument `i` of a call, `Null` when the client sent fewer (or `{"$undefined":1}`).
+pub fn arg(args: std.json.Value, i: u64) -> std.json.Value {
+    match args.at_view(i) {
+        .Some(found) => if is_undefined(found) { std.json.Value.Null } else { found.to_owned() },
+        .None => std.json.Value.Null,
+    }
+}
+
+pub fn arg_str(args: std.json.Value, i: u64) -> Option<str> {
+    arg(args, i).as_str()
+}
+
+pub fn arg_bool(args: std.json.Value, i: u64) -> bool {
+    arg(args, i).as_bool() ?? false
+}
+
+/// Whether `v` is the wire's tag for an omitted argument.
+pub fn is_undefined(v: std.json.Value) -> bool {
+    v.len() == 1 && field_u64(v, "$$undefined") == .Some(1)
+}
+
+/// Bytes as the wire carries them, `{"$bytes":"<base64>"}`.
+pub fn bytes_value(bytes: [u8]) -> std.json.Value {
+    object1("$$bytes", text(std.enc.base64_str(bytes, std.enc.Base64.Standard)))
+}
+
+/// The bytes a `{"$bytes":...}` value carries, or a plain string's UTF-8.
+pub fn bytes_of(v: std.json.Value) -> Option<Vec<u8>> {
+    if v.is_str() {
+        return .Some(std.bytes.of_str(v.as_str() ?? ""))
+    }
+    let .Some(encoded) = field_str(v, "$$bytes") else { return .None }
+    try {
+        .Some(std.enc.base64_decode_vec(std.bytes.of_str(encoded), std.enc.Base64.Standard)?)
+    } catch {
+        std.Malformed { .. } => .None,
+    }
+}
+
+test "values are built, read and carry bytes" {
+    let o = std.json.object()
+    o.push("name", text("a"))
+    o.push("n", number(3))
+    o.push("on", flag(true))
+    o.push("raw", bytes_value(b"hi"))
+    let v = o.finish()
+    assert field_str(v, "name") == .Some("a")
+    assert field_u64(v, "n") == .Some(3)
+    assert field_bool(v, "on") == .Some(true)
+    assert bytes_of(field(v, "raw")) == .Some(std.bytes.of_str("hi"))
+    let args = std.json.Value.parse("[\"x\",{\"$$undefined\":1}]") ?? std.json.Value.Null
+    assert arg_str(args, 0) == .Some("x")
+    assert arg(args, 1).is_null()
+    assert arg(args, 5).is_null()
+    assert v.encode() == "{\"name\":\"a\",\"n\":3,\"on\":true,\"raw\":{\"$$bytes\":\"aGk=\"}}"
+}

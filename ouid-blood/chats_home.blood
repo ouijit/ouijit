@@ -1,0 +1,477 @@
+namespace ouid.chats
+
+// Chat's own conversations (`src/chat/homeChat.ts`): each a chat in the role `home`, working in a
+// folder of its own under `<userData>/chat`, which they all share as their project.
+
+priv const HOME_CHAT_ID_PREFIX: str = "home-"
+pub const UNTITLED_CHAT: str = "New chat"
+
+pub fn home_dir(st: ouid.State) -> str {
+    std.path.join(st.paths.user_data, "chat")
+}
+
+priv fn conversation_dir(st: ouid.State, id: str) -> str {
+    std.path.join(std.path.join(home_dir(st), "conversations"), id)
+}
+
+priv fn make_dirs(path: str) needs { ouid.Os } {
+    let at: str = ""
+    for part in path.split("/") {
+        if part.len() == 0 { continue }
+        at.push("/")
+        at.push(part)
+        std.sys.Fs.create_dir_mode(at, 0o755) ?? ()
+    }
+}
+
+priv fn setting(st: ouid.State, key: str) -> Option<str> needs { ouid.Os } {
+    ouid.db.settings.get(st.db, key) ?? .None
+}
+
+priv fn put_setting(st: ouid.State, key: str, value: str) needs { ouid.Os } {
+    ouid.db.settings.set(st.db, key, value) ?? ()
+}
+
+/// One of Chat's conversations, by the role its session was created with, and not in the trash.
+pub fn is_home_chat(st: ouid.State, id: str) -> bool needs { ouid.Os } {
+    if st.chats.sessions.get_view(id.clone()) is .Some(s) {
+        if s.role() != "home" { return false }
+    }
+    let .Some(row) = ouid.db.chats.get(st.db, id) ?? .None else { return is_live(st, id) }
+    row.role == "home" && row.trashed_at.is_none()
+}
+
+priv fn role_of(st: ouid.State, id: str) -> Option<str> needs { ouid.Os } {
+    if st.chats.sessions.get_view(id.clone()) is .Some(s) {
+        return .Some(s.role())
+    }
+    (ouid.db.chats.get(st.db, id) ?? .None).map { move r => r.role.clone() }
+}
+
+priv fn new_home_id() -> str needs { ouid.Os } {
+    "$HOME_CHAT_ID_PREFIX${uuid()}"
+}
+
+/// The conversation Chat is in: the one chosen last, else the newest stored, else a new one.
+priv fn current_id(mut st: ouid.State) -> str needs { ouid.Os } {
+    if st.chats.home_current.len() > 0 {
+        return st.chats.home_current.clone()
+    }
+    let chosen = setting(st, "homeChat:current") ?? ""
+    let id = if chosen.len() > 0 && is_home_chat(st, chosen) {
+        chosen
+    } else {
+        let rows = ouid.db.chats.list_home(st.db) ?? []
+        if rows.len() > 0 { rows[0].id.clone() } else { new_home_id() }
+    }
+    st.chats.home_current = id.clone()
+    id
+}
+
+priv fn choose(mut st: ouid.State, id: str) needs { ouid.Os } {
+    st.chats.home_current = id.clone()
+    put_setting(st, "homeChat:current", id)
+}
+
+/// Agent, sandbox and instructions reach an agent only at launch.
+priv fn start_conversation(mut st: ouid.State, id: str, eager: bool, background: bool, to: Answer) needs { ouid.Os } {
+    let dir = conversation_dir(st, id)
+    make_dirs(dir)
+    let agent = setting(st, "homeChat:agent") ?? ""
+    let sandbox = setting(st, "homeChat:sandbox") ?? ""
+    let instructions = setting(st, "homeChat:userInstructions") ?? DEFAULT_HOME_CHAT_INSTRUCTIONS.clone()
+    let parts: Vec<str> = [HOME_CHAT_INSTRUCTIONS.clone()]
+    if instructions.trim().len() > 0 { parts.push(instructions.trim()) }
+    start_chat(mut st, object([
+        ("id", ouid.text(id)),
+        ("agent", ouid.text(if is_agent_id(agent) { agent } else { "claude" })),
+        ("projectPath", ouid.text(home_dir(st))),
+        ("cwd", ouid.text(dir)),
+        ("taskId", std.json.Value.Null),
+        ("sandbox", ouid.text(if sandbox.len() > 0 { sandbox } else { "none" })),
+        ("label", ouid.text(UNTITLED_CHAT)),
+        ("instructions", ouid.text(std.text.join(parts, "\n\n"))),
+        ("role", ouid.text("home")),
+        ("reconfigure", ouid.flag(true)),
+        ("eager", ouid.flag(eager)),
+        ("background", ouid.flag(background)),
+    ]), to)
+    announce_home(mut st)
+}
+
+// ── Pins ────────────────────────────────────────────────────────────
+
+/// Null until the first conversation is created, which is pinned then.
+priv fn stored_pins(st: ouid.State) -> Option<Vec<str>> needs { ouid.Os } {
+    let .Some(raw) = setting(st, "homeChat:pinned") else { return .None }
+    let out: Vec<str> = []
+    for v in items_of(std.json.Value.parse(raw) ?? std.json.Value.Null) {
+        if v.as_str() is .Some(id) { out.push(id) }
+    }
+    .Some(out)
+}
+
+pub fn pinnable(st: ouid.State, id: str) -> bool needs { ouid.Os } {
+    if is_home_chat(st, id) { return true }
+    if id.starts_with("automation:/") || id.starts_with("automation:ssh://") {
+        let folder: str = id[11..].clone()
+        if folder.starts_with("ssh://") { return true }
+        let name = std.path.file_name(folder) ?? ""
+        return ouid.automations.read_def(st.automations.root, name) is .Some(d) && d.project.is_none()
+    }
+    let .Some(row) = ouid.db.chats.get(st.db, id) ?? .None else { return false }
+    row.role == "card" && row.task_id.is_none() && row.trashed_at.is_none()
+}
+
+priv fn pinned_ids(st: ouid.State) -> Vec<str> needs { ouid.Os } {
+    let out: Vec<str> = []
+    for id in stored_pins(st) ?? [] {
+        if pinnable(st, id) { out.push(id.clone()) }
+    }
+    out
+}
+
+priv fn write_pins(st: ouid.State, ids: Vec<str>) needs { ouid.Os } {
+    put_setting(st, "homeChat:pinned", ouid.texts(ids).encode())
+}
+
+// ── State ───────────────────────────────────────────────────────────
+
+priv fn active_at(st: ouid.State, id: str, created_at: str) -> u64 needs { ouid.Os } {
+    if st.chats.sessions.get_view(id.clone()) is .Some(s) {
+        let at: u64 = 0
+        for n in s.nodes {
+            if str_of(n, "kind") == "user_message" { at = ouid.field_u64(n, "createdAt") ?? at }
+        }
+        if at > 0 { return at }
+    }
+    let row = st.db.get("SELECT MAX(json_extract(body, '$.createdAt')) AS at FROM chat_nodes WHERE session_id = ? AND json_extract(body, '$.kind') = 'user_message'", [.Text(id.clone())]) ?? .None
+    if row is .Some(r) && r.int("at") is .Some(at) {
+        return at.to_u64()
+    }
+    let parsed: i64 = try { std.time.parse_rfc3339(created_at)?.ns } catch { _ => 0 }
+    if parsed > 0 { (parsed / 1000000).to_u64() } else { 0 }
+}
+
+priv fn summary(st: ouid.State, id: str, info: std.json.Value, created_at: str) -> std.json.Value needs { ouid.Os } {
+    let label = str_of(info, "label")
+    object([
+        ("id", ouid.text(id)),
+        ("title", ouid.text(if label.len() > 0 { label } else { UNTITLED_CHAT.clone() })),
+        ("createdAt", ouid.text(created_at)),
+        ("activeAt", ouid.number(active_at(st, id, created_at))),
+        ("working", ouid.flag(is_live(st, id) && still_working(info))),
+    ])
+}
+
+/// Stored rows lag a running session by a flush, so a live session's own info wins.
+pub fn home_state(mut st: ouid.State) -> std.json.Value needs { ouid.Os } {
+    let current = current_id(mut st)
+    let chats: Vec<std.json.Value> = []
+    let seen_current = false
+    for row in ouid.db.chats.list_home(st.db) ?? [] {
+        let info = match st.chats.sessions.get_view(row.id.clone()) {
+            .Some(s) => s.info.clone(),
+            .None => std.json.Value.parse(row.info) ?? object([]),
+        }
+        if row.id == current { seen_current = true }
+        chats.push(summary(st, row.id, info, row.created_at))
+    }
+    if !seen_current {
+        if st.chats.sessions.get_view(current.clone()) is .Some(s) {
+            let info = s.info.clone()
+            chats.push(summary(st, current, info, now_iso()))
+        }
+    }
+    // Most recently active first, so a conversation still going does not sink as new ones start.
+    chats.sort_by { a, b => (ouid.field_u64(b, "activeAt") ?? 0).cmp(ouid.field_u64(a, "activeAt") ?? 0) }
+    let pins = pinned_ids(st)
+    let listed: Vec<std.json.Value> = []
+    for c in chats {
+        let id = str_of(c, "id")
+        // An untitled conversation is listed only while it is open, unless it is pinned.
+        if str_of(c, "title") != UNTITLED_CHAT || id == current || pins.contains(id) {
+            listed.push(c.clone())
+        }
+    }
+    object([
+        ("currentId", ouid.text(current)),
+        ("chats", ouid.list(move listed)),
+        ("pinnedIds", ouid.texts(pins)),
+        ("following", ouid.follows.following_by_chat(st)),
+    ])
+}
+
+/// Tells the window what Chat's conversations are and what they follow, after either changes.
+pub fn announce_home(mut st: ouid.State) needs { ouid.Os } {
+    let state = home_state(mut st)
+    st.push("homeChat:changed", [state])
+}
+
+// ── Channels ────────────────────────────────────────────────────────
+
+/// A trashed project chat or conversation of Chat, gone for good; a conversation's folder goes to
+/// the system Trash once the call has replied. False when `id` is neither.
+pub fn purge_chat(mut st: ouid.State, id: str) -> bool needs { ouid.Os } {
+    let row = ouid.db.chats.get(st.db, id) ?? .None
+    let .Some(r) = row else { return false }
+    let project_chat = r.role == "card" && r.task_id.is_none()
+    if r.trashed_at.is_none() || (!project_chat && r.role != "home") {
+        return false
+    }
+    stop_chat(mut st, id)
+    delete_chats(st, "id = ?", [.Text(id.clone())]) ?? ()
+    if !project_chat {
+        ouid.db.settings.delete(st.db, "homeChat:panels:$id") ?? ()
+        ouid.tasks.trash_soon(mut st, conversation_dir(st, id))
+    }
+    true
+}
+
+pub fn home_channels() -> Vec<str> {
+    [
+        "homeChat:start", "homeChat:new", "homeChat:switch", "homeChat:list", "homeChat:dir",
+        "homeChat:rename", "homeChat:delete", "homeChat:restore", "homeChat:pin", "homeChat:unpin",
+        "homeChat:setPinned", "homeChat:restart", "homeChat:reconfigure", "trash:purge-chat",
+    ]
+}
+
+pub fn home_call(mut st: ouid.State, c: ouid.Call, channel: str, args: std.json.Value) -> ouid.Reply needs { ouid.Os } {
+    let to = Answer.Socket { call: c.clone() }
+    let id = ouid.arg_str(args, 0) ?? ""
+    if channel == "homeChat:start" {
+        let current = current_id(mut st)
+        let creating = role_of(st, current).is_none()
+        start_conversation(mut st, current, true, false, to)
+        if creating && stored_pins(st).is_none() {
+            write_pins(st, [current])
+            announce_home(mut st)
+        }
+        return .Later
+    }
+    if channel == "homeChat:new" {
+        let new_id = if id.len() > 0 { id } else { new_home_id() }
+        if role_of(st, new_id).is_some() {
+            return .Failed { message: "There is already a session $new_id" }
+        }
+        choose(mut st, new_id)
+        start_conversation(mut st, new_id, true, false, to)
+        return .Later
+    }
+    if channel == "homeChat:switch" {
+        if !is_home_chat(st, id) { return .Failed { message: "Not one of Chat's conversations: $id" } }
+        choose(mut st, id)
+        start_conversation(mut st, id, true, false, to)
+        return .Later
+    }
+    if channel == "homeChat:list" {
+        return .Done { value: home_state(mut st) }
+    }
+    if channel == "homeChat:dir" {
+        return .Done { value: ouid.text(home_dir(st)) }
+    }
+    if channel == "homeChat:rename" {
+        if !is_home_chat(st, id) { return .Failed { message: "Not one of Chat's conversations: $id" } }
+        let title = (ouid.arg_str(args, 1) ?? "").trim()
+        if title.len() == 0 { return .Failed { message: "A title cannot be empty" } }
+        if !set_label(mut st, id, title) { return .Failed { message: "No conversation $id" } }
+        announce_home(mut st)
+        return .Done { value: std.json.Value.Null }
+    }
+    if channel == "homeChat:delete" {
+        if !is_home_chat(st, id) { return .Failed { message: "Not one of Chat's conversations: $id" } }
+        let was_current = current_id(mut st) == id
+        stop_chat(mut st, id)
+        ouid.db.chats.trash(st.db, id, now_iso()) ?? ()
+        let pins: Vec<str> = []
+        for p in pinned_ids(st) { if p != id { pins.push(p.clone()) } }
+        write_pins(st, pins)
+        if was_current {
+            let rows = ouid.db.chats.list_home(st.db) ?? []
+            let next = if rows.len() > 0 { rows[0].id.clone() } else { new_home_id() }
+            choose(mut st, next)
+            start_conversation(mut st, next, true, false, .Nobody)
+        }
+        announce_home(mut st)
+        return .Done { value: home_state(mut st) }
+    }
+    if channel == "trash:purge-chat" {
+        if !purge_chat(mut st, id) {
+            return .Failed { message: "No conversation $id in the trash" }
+        }
+        if ouid.tasks.hold_for_trash(mut st, .Socket { call: c.clone(), reply: .Done { value: std.json.Value.Null } }) {
+            return .Later
+        }
+        return .Done { value: std.json.Value.Null }
+    }
+    if channel == "homeChat:restore" {
+        let trashed = match ouid.db.chats.get(st.db, id) ?? .None {
+            .Some(r) => r.role == "home" && r.trashed_at.is_some(),
+            .None => false,
+        }
+        if !trashed { return .Failed { message: "No conversation $id in the trash" } }
+        ouid.db.chats.restore(st.db, id) ?? ()
+        announce_home(mut st)
+        return .Done { value: home_state(mut st) }
+    }
+    if channel == "homeChat:pin" {
+        if !pinnable(st, id) { return .Failed { message: "Not a chat that can be pinned: $id" } }
+        let pins = pinned_ids(st)
+        if !pins.contains(id) {
+            pins.push(id.clone())
+            write_pins(st, pins)
+        }
+        announce_home(mut st)
+        return .Done { value: home_state(mut st) }
+    }
+    if channel == "homeChat:unpin" {
+        let pins: Vec<str> = []
+        for p in pinned_ids(st) { if p != id { pins.push(p.clone()) } }
+        write_pins(st, pins)
+        announce_home(mut st)
+        return .Done { value: home_state(mut st) }
+    }
+    if channel == "homeChat:setPinned" {
+        let pins: Vec<str> = []
+        for v in items_of(ouid.arg(args, 0)) {
+            let p = v.as_str() ?? ""
+            if !pins.contains(p) && pinnable(st, p) { pins.push(p) }
+        }
+        write_pins(st, pins)
+        announce_home(mut st)
+        return .Done { value: home_state(mut st) }
+    }
+    if channel == "homeChat:restart" {
+        let current = current_id(mut st)
+        stop_chat(mut st, current)
+        start_conversation(mut st, current, true, false, to)
+        return .Later
+    }
+    if channel == "homeChat:reconfigure" {
+        reconfigure(mut st, to)
+        return .Later
+    }
+    .Failed { message: "No handler for $channel" }
+}
+
+/// Agent, sandbox and instructions reach an agent only at launch, so each running conversation
+/// restarts: now if it is free, else once its work is over, since a restart ends what it left
+/// running. The current one starts if it is not running.
+pub fn reconfigure_home_chats(mut st: ouid.State) needs { ouid.Os } {
+    reconfigure(mut st, .Nobody)
+}
+
+/// `to` hears the current conversation's snapshot once it is running under the new settings.
+priv fn reconfigure(mut st: ouid.State, to: Answer) needs { ouid.Os } {
+    let current = current_id(mut st)
+    let answered = false
+    for info in live_infos(st) {
+        if str_of(info, "role") != "home" { continue }
+        let id = str_of(info, "id")
+        if still_working(info) {
+            if !st.chats.restart_when_free.contains(id) { st.chats.restart_when_free.push(id.clone()) }
+        } else {
+            restart_home_chat(mut st, id, if id == current { answered = true; to.clone() } else { .Nobody })
+        }
+    }
+    if answered { return }
+    if st.chats.sessions.get_view(current.clone()) is .Some(s) {
+        reply(mut st, to, s.snapshot())
+    } else {
+        start_conversation(mut st, current, true, false, to)
+    }
+}
+
+pub fn restart_home_chat(mut st: ouid.State, id: str, to: Answer) needs { ouid.Os } {
+    let rest: Vec<str> = []
+    for r in st.chats.restart_when_free {
+        if r != id { rest.push(r.clone()) }
+    }
+    st.chats.restart_when_free = rest
+    stop_chat(mut st, id)
+    start_conversation(mut st, id, true, false, to)
+}
+
+/// A conversation not running, started to take what it has been sent.
+pub fn resume_home(mut st: ouid.State, id: str) needs { ouid.Os } {
+    if !is_home_chat(st, id) || is_live(st, id) { return }
+    if setting(st, "chat:enabled") != .Some("1") { return }
+    start_conversation(mut st, id, true, true, .Nobody)
+}
+
+// ── Titles ──────────────────────────────────────────────────────────
+
+/// Relabels a live chat; false when it is not running.
+pub fn set_label(mut st: ouid.State, id: str, label: str) -> bool needs { ouid.Os } {
+    let .Some(s) = take(mut st, id) else { return false }
+    emit_patch(mut st, mut s, object([("label", ouid.text(label))]))
+    put(mut st, move s)
+    true
+}
+
+priv fn one_of(c: std.text.Char, codes: [u32]) -> bool {
+    for code in codes {
+        if c == code { return true }
+    }
+    false
+}
+
+/// A conversation's title, until renamed: the start of what it was asked first.
+pub fn title_from_message(text: str) -> str {
+    let space: [u32] = [32, 9, 13]
+    let marks: [u32] = [32, 9, 13, 35, 62, 42, 96, 45]
+    let emphasis: [u32] = [96, 42, 95]
+    let trailing: [u32] = [32, 44, 46, 59, 58]
+    let line: str = ""
+    for raw in text.split("\n") {
+        let started = false
+        let kept: str = ""
+        for c in raw.chars() {
+            if !started && one_of(c, marks) { continue }
+            started = true
+            std.text.push_char(mut kept, c)
+        }
+        if kept.trim().len() > 0 {
+            line = kept.trim()
+            break
+        }
+    }
+    if line.len() == 0 {
+        return UNTITLED_CHAT.clone()
+    }
+    let flat: Vec<std.text.Char> = []
+    let gap = false
+    for c in line.chars() {
+        if one_of(c, emphasis) { continue }
+        if one_of(c, space) {
+            gap = true
+            continue
+        }
+        if gap && flat.len() > 0 { flat.push(std.text.Char(32)) }
+        gap = false
+        flat.push(c)
+    }
+    let whole: str = ""
+    for c in flat { std.text.push_char(mut whole, c) }
+    if flat.len() <= 42 {
+        return whole
+    }
+    let at: u64 = 0
+    for i in 0..42 {
+        if flat[i] == 32 { at = i }
+    }
+    let end: u64 = if at > 20 { at } else { 42 }
+    while end > 0 && one_of(flat[end - 1], trailing) {
+        end -= 1
+    }
+    let out: str = ""
+    for i in 0..end { std.text.push_char(mut out, flat[i]) }
+    out.push("…")
+    out
+}
+
+test "a conversation is titled by the start of the first thing it was asked" {
+    assert title_from_message("## Fix   the *login* flow\nmore") == "Fix the login flow"
+    assert title_from_message("   \n") == UNTITLED_CHAT
+    assert title_from_message("Investigate why the nightly build fails on the arm runners since Tuesday") == "Investigate why the nightly build fails…"
+}

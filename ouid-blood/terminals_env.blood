@@ -1,0 +1,378 @@
+namespace ouid.terminals
+
+// A terminal's environment and how its shell is launched: `src/sessionEnv.ts` and
+// `src/shellIntegration.ts`. The integration scripts are written byte for byte as the
+// TypeScript server writes them, since both servers start shells from the same files.
+
+/// An ordered `KEY=VALUE` environment where a later `set` replaces the earlier value in place.
+pub struct Env {
+    pub keys: Vec<str>,
+    pub values: Map<str, str>,
+}
+
+pub fn Env.new() -> Env {
+    Env { keys: [], values: Map.new() }
+}
+
+pub fn Env.set(mut e: Env, key: str, value: str) {
+    if !e.values.contains(key.clone()) {
+        e.keys.push(key.clone())
+    }
+    e.values.insert(key.clone(), value.clone())
+}
+
+pub fn Env.get(e: Env, key: str) -> Option<str> {
+    e.values.get_view(key.clone()).map { move v => v.to_owned() }
+}
+
+pub fn Env.to_json(e: Env) -> std.json.Value {
+    let o = std.json.object()
+    for k in e.keys {
+        o.push(k, ouid.text(e.get(k) ?? ""))
+    }
+    o.finish()
+}
+
+pub fn Env.entries(e: Env) -> Vec<str> {
+    let out: Vec<str> = []
+    for k in e.keys {
+        let v = e.get(k) ?? ""
+        out.push("$k=$v")
+    }
+    out
+}
+
+pub fn home() -> str needs { ouid.Os } {
+    std.sys.Env.var("HOME") ?? "/"
+}
+
+pub fn wrapper_bin_dir() -> str needs { ouid.Os } {
+    std.path.join(home(), ".config/Ouijit/bin")
+}
+
+pub fn shell_integration_dir() -> str needs { ouid.Os } {
+    std.path.join(home(), ".config/Ouijit/shell-integration")
+}
+
+/// The OUIJIT_* contract every session process gets: its id and API token, so the `ouijit` CLI
+/// and agent hooks inside it reach the API as that session, and the wrapper dir first on PATH.
+pub fn add_session_env(st: ouid.State, mut e: Env, session: str, token: str) needs { ouid.Os } {
+    let wrappers = wrapper_bin_dir()
+    let path = e.get("PATH") ?? ""
+    e.set("OUIJIT_SESSION_ID", session)
+    e.set("OUIJIT_API_URL", "http://127.0.0.1:${st.api_port}")
+    e.set("OUIJIT_API_TOKEN", token)
+    e.set("OUIJIT_WRAPPER_DIR", wrappers)
+    e.set("OUIJIT_SHELL_INTEGRATION_DIR", shell_integration_dir())
+    e.set("PATH", "$wrappers:$path")
+    e.set("OUIJIT_USER_DATA", st.paths.user_data)
+    if ouid.machines.session_agent_socket(st) is .Some(agent) { e.set("SSH_AUTH_SOCK", agent) }
+}
+
+/// LANG is the emulator's to declare, alongside TERM: xterm.js decodes UTF-8 and nothing else,
+/// and a launch from Finder supplies none. Only a name `locale -a` lists will do, as a missing one
+/// falls back to C silently, and macOS lists them unsorted, so the first UTF-8 one is arbitrary.
+pub fn add_terminal_locale(mut e: Env, installed: Vec<str>) {
+    if e.get("LC_ALL").is_some() || e.get("LC_CTYPE").is_some() || e.get("LANG").is_some() {
+        return
+    }
+    let utf8: Vec<str> = []
+    for name in installed {
+        let n = name.trim().clone()
+        let lower = n.lower()
+        if lower.ends_with(".utf-8") || lower.ends_with(".utf8") {
+            utf8.push(n)
+        }
+    }
+    for prefix in ["en_US.", "C."] {
+        for name in utf8 {
+            if name.starts_with(prefix) {
+                e.set("LANG", name)
+                return
+            }
+        }
+    }
+    if utf8.len() > 0 {
+        e.set("LANG", utf8[0])
+    }
+}
+
+pub fn installed_locales() -> Vec<str> needs { ouid.Os } {
+    let out = try { ouid.run(["locale", "-a"], "/", .None, "")?.stdout } catch { std.sys.IoError { .. } => "" }
+    let names: Vec<str> = []
+    for line in out.lines() {
+        names.push(line.clone())
+    }
+    names
+}
+
+pub struct Launch {
+    pub file: str,
+    pub args: Vec<str>,
+    pub integrated: bool,
+}
+
+pub fn default_shell() -> str needs { ouid.Os } {
+    match std.sys.Env.var("SHELL") {
+        .Some(s) if s.len() > 0 => s,
+        _ => "/bin/bash",
+    }
+}
+
+/// How the shell starts, with the integration that keeps the wrapper dir first on PATH and reports
+/// each command's exit; an unknown shell starts plain.
+pub fn launch_for(shell: str, command: str, dir: str, mut e: Env) -> Launch {
+    if shell.ends_with("/zsh") || shell == "zsh" {
+        e.set("OUIJIT_ZSH_ZDOTDIR", e.get("ZDOTDIR") ?? "")
+        e.set("ZDOTDIR", std.path.join(dir, "zsh"))
+        if command.len() > 0 {
+            e.set("OUIJIT_STARTUP_COMMAND", command)
+            e.set("POWERLEVEL9K_INSTANT_PROMPT", "off")
+        }
+        return Launch { file: shell.clone(), args: [], integrated: true }
+    }
+    if shell.ends_with("/bash") || shell == "bash" {
+        if command.len() > 0 {
+            e.set("OUIJIT_STARTUP_COMMAND", command)
+        }
+        return Launch { file: shell.clone(), args: ["--init-file", std.path.join(dir, "ouijit-bash-integration.bash")], integrated: true }
+    }
+    if shell.ends_with("/fish") || shell == "fish" {
+        if command.len() > 0 {
+            e.set("OUIJIT_STARTUP_COMMAND", command)
+        }
+        let init = std.path.join(dir, "ouijit-fish-integration.fish")
+        return Launch { file: shell.clone(), args: ["-C", "source '$init'"], integrated: true }
+    }
+    if command.len() == 0 {
+        return Launch { file: shell.clone(), args: [], integrated: false }
+    }
+    Launch { file: "/bin/sh", args: ["-c", "export PATH=\"$$OUIJIT_WRAPPER_DIR:$$PATH\"; ($command); exec $shell"], integrated: false }
+}
+
+/// Writes the per-shell integration scripts the launch recipes above source.
+pub fn install_shell_integration() needs { ouid.Os } {
+    let dir = shell_integration_dir()
+    std.sys.Fs.make_dir_all(std.path.join(dir, "zsh")) ?? ()
+    write_script(std.path.join(dir, "zsh/.zshenv"), ZSH_ZSHENV)
+    write_script(std.path.join(dir, "zsh/.zshrc"), ZSH_ZSHRC)
+    write_script(std.path.join(dir, "ouijit-zsh-integration.zsh"), zsh_integration())
+    write_script(std.path.join(dir, "ouijit-bash-integration.bash"), bash_integration())
+    write_script(std.path.join(dir, "ouijit-fish-integration.fish"), FISH_INTEGRATION)
+}
+
+priv fn write_script(path: str, text: str) needs { ouid.Os } {
+    if (std.sys.Fs.read(path) ?? []) == std.bytes.of_str(text) {
+        return
+    }
+    std.sys.Fs.write_atomic(path, std.bytes.of_str(text)) ?? ()
+    let _ = ouid.chmod(path, 0o644)
+}
+
+priv const POSIX_PATH_REPREPEND: str = r#"PATH=":$PATH:"
+PATH="${PATH//:$OUIJIT_WRAPPER_DIR:/:}"
+PATH="${PATH#:}"
+PATH="${PATH%:}"
+PATH="$OUIJIT_WRAPPER_DIR:$PATH"
+export PATH"#
+
+priv fn indented(lines: str, pad: str) -> str {
+    let out: Vec<str> = []
+    for line in lines.split("\n") {
+        out.push(if line.len() > 0 { "$pad$line" } else { line.clone() })
+    }
+    std.text.join(out, "\n")
+}
+
+priv fn posix_startup_command(before_run: str) -> str {
+    let head = r#"_ouijit_startup_command=${OUIJIT_STARTUP_COMMAND-}
+unset OUIJIT_STARTUP_COMMAND
+_ouijit_run_startup_command() {
+  [ -n "$_ouijit_startup_command" ] || return
+  local cmd=$_ouijit_startup_command
+  _ouijit_startup_command="#
+    let tail = r#"  eval "( $cmd"$'\n'")"
+  printf "\033]133;D;%d\007" "$?"
+}"#
+    if before_run.len() == 0 {
+        return "$head\n$tail"
+    }
+    "$head\n${indented(before_run, "  ")}\n$tail"
+}
+
+priv const ZSH_ZSHENV: str = r#"# Ouijit zsh integration — ZDOTDIR bootstrap (.zshenv stage).
+# Sources the user .zshenv, loads PATH fix, then keeps ZDOTDIR pointed at our
+# dir so zsh sources our .zshrc next (it sources the user .zshrc in turn).
+_OUIJIT_ZSH_HOME="$ZDOTDIR"
+ZDOTDIR="$OUIJIT_ZSH_ZDOTDIR"
+[ -z "$ZDOTDIR" ] && unset ZDOTDIR
+
+# Source user .zshenv (only if readable — a sandbox may deny it, and
+# sourcing a denied file errors loudly instead of being skipped).
+if [ -r "${ZDOTDIR:-$HOME}/.zshenv" ]; then
+  . "${ZDOTDIR:-$HOME}/.zshenv"
+fi
+
+# Remember where the user's .zshrc lives (their .zshenv may set ZDOTDIR).
+_OUIJIT_USER_ZDOTDIR="${ZDOTDIR:-$HOME}"
+
+# For interactive shells, load PATH fix
+if [[ -o interactive ]]; then
+  . "$OUIJIT_SHELL_INTEGRATION_DIR/ouijit-zsh-integration.zsh"
+fi
+
+# Back to our dir so zsh sources our .zshrc next.
+ZDOTDIR="$_OUIJIT_ZSH_HOME"
+"#
+
+priv const ZSH_ZSHRC: str = r#"# Ouijit zsh integration — .zshrc stage. We own this file so we can run after
+# the user's rc. Source the user .zshrc, then restore their ZDOTDIR.
+if [ -r "$_OUIJIT_USER_ZDOTDIR/.zshrc" ]; then
+  ZDOTDIR="$_OUIJIT_USER_ZDOTDIR"
+  . "$_OUIJIT_USER_ZDOTDIR/.zshrc"
+fi
+if [ -n "$OUIJIT_ZSH_ZDOTDIR" ]; then
+  ZDOTDIR="$OUIJIT_ZSH_ZDOTDIR"
+else
+  unset ZDOTDIR
+fi
+unset _OUIJIT_ZSH_HOME _OUIJIT_USER_ZDOTDIR
+
+# Registered after the user rc, which may reassign precmd_functions. The
+# exit-code hook goes first so $? is still the user command's.
+precmd_functions=(_ouijit_emit_exit_code $precmd_functions _ouijit_run_startup_command)
+
+# Under a filesystem sandbox the user's history file is denied. Point HISTFILE
+# at /dev/null AFTER the user rc (which may set it) so zsh never tries to lock
+# a file it cannot write — otherwise it prints "locking failed" at every
+# prompt. Gated so ordinary (non-sandboxed) terminals keep their history.
+if [ -n "$OUIJIT_SANDBOX_NO_HISTORY" ]; then
+  HISTFILE=/dev/null
+  SAVEHIST=0
+fi
+"#
+
+priv fn zsh_integration() -> str {
+    let head = r#"# Ouijit zsh integration — ensures wrapper dir stays first in PATH.
+_ouijit_fix_path() {"#
+    let mid = r#"  # Self-remove after first invocation
+  precmd_functions=(${precmd_functions:#_ouijit_fix_path})
+  preexec_functions=(${preexec_functions:#_ouijit_fix_path})
+}
+precmd_functions+=(_ouijit_fix_path)
+preexec_functions+=(_ouijit_fix_path)
+
+# Emit OSC 133;D;<exit_code> after each command so the renderer can detect
+# the prior command's exit code without the PTY actually exiting. Skips the
+# very first prompt (no command has run yet). Registered from .zshrc.
+_ouijit_emit_exit_code() {
+  local code=$?
+  if [ -n "$_OUIJIT_HAS_RUN" ]; then
+    printf "\033]133;D;%d\007" "$code"
+  fi
+  _OUIJIT_HAS_RUN=1
+  return $code
+}
+"#
+    let before = "setopt localoptions localtraps\ntrap : INT\n$POSIX_PATH_REPREPEND"
+    "$head\n${indented(POSIX_PATH_REPREPEND, "  ")}\n$mid\n${posix_startup_command(before)}\n"
+}
+
+priv fn bash_integration() -> str {
+    let head = r#"# Ouijit bash integration — sources .bashrc then fixes PATH.
+# Only if readable — a sandbox may deny it, and sourcing a denied file
+# errors loudly instead of being skipped.
+if [ -r "$HOME/.bashrc" ]; then
+  . "$HOME/.bashrc"
+fi
+
+# Under a filesystem sandbox the user's history file is denied; point HISTFILE
+# at /dev/null (after .bashrc, which may set it) so history writes are not
+# attempted against a denied path. Gated so ordinary terminals keep history.
+if [ -n "$OUIJIT_SANDBOX_NO_HISTORY" ]; then
+  HISTFILE=/dev/null
+fi
+
+# Fix PATH: remove wrapper dir, re-prepend it"#
+    let mid = r#"
+# Emit OSC 133;D;<exit_code> after each command so the renderer can detect
+# the prior command's exit code without the PTY actually exiting. Skips the
+# very first prompt. Prepended to PROMPT_COMMAND so $? still reflects the
+# user command rather than a previously-installed hook.
+_ouijit_emit_exit_code() {
+  local code=$?
+  if [ -n "$_OUIJIT_HAS_RUN" ]; then
+    printf "\033]133;D;%d\007" "$code"
+  fi
+  _OUIJIT_HAS_RUN=1
+  return $code
+}
+"#
+    let tail = r#"PROMPT_COMMAND="_ouijit_emit_exit_code
+$PROMPT_COMMAND
+_ouijit_run_startup_command"
+"#
+    "$head\n$POSIX_PATH_REPREPEND\n$mid\n${posix_startup_command("")}\n$tail"
+}
+
+priv const FISH_INTEGRATION: str = r#"# Ouijit fish integration — keeps the wrapper dir first in PATH and emits
+# OSC 133;D after each command. Sourced via `fish -C`, which runs AFTER
+# config.fish, so this re-prepends the wrapper dir after the user's own PATH
+# edits (fish_add_path / fish_user_paths).
+if set -q OUIJIT_WRAPPER_DIR
+    set -l cleaned
+    for dir in $PATH
+        test "$dir" != "$OUIJIT_WRAPPER_DIR"; and set -a cleaned $dir
+    end
+    set -gx PATH $OUIJIT_WRAPPER_DIR $cleaned
+end
+
+# Emit OSC 133;D;<exit_code> after each command so the renderer can detect
+# the prior command's exit code without the PTY exiting. fish_postexec only
+# fires after a command actually runs, so (unlike zsh/bash) no first-prompt
+# guard is needed. Capture $status first — printf would otherwise clobber it.
+function _ouijit_emit_exit_code --on-event fish_postexec
+    set -l code $status
+    printf "\033]133;D;%d\007" $code
+end
+
+# Run the startup command before the first prompt. fish gives a job the
+# terminal only under job control and outside an event handler, so it runs
+# here under full job control: Ctrl-Z then fg resumes it. It is POSIX sh, so
+# sh runs it. Erased before it runs so a fish it starts does not run it again.
+if set -q OUIJIT_STARTUP_COMMAND
+    set -l command $OUIJIT_STARTUP_COMMAND
+    set -e OUIJIT_STARTUP_COMMAND
+    set -l mode interactive
+    status is-full-job-control; and set mode full
+    status is-no-job-control; and set mode none
+    status job-control full
+    /bin/sh -c $command
+    set -l code $status
+    status job-control $mode
+    printf "\033]133;D;%d\007" $code
+end
+"#
+
+test "a later value replaces an earlier one in place, and each shell starts through its own integration" {
+    let e = Env.new()
+    e.set("PATH", "/bin")
+    e.set("A", "1")
+    e.set("PATH", "/w:/bin")
+    assert e.entries() == ["PATH=/w:/bin", "A=1"]
+    add_terminal_locale(mut e, ["C", "de_DE.UTF-8", "C.UTF-8", "en_US.UTF-8"])
+    assert e.get("LANG") == .Some("en_US.UTF-8")
+    let kept = Env.new()
+    kept.set("LC_ALL", "C")
+    add_terminal_locale(mut kept, ["en_US.UTF-8"])
+    assert kept.get("LANG").is_none()
+    let z = launch_for("/bin/zsh", "make", "/i", mut e)
+    assert z.file == "/bin/zsh"
+    assert e.get("ZDOTDIR") == .Some("/i/zsh")
+    assert e.get("OUIJIT_STARTUP_COMMAND") == .Some("make")
+    assert launch_for("/bin/bash", "", "/i", mut e).args == ["--init-file", "/i/ouijit-bash-integration.bash"]
+    assert !launch_for("/bin/tcsh", "", "/i", mut e).integrated
+    assert posix_startup_command("").contains("eval \"( $$cmd\"$$'\\n'\")\"")
+    assert zsh_integration().contains("  PATH=\"$$OUIJIT_WRAPPER_DIR:$$PATH\"\n  export PATH\n  # Self-remove")
+    assert bash_integration().ends_with("PROMPT_COMMAND=\"_ouijit_emit_exit_code\n$$PROMPT_COMMAND\n_ouijit_run_startup_command\"\n")
+}

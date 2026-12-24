@@ -1,0 +1,661 @@
+namespace ouid
+
+/// Poll tokens for the three descriptors that are not a client or a child's pipe; those use their
+/// descriptor plus one, which a descriptor below 2^31 keeps clear of these.
+priv const SOCKET_TOKEN: u64 = 9223372036854775808
+priv const API_TOKEN: u64 = 9223372036854775809
+priv const SIGNAL_TOKEN: u64 = 9223372036854775810
+
+priv const READ_CHUNK: u64 = 65536
+
+priv const REAP_RETRY_MS: u64 = 20
+
+priv const RECENT_CALL_NS: u64 = 300000000000
+priv const RECENT_CALLS: u64 = 2000
+
+/// The listening descriptors the loop serves, held raw: the loop owns them until it returns.
+pub struct Listeners {
+    pub socket: i32,
+    pub api: i32,
+    pub signals: i32,
+}
+
+priv fn readable() -> std.sys.Interest {
+    std.sys.Interest.of(.Readable)
+}
+
+priv fn watch(mut poll: std.sys.Poller, fd: i32, token: u64, interest: std.sys.Interest) -> bool needs { Os } {
+    let t = std.sys.Token { raw: token }
+    try {
+        std.sys.Poll.modify(mut poll, fd, t, interest)?
+        true
+    } catch {
+        std.sys.IoError { .. } => {
+            try {
+                std.sys.Poll.register(mut poll, fd, t, interest)?
+                true
+            } catch {
+                std.sys.IoError { .. } => false,
+            }
+        },
+    }
+}
+
+/// Runs the loop until something asks ouid to stop, and answers the exit code.
+pub fn serve(mut st: State, l: Listeners, mut poll: std.sys.Poller, signals: std.sys.SignalWatcher) -> u8 needs { Os } {
+    watch(mut poll, l.socket, SOCKET_TOKEN, readable())
+    watch(mut poll, l.api, API_TOKEN, readable())
+    if l.signals >= 0 {
+        watch(mut poll, l.signals, SIGNAL_TOKEN, readable())
+    }
+    let ready = Vec.with_capacity(std.sys.POLL_BATCH)
+    say_hello_then_start(mut st, l, mut poll, mut ready)
+    loop {
+        if st.exit_code is .Some(code) {
+            break code
+        }
+        watch_new_fds(mut st, mut poll)
+        let timeout = next_timeout(st)
+        let waited = try { std.sys.Poll.wait(mut poll, mut ready, timeout)? } catch { std.sys.IoError { .. } => 0 }
+        for i in 0..ready.len() {
+            let ev = ready[i]
+            let token = ev.token.raw
+            if token == SOCKET_TOKEN {
+                accept_all(mut st, mut poll, l.socket, .Wire, "")
+            } else if token == API_TOKEN {
+                accept_all(mut st, mut poll, l.api, .Http, "")
+            } else if token == SIGNAL_TOKEN {
+                on_signal(mut st, signals)
+            } else {
+                let fd = (token - 1).to_i32()
+                if st.listeners.get_view(fd) is .Some(owner) {
+                    let o = owner.to_owned()
+                    accept_all(mut st, mut poll, fd, .Http, o)
+                } else if st.conns.contains(fd) {
+                    on_client(mut st, mut poll, fd, ev.readable || ev.hangup || ev.error, ev.writable)
+                } else if st.child_fds.contains(fd) {
+                    on_child_fd(mut st, mut poll, fd, ev.writable)
+                }
+            }
+        }
+        fire_timers(mut st)
+        flush_all(mut st, mut poll)
+    }
+}
+
+/// Each slice starts with every client that has connected so far greeted, and nothing they send
+/// is read until all have: a slow start (writing the wrappers, reattaching holders) holds every
+/// call behind it, as today's server holds calls until recovery ends, rather than the hello.
+priv fn say_hello_then_start(mut st: State, l: Listeners, mut poll: std.sys.Poller, mut ready: Vec<std.sys.PollEvent>) needs { Os } {
+    for i in 0..SLICES {
+        greet_waiting(mut st, l, mut poll, mut ready)
+        start_slice(mut st, i)
+    }
+    greet_waiting(mut st, l, mut poll, mut ready)
+}
+
+priv fn greet_waiting(mut st: State, l: Listeners, mut poll: std.sys.Poller, mut ready: Vec<std.sys.PollEvent>) needs { Os } {
+    let _ = try { std.sys.Poll.wait(mut poll, mut ready, .Some(0))? } catch { std.sys.IoError { .. } => 0 }
+    for i in 0..ready.len() {
+        if ready[i].token.raw == SOCKET_TOKEN {
+            accept_all(mut st, mut poll, l.socket, .Wire, "")
+        }
+    }
+    flush_all(mut st, mut poll)
+}
+
+/// What is still queued for clients goes out, for up to a second, before ouid exits.
+pub fn flush_before_exit(mut st: State, mut poll: std.sys.Poller) needs { Os } {
+    let deadline = std.sys.Clock.now() + 1000000000
+    let ready = Vec.with_capacity(std.sys.POLL_BATCH)
+    loop {
+        flush_all(mut st, mut poll)
+        let pending = false
+        for c in st.conns.values_view() {
+            if c.outbox.len() > 0 {
+                pending = true
+            }
+        }
+        if !pending || std.sys.Clock.now() > deadline {
+            break
+        }
+        let _ = try { std.sys.Poll.wait(mut poll, mut ready, .Some(50000000))? } catch { std.sys.IoError { .. } => 0 }
+    }
+}
+
+priv fn on_signal(mut st: State, signals: std.sys.SignalWatcher) needs { Os } {
+    let got = try { std.sys.Signals.try_recv(signals)? } catch { std.sys.IoError { .. } => .None }
+    if got is .Some(sig) {
+        let name = if sig == .Term { "SIGTERM" } else if sig == .Int { "SIGINT" } else { "SIGHUP" }
+        st.stop(0, "received $name", "signal")
+    }
+}
+
+priv fn watch_new_fds(mut st: State, mut poll: std.sys.Poller) needs { Os } {
+    let fds = std.mem.take(mut st.fds_to_watch)
+    for fd in fds {
+        if st.listeners.contains(fd) {
+            watch(mut poll, fd, fd.to_u64() + 1, readable())
+            continue
+        }
+        let .Some(id) = st.child_fds.get_view(fd).map { move v => v.to_owned() } else { continue }
+        let .Some(c) = st.children.get_view(id) else { continue }
+        if fd == c.stdin {
+            if c.pending_in.len() > 0 || c.end_input {
+                watch(mut poll, fd, fd.to_u64() + 1, std.sys.Interest.of(.Writable))
+            }
+        } else {
+            watch(mut poll, fd, fd.to_u64() + 1, readable())
+        }
+    }
+}
+
+priv fn next_timeout(st: State) -> Option<u64> needs { Os } {
+    if st.timers.len() == 0 {
+        return .None
+    }
+    let now = std.sys.Clock.now()
+    let soonest: u64 = std.u64.MAX
+    for t in st.timers {
+        if t.at < soonest {
+            soonest = t.at
+        }
+    }
+    .Some(if soonest > now { soonest - now } else { 0 })
+}
+
+priv fn fire_timers(mut st: State) needs { Os } {
+    let now = std.sys.Clock.now()
+    let due: Vec<Timer> = []
+    let later: Vec<Timer> = []
+    for t in move std.mem.take(mut st.timers) {
+        if t.at <= now {
+            due.push(move t)
+        } else {
+            later.push(move t)
+        }
+    }
+    st.timers = later
+    for t in due {
+        timer_owner(mut st, t.owner, t.key)
+    }
+}
+
+priv fn accept_all(mut st: State, mut poll: std.sys.Poller, listener: i32, kind: ConnKind, owner: str) needs { Os } {
+    loop {
+        let l = std.os.from_raw(listener)
+        let next: Option<std.os.Fd> = if kind == .Wire {
+            try { .Some(std.sys.Unix.accept(l)?) } catch { std.sys.IoError { .. } => .None }
+        } else {
+            try { .Some(std.sys.Net.accept_nonblocking(l)?) } catch { std.sys.IoError { .. } => .None }
+        }
+        let _ = std.os.into_raw(move l)
+        let .Some(client) = next else { break }
+        let fd = std.os.into_raw(move client)
+        set_nonblocking(fd)
+        if !watch(mut poll, fd, fd.to_u64() + 1, readable()) {
+            close_fd(fd)
+            continue
+        }
+        let serial = st.next_serial
+        st.next_serial += 1
+        let c = Conn {
+            kind,
+            owner: owner.clone(),
+            serial,
+            inbox: std.bytes.Bytes.with_capacity(4096),
+            outbox: std.bytes.Bytes.new(),
+            close_when_flushed: false,
+            watching_write: false,
+        }
+        if kind == .Wire {
+            c.outbox.push_str(hello_line(st))
+        }
+        st.conns.insert(fd, move c)
+    }
+}
+
+pub fn hello_line(st: State) -> str {
+    let invoke: Vec<str> = []
+    for k in st.channels.keys_view() {
+        invoke.push(k.clone())
+    }
+    let sends: Vec<str> = []
+    for k in st.sends.keys_view() {
+        sends.push(k.clone())
+    }
+    let h = std.json.object()
+    h.push("generation", number(GENERATION))
+    h.push("id", text(st.id))
+    h.push("version", text(st.version))
+    h.push("pid", number(st.pid.to_u64()))
+    h.push("host", text(st.host))
+    h.push("invoke", texts(invoke))
+    h.push("send", texts(sends))
+    h.push("draining", flag(st.drain != .Idle))
+    let line = object1("hello", h.finish()).encode()
+    line.push("\n")
+    line
+}
+
+@derive(Copy, Eq)
+priv enum Step {
+    Moved,
+    Blocked,
+    Ended,
+}
+
+priv fn read_some(fd: i32, mut into: std.bytes.Bytes) -> Step needs { Os } {
+    let f = std.os.from_raw(fd)
+    let got: Step = try {
+        let n = std.sys.Net.recv_upto(f, mut into, READ_CHUNK)?
+        if n == 0 { .Ended } else { .Moved }
+    } catch {
+        err => if err.kind is .WouldBlock { .Blocked } else if err.kind is .Other(code) && code == std.os.EINTR { .Blocked } else { .Ended },
+    }
+    let _ = std.os.into_raw(move f)
+    got
+}
+
+priv fn read_pipe(fd: i32, mut into: std.bytes.Bytes) -> Step needs { Os } {
+    let f = std.os.from_raw(fd)
+    let got: Step = try {
+        if into.read_from_fd_upto(f, READ_CHUNK)? == 0 { .Ended } else { .Moved }
+    } catch {
+        std.os.Errno { code } => if code == std.os.EAGAIN || code == std.os.EINTR { .Blocked } else { .Ended },
+    }
+    let _ = std.os.into_raw(move f)
+    got
+}
+
+/// Writes `out[..]` to `fd` until done or the descriptor is full, and answers how much went.
+priv fn write_out(fd: i32, out: std.bytes.Bytes, socket: bool) -> Option<u64> needs { Os } {
+    loop (at: u64 = 0) {
+        if at == out.len() {
+            break .Some(at)
+        }
+        let n: i64 = if socket {
+            let f = std.os.from_raw(fd)
+            let sent: i64 = try {
+                std.sys.Net.send_from(f, out, at)?.to_i64()
+            } catch {
+                err => if err.kind is .WouldBlock { 0 } else { -1 },
+            }
+            let _ = std.os.into_raw(move f)
+            sent
+        } else {
+            try {
+                std.os.Libc.write(fd, out.view_of()[at..out.len()])?
+            } catch {
+                std.os.Errno { code } => if code == std.os.EAGAIN || code == std.os.EINTR { 0 } else { -1 },
+            }
+        }
+        if n < 0 {
+            break .None
+        }
+        if n == 0 {
+            break .Some(at)
+        }
+        continue(at + n.to_u64())
+    }
+}
+
+priv fn hang_up(mut st: State, mut poll: std.sys.Poller, fd: i32) needs { Os } {
+    let _ = st.conns.remove(fd)
+    std.sys.Poll.deregister(mut poll, fd) ?? ()
+    close_fd(fd)
+}
+
+priv fn on_client(mut st: State, mut poll: std.sys.Poller, fd: i32, readable_now: bool, writable_now: bool) needs { Os } {
+    if writable_now {
+        flush_one(mut st, mut poll, fd)
+    }
+    if !readable_now || !st.conns.contains(fd) {
+        return
+    }
+    let .Some(c) = st.conns.remove(fd) else { return }
+    let step = read_some(fd, mut c.inbox)
+    let kind = c.kind
+    let serial = c.serial
+    let owner = c.owner.clone()
+    if step == .Ended {
+        st.conns.insert(fd, move c)
+        hang_up(mut st, mut poll, fd)
+        return
+    }
+    if kind == .Wire {
+        let lines: Vec<Vec<u8>> = []
+        let n = c.inbox.len()
+        let rest = loop (at: u64 = 0) {
+            let nl = std.bytes.find_byte(c.inbox, at, n, '\n')
+            if nl == n {
+                break at
+            }
+            if nl > at {
+                lines.push(c.inbox.view_of()[at..nl].to_vec())
+            }
+            continue(nl + 1)
+        }
+        c.inbox.consume(rest)
+        st.conns.insert(fd, move c)
+        for line in lines {
+            on_line(mut st, fd, serial, line)
+        }
+    } else {
+        let parsed = parse_request(c.inbox.view_of())
+        st.conns.insert(fd, move c)
+        match parsed {
+            .Incomplete => (),
+            .Bad => {
+                st.write_to(fd, serial, response_bytes(400, .None))
+                close_after_flush(mut st, fd)
+            },
+            .Done { req, used } => {
+                if owner.len() > 0 {
+                    on_listener_request(mut st, HttpCall { fd, serial }, req, owner)
+                } else {
+                    on_request(mut st, HttpCall { fd, serial }, req)
+                }
+            },
+        }
+    }
+}
+
+priv fn close_after_flush(mut st: State, fd: i32) {
+    let .Some(c) = st.conns.remove(fd) else { return }
+    c.close_when_flushed = true
+    st.conns.insert(fd, move c)
+}
+
+priv fn flush_all(mut st: State, mut poll: std.sys.Poller) needs { Os } {
+    let fds: Vec<i32> = []
+    for fd in st.conns.keys_view() {
+        fds.push(fd)
+    }
+    for fd in fds {
+        flush_one(mut st, mut poll, fd)
+    }
+    let ids: Vec<u64> = []
+    for id in st.children.keys_view() {
+        ids.push(id)
+    }
+    for id in ids {
+        flush_child_input(mut st, mut poll, id)
+    }
+}
+
+priv fn flush_one(mut st: State, mut poll: std.sys.Poller, fd: i32) needs { Os } {
+    let .Some(c) = st.conns.remove(fd) else { return }
+    if c.outbox.len() > 0 {
+        match write_out(fd, c.outbox, true) {
+            .Some(n) => c.outbox.consume(n),
+            .None => {
+                st.conns.insert(fd, move c)
+                hang_up(mut st, mut poll, fd)
+                return
+            },
+        }
+    }
+    let waiting = c.outbox.len() > 0
+    if c.close_when_flushed && !waiting {
+        st.conns.insert(fd, move c)
+        hang_up(mut st, mut poll, fd)
+        return
+    }
+    if waiting != c.watching_write {
+        let interest = if waiting { readable().with(.Writable) } else { readable() }
+        watch(mut poll, fd, fd.to_u64() + 1, interest)
+        c.watching_write = waiting
+    }
+    st.conns.insert(fd, move c)
+}
+
+priv fn on_line(mut st: State, fd: i32, serial: u64, line: Vec<u8>) needs { Os } {
+    match parse_incoming(line) {
+        .Call { id, channel, args, rid } => {
+            if st.stopping {
+                return
+            }
+            let call = Call { fd, serial, id, rid: rid.clone() }
+            if rid.len() > 0 {
+                if st.recent.remove(rid.clone()) is .Some(seen) {
+                    if seen.done {
+                        let line = if seen.ok { ok_line(call.id, seen.value) } else { error_line(call.id, seen.message) }
+                        st.write_to(fd, serial, line)
+                        st.recent.insert(rid.clone(), move seen)
+                    } else {
+                        seen.waiters.push(move call)
+                        st.recent.insert(rid.clone(), move seen)
+                    }
+                    return
+                }
+                forget_old_calls(mut st)
+                st.recent.insert(rid.clone(), Recent { done: false, ok: false, value: std.json.Value.Null, message: "", waiters: [], at: std.sys.Clock.now() })
+            }
+            if ouid.machines.route_call(mut st, call.clone(), channel, args) is .Some(routed) {
+                st.answer(call, routed)
+                return
+            }
+            let owner = st.channels.get_view(channel.clone()).map { move v => v.to_owned() }
+            let reply = match owner {
+                .Some(o) => call_owner(mut st, o, call.clone(), channel, args),
+                .None => Reply.Failed { message: "No handler for $channel" },
+            }
+            st.answer(call, reply)
+        },
+        .Send { channel, args } => {
+            if ouid.machines.route_send(mut st, channel, args) {
+                return
+            }
+            let owner = st.sends.get_view(channel.clone()).map { move v => v.to_owned() }
+            if owner is .Some(o) {
+                send_owner(mut st, o, channel, args)
+            }
+        },
+        .Ignored => (),
+    }
+}
+
+priv fn forget_old_calls(mut st: State) needs { Os } {
+    let now = std.sys.Clock.now()
+    let old: Vec<str> = []
+    for rid in st.recent.keys_view() {
+        let .Some(r) = st.recent.get_view(rid.clone()) else { continue }
+        if r.done && (now - r.at > RECENT_CALL_NS || st.recent.len() > RECENT_CALLS) {
+            old.push(rid.clone())
+        }
+    }
+    for rid in old {
+        st.recent.remove(rid)
+    }
+}
+
+priv fn on_request(mut st: State, call: HttpCall, raw: RawRequest) needs { Os } {
+    let path = path_of(raw.target)
+    if !path.starts_with("/api/") {
+        let segments = segments_of(path)
+        let full: Vec<Route> = []
+        for r in st.routes {
+            if r.pattern.starts_with("/") {
+                full.push(r.clone())
+            }
+        }
+        let matched = match_route(full, raw.method, segments)
+        let .Some((i, params)) = matched else {
+            st.respond_raw(call, 404)
+            return
+        }
+        let owner = full[i].owner.clone()
+        let req = build_request(call, raw, path, segments, text(raw.body), Auth { session: "", host: false, forwarded: false }, full[i].pattern, params)
+        deliver(mut st, owner, req)
+        return
+    }
+    let token = bearer(header(raw.headers, "authorization"))
+    let .Some(auth) = st.tokens.verify(token) else {
+        st.respond(call, 401, object1("error", text("Unauthorized")))
+        return
+    }
+    let api_path: str = path[5..].clone()
+    let segments = segments_of(api_path)
+    let matched = match_route(st.routes, raw.method, segments)
+    let .Some((i, params)) = matched else {
+        st.respond(call, 404, object1("error", text("No route for ${raw.method} /api/$api_path")))
+        return
+    }
+    let body = std.json.object().finish()
+    if raw.method != "GET" && raw.method != "DELETE" && raw.body.len() > 0 {
+        body = try {
+            std.json.Value.parse(raw.body)?
+        } catch {
+            std.json.Bad { .. } => {
+                st.respond(call, 400, object1("error", text("Invalid JSON body")))
+                return
+            },
+        }
+    }
+    let owner = st.routes[i].owner.clone()
+    let pattern = st.routes[i].pattern.clone()
+    let req = build_request(call, raw, path, segments, body, auth, pattern, params)
+    if ouid.machines.route_http(mut st, owner, req) {
+        return
+    }
+    deliver(mut st, owner, req)
+}
+
+/// A request on a slice's own listener goes to that slice whole: no token, no route.
+priv fn on_listener_request(mut st: State, call: HttpCall, raw: RawRequest, owner: str) needs { Os } {
+    let path = path_of(raw.target)
+    let req = build_request(call, raw, path, segments_of(path), std.json.Value.Str(raw.body.clone()), Auth { session: "", host: false, forwarded: false }, "", Map.new())
+    deliver(mut st, owner, req)
+}
+
+priv fn build_request(call: HttpCall, raw: RawRequest, path: str, segments: Vec<str>, body: std.json.Value, auth: Auth, route: str, params: Map<str, str>) -> Request {
+    Request {
+        call,
+        method: raw.method.clone(),
+        path: path.clone(),
+        segments: segments.clone(),
+        query: query_of(raw.target),
+        headers: raw.headers.clone(),
+        body: body.clone(),
+        auth: auth.clone(),
+        route: route.clone(),
+        params: params.clone(),
+    }
+}
+
+priv fn deliver(mut st: State, owner: str, req: Request) needs { Os } {
+    let call = req.call
+    if !ouid.hooks.allows(st, req) {
+        st.respond(call, 403, object1("error", text("Forbidden")))
+        return
+    }
+    match http_owner(mut st, owner, req) {
+        .Respond { status, body } => {
+            st.respond(call, status, body)
+            if status == 200 { ouid.hooks.changed(mut st, req) }
+        },
+        .Later => (),
+    }
+}
+
+/// A response with no body, as the hook endpoint answers.
+pub fn State.respond_raw(mut st: State, call: HttpCall, status: u16) {
+    let .Some(c) = st.conns.remove(call.fd) else { return }
+    if c.serial == call.serial {
+        c.outbox.push_str(response_bytes(status, .None))
+        c.close_when_flushed = true
+    }
+    st.conns.insert(call.fd, move c)
+}
+
+priv fn on_child_fd(mut st: State, mut poll: std.sys.Poller, fd: i32, writable_now: bool) needs { Os } {
+    let .Some(id) = st.child_fds.get_view(fd).map { move v => v.to_owned() } else { return }
+    let .Some(c) = st.children.remove(id) else { return }
+    if fd == c.stdin {
+        st.children.insert(id, move c)
+        flush_child_input(mut st, mut poll, id)
+        return
+    }
+    let stream: Stream = if fd == c.stdout { .Stdout } else { .Stderr }
+    let got = std.bytes.Bytes.new()
+    let step = read_pipe(fd, mut got)
+    let owner = c.owner.clone()
+    let key = c.key.clone()
+    if step == .Ended {
+        std.sys.Poll.deregister(mut poll, fd) ?? ()
+        close_fd(fd)
+        st.child_fds.remove(fd)
+        if stream == .Stdout { c.stdout = -1 } else { c.stderr = -1 }
+    }
+    let finished = c.stdout < 0 && c.stderr < 0
+    st.children.insert(id, move c)
+    if got.len() > 0 {
+        child_owner(mut st, owner, key, .Output { stream, bytes: got.into_vec() })
+    }
+    if finished {
+        reap_children(mut st)
+    }
+}
+
+priv fn flush_child_input(mut st: State, mut poll: std.sys.Poller, id: u64) needs { Os } {
+    let .Some(c) = st.children.remove(id) else { return }
+    if c.stdin < 0 {
+        st.children.insert(id, move c)
+        return
+    }
+    if c.pending_in.len() > 0 {
+        match write_out(c.stdin, c.pending_in, false) {
+            .Some(n) => c.pending_in.consume(n),
+            .None => {
+                c.pending_in.clear()
+                c.end_input = true
+            },
+        }
+    }
+    if c.pending_in.len() == 0 && c.end_input {
+        std.sys.Poll.deregister(mut poll, c.stdin) ?? ()
+        close_fd(c.stdin)
+        st.child_fds.remove(c.stdin)
+        c.stdin = -1
+    } else if c.pending_in.len() == 0 {
+        std.sys.Poll.deregister(mut poll, c.stdin) ?? ()
+    } else {
+        watch(mut poll, c.stdin, c.stdin.to_u64() + 1, std.sys.Interest.of(.Writable))
+    }
+    st.children.insert(id, move c)
+}
+
+/// Reaps every child whose output has ended; one still running after both pipes closed is looked
+/// at again shortly.
+pub fn reap_children(mut st: State) needs { Os } {
+    let ids: Vec<u64> = []
+    for id in st.children.keys_view() {
+        ids.push(id)
+    }
+    let waiting = false
+    for id in ids {
+        let .Some(c) = st.children.get_view(id) else { continue }
+        if c.stdout >= 0 || c.stderr >= 0 {
+            continue
+        }
+        let pid = c.pid
+        match reap(pid) {
+            .Running => {
+                waiting = true
+            },
+            .Exited { code, signal } => {
+                let .Some(done) = st.children.remove(id) else { continue }
+                if done.stdin >= 0 {
+                    close_fd(done.stdin)
+                    st.child_fds.remove(done.stdin)
+                }
+                child_owner(mut st, done.owner, done.key, .Exited { code, signal })
+            },
+        }
+    }
+    st.cancel_timer("ouid", "reap")
+    if waiting {
+        st.after(REAP_RETRY_MS, "ouid", "reap")
+    }
+}

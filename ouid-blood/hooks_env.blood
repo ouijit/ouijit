@@ -1,0 +1,383 @@
+namespace ouid.hooks
+
+// The environment the user's own shell builds, for everything ouid starts, as `src/userEnv.ts`
+// reads it: launchd starts ouid with the system's PATH alone, so the login shell is read once at
+// start, and the health check waits for it.
+
+priv const MARK: str = "__OUIJIT_ENV__"
+priv const ENV_TIMEOUT_MS: u64 = 10000
+
+/// What only describes the shell that was read, or the app around it, not the user's setup.
+priv const NOT_IMPORTED: [str; 8] = ["PWD", "OLDPWD", "SHLVL", "_", "TERM", "COLUMNS", "LINES", "ZSH_EXECUTION_STRING"]
+
+/// Keeps oh-my-zsh and tmux plugins from updating, or starting tmux, inside a shell no one sees.
+priv const QUIET: [str; 3] = ["DISABLE_AUTO_UPDATE=true", "ZSH_TMUX_AUTOSTARTED=true", "ZSH_TMUX_AUTOSTART=false"]
+
+/// CLIs that live inside app bundles no profile adds to PATH, kept last.
+priv const APP_BUNDLE_BIN_DIRS: [str; 5] = [
+    "/Applications/Visual Studio Code.app/Contents/Resources/app/bin",
+    "/Applications/Visual Studio Code - Insiders.app/Contents/Resources/app/bin",
+    "/Applications/VSCodium.app/Contents/Resources/app/bin",
+    "/Applications/Cursor.app/Contents/Resources/app/bin",
+    "/Applications/Zed.app/Contents/MacOS",
+]
+
+pub fn launch_env() -> Vec<str> needs { ouid.Os } {
+    let out: Vec<str> = []
+    for b in std.os.environ_bytes() {
+        out.push(b.to_str() ?? "")
+    }
+    out
+}
+
+pub fn env_value(env: Vec<str>, key: str) -> Option<str> {
+    let prefix = "$key="
+    for e in env {
+        if e.starts_with(prefix) {
+            return .Some(e[prefix.len()..].clone())
+        }
+    }
+    .None
+}
+
+/// The environment ouid starts things in: the login shell's once read, ouid's own until then.
+pub fn user_env(st: ouid.State) -> Vec<str> needs { ouid.Os } {
+    if st.hooks.env_loaded { st.hooks.env.clone() } else { launch_env() }
+}
+
+pub fn user_path(st: ouid.State) -> str needs { ouid.Os } {
+    env_value(user_env(st), "PATH") ?? "/usr/bin:/bin:/usr/sbin:/sbin"
+}
+
+pub fn env_loaded(st: ouid.State) -> bool {
+    st.hooks.env_loaded
+}
+
+priv fn login_shell() -> str needs { ouid.Os } {
+    std.sys.Env.var_non_empty("SHELL") ?? "/bin/zsh"
+}
+
+priv fn quiet_env() -> Vec<str> needs { ouid.Os } {
+    let env = launch_env()
+    for q in QUIET {
+        env.push(q.clone())
+    }
+    env
+}
+
+/// The e2e suite's PATH starts with stub agents, which the shell's own PATH would put behind real ones.
+pub fn load_user_env(mut st: ouid.State) needs { ouid.Os } {
+    if std.sys.Env.var("OUIJIT_E2E_STUB_AGENTS") == .Some("1") {
+        finish_env(mut st, launch_env())
+        return
+    }
+    st.hooks.env_reads += 1
+    let script = "printf '$MARK'; /usr/bin/env -0; printf '$MARK'"
+    let started = try {
+        let _ = st.start_child("hooks", "env", [login_shell(), "-ilc", script], "", quiet_env())?
+        true
+    } catch {
+        std.sys.IoError { .. } => false,
+    }
+    if !started {
+        finish_env(mut st, launch_env())
+        return
+    }
+    st.after(ENV_TIMEOUT_MS, "hooks", "env-timeout")
+}
+
+priv fn read_login_path(mut st: ouid.State) needs { ouid.Os } {
+    let script = "printf '$MARK'; command printenv PATH; printf '$MARK'"
+    let started = try {
+        let _ = st.start_child("hooks", "login-path", [login_shell(), "-lc", script], "", quiet_env())?
+        true
+    } catch {
+        std.sys.IoError { .. } => false,
+    }
+    if !started {
+        apply_shell_env(mut st)
+    }
+}
+
+pub fn env_child(mut st: ouid.State, key: str, event: ouid.ChildEvent) needs { ouid.Os } {
+    if st.hooks.env_loaded {
+        return
+    }
+    match event {
+        .Output { stream, bytes } => {
+            if stream == .Stdout {
+                if key == "env" { st.hooks.env_output.push_bytes(bytes) } else if key == "login-path" { st.hooks.login_path_output.push_bytes(bytes) }
+            }
+        },
+        .Exited { .. } => {
+            if key == "env" {
+                read_login_path(mut st)
+            } else if key == "login-path" {
+                apply_shell_env(mut st)
+            }
+        },
+    }
+}
+
+pub fn env_timer(mut st: ouid.State) needs { ouid.Os } {
+    if !st.hooks.env_loaded {
+        st.warn("shell environment not read", ouid.object1("shell", ouid.text(login_shell())))
+        finish_env(mut st, launch_env())
+    }
+}
+
+/// The text between the two marks, which keeps what a noisy rc file prints out of it.
+priv fn between_marks(out: str) -> Option<str> {
+    let parts = out.split(MARK)
+    if parts.len() < 3 { .None } else { .Some(parts[1].clone()) }
+}
+
+priv fn apply_shell_env(mut st: ouid.State) needs { ouid.Os } {
+    let shell_out = std.mem.take(mut st.hooks.env_output).to_str() ?? ""
+    let path_out = std.mem.take(mut st.hooks.login_path_output).to_str() ?? ""
+    let .Some(printed) = between_marks(shell_out) else {
+        st.warn("shell printed no environment", ouid.object1("shell", ouid.text(login_shell())))
+        finish_env(mut st, launch_env())
+        return
+    }
+    let login_path: str = (between_marks(path_out) ?? "").trim().clone()
+    let launch = launch_env()
+    let env: Vec<str> = []
+    let shell_path: str = ""
+    for entry in printed.split("\u{0}") {
+        let eq = entry.find("=") ?? 0
+        if eq == 0 {
+            continue
+        }
+        let key: str = entry[0..eq].clone()
+        if key == "PATH" {
+            shell_path = entry[eq + 1..].clone()
+        }
+        if !imported(key, launch) {
+            continue
+        }
+        env.push(entry.clone())
+    }
+    let merged: Vec<str> = []
+    for e in launch {
+        let eq = e.find("=") ?? 0
+        let key: str = e[0..eq].clone()
+        if key != "PATH" && env_value(env, key).is_none() {
+            merged.push(e.clone())
+        }
+    }
+    for e in env {
+        if !e.starts_with("PATH=") {
+            merged.push(e.clone())
+        }
+    }
+    let bundled: Vec<str> = []
+    for dir in APP_BUNDLE_BIN_DIRS {
+        if std.sys.Fs.exists(dir) ?? false {
+            bundled.push(dir.clone())
+        }
+    }
+    let path = join_path([login_path, shell_path, env_value(launch, "PATH") ?? "", std.text.join(bundled, ":")])
+    merged.push("PATH=${protected_last(st, path)}")
+    finish_env(mut st, merged)
+}
+
+priv fn imported(key: str, launch: Vec<str>) -> bool {
+    for k in NOT_IMPORTED {
+        if key == k { return false }
+    }
+    if key.starts_with("ELECTRON_") || key.starts_with("OUIJIT_") {
+        return false
+    }
+    for q in QUIET {
+        if q.starts_with("$key=") && env_value(launch, key).is_none() { return false }
+    }
+    true
+}
+
+priv fn join_path(lists: [str]) -> str {
+    let seen: Vec<str> = []
+    for list in lists {
+        for dir in list.split(":") {
+            if !dir.is_empty() && !seen.contains(dir) {
+                seen.push(dir.clone())
+            }
+        }
+    }
+    std.text.join(seen, ":")
+}
+
+priv fn finish_env(mut st: ouid.State, env: Vec<str>) needs { ouid.Os } {
+    st.hooks.env = env.clone()
+    st.hooks.env_loaded = true
+    st.cancel_timer("hooks", "env-timeout")
+    let waiters = std.mem.take(mut st.hooks.env_waiters)
+    for w in waiters {
+        st.answer(w, .Done { value: probe_health(st) })
+    }
+}
+
+/// macOS asks the user before an app reads inside these, so ouid only goes there for something
+/// the user did there.
+pub fn protected_roots(st: ouid.State) -> Vec<str> needs { ouid.Os } {
+    let home = std.sys.Env.var("HOME") ?? "/"
+    let roots: Vec<str> = []
+    for dir in ["Desktop", "Documents", "Downloads", "Library/Mobile Documents", "Library/CloudStorage"] {
+        roots.push(std.path.join(home, dir))
+    }
+    roots.push("/Volumes")
+    roots
+}
+
+pub fn is_protected(st: ouid.State, dir: str) -> bool needs { ouid.Os } {
+    for root in protected_roots(st) {
+        if dir == root || dir.starts_with("$root/") { return true }
+    }
+    false
+}
+
+priv fn protected_last(st: ouid.State, path: str) -> str needs { ouid.Os } {
+    let open: Vec<str> = []
+    let guarded: Vec<str> = []
+    for dir in path.split(":") {
+        if is_protected(st, dir) { guarded.push(dir.clone()) } else { open.push(dir.clone()) }
+    }
+    for g in guarded {
+        open.push(g.clone())
+    }
+    std.text.join(open, ":")
+}
+
+/// The first executable called `name` in one of `dirs`.
+pub fn find_on(dirs: Vec<str>, name: str) -> Option<str> needs { ouid.Os } {
+    for dir in dirs {
+        if dir.is_empty() { continue }
+        let candidate = std.path.join(dir, name)
+        let executable = try {
+            let s = std.sys.Fs.stat(link_target(candidate))?
+            s.kind == .File && (s.mode & 73u16) != 0
+        } catch {
+            std.sys.IoError { .. } => false,
+        }
+        if executable { return .Some(candidate) }
+    }
+    .None
+}
+
+/// Where a chain of symlinks ends: `std.sys.Fs.stat` reports a link as itself.
+pub fn link_target(path: str) -> str needs { ouid.Os } {
+    let at = path.clone()
+    for _ in 0..8 {
+        let next = std.sys.Fs.read_link(at) ?? ""
+        if next.is_empty() { return at }
+        at = if next.starts_with("/") { next } else { std.path.join(std.path.parent(at) ?? "/", next) }
+    }
+    at
+}
+
+pub fn wrapper_bin_dir() -> str needs { ouid.Os } {
+    std.path.join(std.sys.Env.var("HOME") ?? "/", ".config/Ouijit/bin")
+}
+
+/// Answers once the login shell has been read: a tool only the user's shell puts on PATH is found.
+pub fn health_check(mut st: ouid.State, c: ouid.Call) -> ouid.Reply needs { ouid.Os } {
+    if !st.hooks.env_loaded {
+        st.hooks.env_waiters.push(c.clone())
+        return .Later
+    }
+    .Done { value: probe_health(st) }
+}
+
+priv const MIN_GH_VERSION: [u64; 3] = [2, 48, 0]
+
+priv fn probe_health(st: ouid.State) -> std.json.Value needs { ouid.Os } {
+    let env = user_env(st)
+    let dirs = user_path(st).split(":")
+    let git_version: Option<str> = match find_on(dirs, "git") {
+        .Some(git) => {
+            let r = ouid.run([git, "--version"], "", .Some(env.clone()), "") ?? ouid.RunResult { code: -1, stdout: "", stderr: "" }
+            if r.code == 0 { .Some(word_after(r.stdout, "git version ")) } else { .None }
+        },
+        .None => .None,
+    }
+    let gh_version: Option<str> = .None
+    let gh_found = false
+    if find_on(dirs, "gh") is .Some(gh) {
+        let r = ouid.run([gh, "--version"], "", .Some(env.clone()), "") ?? ouid.RunResult { code: -1, stdout: "", stderr: "" }
+        if r.code == 0 {
+            gh_found = true
+            let v = word_after(r.stdout, "gh version ")
+            if dotted_version(v).len() == 3 {
+                gh_version = .Some(v)
+            }
+        }
+    }
+    let o = std.json.object()
+    o.push("git", ouid.flag(git_version.is_some()))
+    o.push("claude", ouid.flag(agent_found(st, dirs, "claude")))
+    o.push("codex", ouid.flag(agent_found(st, dirs, "codex")))
+    o.push("pi", ouid.flag(agent_found(st, dirs, "pi")))
+    o.push("opencode", ouid.flag(agent_found(st, dirs, "opencode")))
+    o.push("nono", ouid.flag(nono_path(st).is_some()))
+    if git_version is .Some(v) && !v.is_empty() {
+        o.push("gitVersion", ouid.text(v))
+    }
+    o.push("gh", ouid.flag(gh_found))
+    o.push("ghVersionOk", ouid.flag(if gh_version is .Some(v) { at_least(dotted_version(v), MIN_GH_VERSION) } else { false }))
+    if gh_version is .Some(v) {
+        o.push("ghVersion", ouid.text(v))
+    }
+    o.finish()
+}
+
+/// Whether the real binary, not ouid's wrapper for it, is on PATH, or could be in a directory
+/// macOS guards, which is not looked in.
+pub fn agent_found(st: ouid.State, dirs: Vec<str>, name: str) -> bool needs { ouid.Os } {
+    let wrappers = wrapper_bin_dir()
+    let open: Vec<str> = []
+    let guarded = false
+    for d in dirs {
+        if d == wrappers { continue }
+        if is_protected(st, d) { guarded = true } else { open.push(d.clone()) }
+    }
+    find_on(open, name).is_some() || guarded
+}
+
+/// The bundled nono beside ouid's resources, else one on PATH.
+pub fn nono_path(st: ouid.State) -> Option<str> needs { ouid.Os } {
+    let bundled: Vec<str> = []
+    for root in [st.paths.resources.clone(), st.paths.app_resources.clone()] {
+        if !root.is_empty() { bundled.push(std.path.join(root, "bin")) }
+    }
+    if find_on(bundled, "nono") is .Some(p) { return .Some(p) }
+    find_on(user_path(st).split(":"), "nono")
+}
+
+priv fn word_after(text: str, prefix: str) -> str {
+    let at = text.find(prefix) ?? text.len()
+    if at == text.len() { return "" }
+    let rest: str = text[at + prefix.len()..].clone()
+    let end: u64 = 0
+    while end < rest.len() && rest.byte(end) != ' ' && rest.byte(end) != '\n' {
+        end += 1
+    }
+    rest[0..end].clone()
+}
+
+priv fn dotted_version(v: str) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for part in v.split(".") {
+        let n: Option<u64> = try { .Some(std.num.parse_u64(part)?) } catch { _ => .None }
+        let .Some(got) = n else { return [] }
+        out.push(got)
+    }
+    out
+}
+
+priv fn at_least(v: Vec<u64>, min: [u64]) -> bool {
+    for i in 0..min.len() {
+        let have = v.get_cloned(i) ?? 0
+        if have != min[i] { return have > min[i] }
+    }
+    true
+}

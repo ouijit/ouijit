@@ -1,0 +1,44 @@
+namespace ouid
+
+/// A development build carries `dev-temp-home-only` beside it (scripts/build-ouid-blood.sh writes
+/// it) and refuses to run with the real user's HOME, so no test or manual run can touch their
+/// ~/.ouijit or ~/.config/Ouijit. A HOME in a temp folder is always a world of its own; one
+/// elsewhere is refused if it is, holds, or sits in the dotfiles or Library of the account's home,
+/// as the acceptance harness refuses a world there. A packaged build has no marker.
+pub fn refuses_real_home() -> bool needs { Os } {
+    let exe = std.os.self_path() ?? ""
+    let dir = std.path.parent(exe) ?? ""
+    if dir == "" || !(std.sys.Fs.exists(std.path.join(dir, "dev-temp-home-only")) ?? false) { return false }
+    let home = std.sys.Env.var("HOME") ?? ""
+    if in_temp(home) { return false }
+    let .Some(real) = account_home() else { return true }
+    refuses_home(std.sys.Fs.resolve(home) ?? home.clone(), real)
+}
+
+priv fn in_temp(home: str) -> bool {
+    for prefix in ["/private/var/folders/", "/var/folders/", "/private/tmp/", "/tmp/"] {
+        if home.starts_with(prefix) { return true }
+    }
+    false
+}
+
+priv fn refuses_home(given: str, real: str) -> bool {
+    if given == real || real.starts_with("$given/") || given == "/" {
+        return true
+    }
+    if !given.starts_with("$real/") {
+        return false
+    }
+    let rest: str = given[real.len() + 1..].clone()
+    rest.starts_with(".") || rest == "Library" || rest.starts_with("Library/")
+}
+
+/// The home directory the account's own record names, which HOME cannot change.
+priv fn account_home() -> Option<str> needs { Os } {
+    let r = try { ouid.run(["/usr/bin/id", "-P"], "/", .None, "")? } catch { std.sys.IoError { .. } => return .None }
+    let fields = r.stdout.trim().split(":")
+    if r.code != 0 || fields.len() < 9 || fields[8].is_empty() {
+        return .None
+    }
+    .Some(std.sys.Fs.resolve(fields[8]) ?? fields[8].clone())
+}

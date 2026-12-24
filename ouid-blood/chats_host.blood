@@ -1,0 +1,931 @@
+namespace ouid.chats
+
+// Starting, launching, prompting and stopping chats (`src/chat/host.ts`, `sessionLaunch.ts`,
+// `promptDelivery.ts`, `conversationCommands.ts`). A session being worked on is taken out of
+// `st.chats.sessions` and put back once done, so nothing here looks it up again meanwhile; what
+// follows hears of its events waits in `st.chats.heard` until it is back.
+
+priv const CHAT_SURFACE: str = "You are talking with the user in Ouijit Chat, which renders your replies as Markdown. To show the user an image, such as a screenshot or a diagram you made, put it in your reply as a Markdown image with an absolute path: ![what it shows](/absolute/path/to/image.png). An image you only read with a tool is seen by you, not by the user."
+
+priv const CARD_CHAT_FOLLOWS: str = "You follow the tasks and chats you start, open a chat on or message, and `ouijit chat follow` adds one. Ouijit messages you about them, in messages starting \"Ouijit:\", when one finishes a turn, waits on an approval, changes column or has a hook fail, even while this chat is not on screen. So don't sit waiting on that work: end your turn by saying what you are waiting on. Drop one with `ouijit chat unfollow`.\n\nChat, Ouijit's main chat, may be the one driving you rather than the user, and reads your replies when it does. Either way, say what came of the work in your reply itself."
+
+pub fn take(mut st: ouid.State, id: str) -> Option<Session> {
+    st.chats.sessions.remove(id)
+}
+
+pub fn put(mut st: ouid.State, move s: Session) needs { ouid.Os } {
+    let id = s.id.clone()
+    if !st.chats.order.contains(id) {
+        st.chats.order.push(id.clone())
+    }
+    let free = !still_working(s.info) && s.status() != "starting"
+    st.chats.sessions.insert(id.clone(), move s)
+    if free && st.chats.restart_when_free.contains(id) {
+        st.after(0, "chats", "restart:$id")
+    }
+    tell_follows(mut st)
+    if st.chats.live_due {
+        remember_live(mut st)
+    }
+}
+
+/// Hands follows what chats did, one event at a time: what it does in turn may emit more.
+pub fn tell_follows(mut st: ouid.State) needs { ouid.Os } {
+    while st.chats.heard.len() > 0 {
+        let next = st.chats.heard[0].clone()
+        let rest: Vec<(std.json.Value, std.json.Value)> = []
+        for i in 1..st.chats.heard.len() { rest.push(st.chats.heard[i].clone()) }
+        st.chats.heard = rest
+        ouid.follows.chat_event(mut st, next.0.clone(), next.1.clone())
+        watch_run(mut st, next.0, next.1)
+    }
+}
+
+pub fn is_live(st: ouid.State, id: str) -> bool {
+    st.chats.sessions.contains(id)
+}
+
+// ── Replies ─────────────────────────────────────────────────────────
+
+pub fn reply(mut st: ouid.State, to: Answer, value: std.json.Value) {
+    match to {
+        .Socket { call } => st.answer(call, .Done { value: value.clone() }),
+        .Http { call, shape } => {
+            let body = if shape == "id" { ouid.object1("id", value) } else if shape == "success" { ouid.object1("success", ouid.flag(true)) } else { value }
+            st.respond(call, 200, ouid.object1("data", body))
+        },
+        .Nobody => (),
+    }
+}
+
+pub fn refuse(mut st: ouid.State, to: Answer, status: u16, message: str) {
+    match to {
+        .Socket { call } => st.answer(call, .Failed { message: message.clone() }),
+        .Http { call, .. } => st.respond(call, status, ouid.object1("error", ouid.text(message))),
+        .Nobody => (),
+    }
+}
+
+// ── Starting ────────────────────────────────────────────────────────
+
+pub fn opt_str(v: std.json.Value, key: str) -> Option<str> {
+    match v.get_view(key) {
+        .Some(found) => found.as_str(),
+        .None => .None,
+    }
+}
+
+priv fn opt_int(v: std.json.Value, key: str) -> Option<i64> {
+    match v.get_view(key) {
+        .Some(found) => found.as_i64(),
+        .None => .None,
+    }
+}
+
+pub fn is_agent_id(agent: str) -> bool {
+    agent == "claude" || agent == "codex" || agent == "pi" || agent == "opencode" || agent == "acp"
+}
+
+/// A sandbox placement as the session stores it: `null` on the host.
+/// A placement as `resolveSandbox` makes it a sandbox: under the project's settings.
+priv fn sandbox_for(placement: Option<str>, project_path: str) -> std.json.Value {
+    let .Some(p) = placement else { return std.json.Value.Null }
+    if p == "none" || p == "host" {
+        return std.json.Value.Null
+    }
+    object([("provider", ouid.text(p)), ("settings", ouid.text(project_path))])
+}
+
+priv fn no_capabilities() -> std.json.Value {
+    object([
+        ("images", ouid.flag(false)), ("steer", ouid.flag(false)), ("queue", ouid.flag(false)),
+        ("interrupt", ouid.flag(false)), ("models", ouid.flag(false)), ("effort", ouid.flag(false)),
+        ("modes", ouid.flag(false)), ("commands", ouid.flag(false)), ("fork", ouid.flag(false)),
+        ("rewind", ouid.flag(false)), ("compact", ouid.flag(false)),
+    ])
+}
+
+priv fn opt_text(v: Option<str>) -> std.json.Value {
+    match v {
+        .Some(t) => ouid.text(t),
+        .None => std.json.Value.Null,
+    }
+}
+
+priv fn opt_number(v: Option<i64>) -> std.json.Value {
+    match v {
+        .Some(n) => ouid.int(n),
+        .None => std.json.Value.Null,
+    }
+}
+
+/// `ChatHost.start`: a stored session under the id resumes; otherwise a new one starts. Answers
+/// the snapshot once the agent is launched, or at once for `eager`.
+pub fn start_chat(mut st: ouid.State, options: std.json.Value, to: Answer) needs { ouid.Os } {
+    let id = opt_str(options, "id") ?? "pty-${uuid()}"
+    let eager = ouid.field_bool(options, "eager") == .Some(true)
+    if take(mut st, id) is .Some(live) {
+        if live.starting && !eager {
+            live.pending.push(.Started { to: to.clone() })
+        } else {
+            reply(mut st, to, live.snapshot())
+        }
+        put(mut st, move live)
+        return
+    }
+    let stored = ouid.db.chats.get(st.db, id) ?? .None
+    let asked_role = opt_str(options, "role") ?? "card"
+    let role = match stored {
+        .Some(r) => r.role.clone(),
+        .None => asked_role.clone(),
+    }
+    if asked_role != role {
+        refuse(mut st, to, 409, "Session $id already exists in another role")
+        return
+    }
+    let asked_agent = opt_str(options, "agent") ?? "claude"
+    let placement = ouid.field(options, "sandbox")
+    let asked_sandbox = if placement.is_object() { placement } else { sandbox_for(placement.as_str(), opt_str(options, "projectPath") ?? "") }
+    let row_agent = asked_agent.clone()
+    let row_sandbox = asked_sandbox.clone()
+    let info = std.json.Value.Null
+    let created_at = now_iso()
+    let project_path = opt_str(options, "projectPath") ?? ""
+    let task_id = opt_int(options, "taskId")
+    let cwd = opt_str(options, "cwd") ?? project_path.clone()
+    let worktree_path = opt_str(options, "worktreePath")
+    let seq: u64 = 0
+    let was_stored = false
+    if stored is .Some(r) {
+        was_stored = true
+        info = std.json.Value.parse(r.info) ?? object([])
+        row_agent = if is_agent_id(r.agent) { r.agent.clone() } else { asked_agent.clone() }
+        row_sandbox = match r.sandbox {
+            .Some(t) => std.json.Value.parse(t) ?? std.json.Value.Null,
+            .None => std.json.Value.Null,
+        }
+        let agent_session = opt_text(r.agent_session_id)
+        if ouid.field_bool(options, "reconfigure") == .Some(true) && (r.agent != asked_agent || row_sandbox.encode() != asked_sandbox.encode()) {
+            row_agent = asked_agent.clone()
+            row_sandbox = asked_sandbox.clone()
+            info = set(info, "agent", ouid.text(asked_agent))
+            agent_session = std.json.Value.Null
+        }
+        info = set(set(set(info, "role", ouid.text(r.role)), "sandbox", row_sandbox), "agentSessionId", agent_session)
+        project_path = r.project_path.clone()
+        task_id = r.task_id
+        cwd = r.cwd.clone()
+        worktree_path = r.worktree_path.clone()
+        created_at = r.created_at.clone()
+        seq = r.seq
+    } else {
+        info = object([("id", ouid.text(id)), ("role", ouid.text(role))])
+        if opt_str(options, "label") is .Some(label) {
+            info = set(info, "label", ouid.text(label))
+        }
+        info = merged(info, object([
+            ("agent", ouid.text(asked_agent)),
+            ("agentSessionId", std.json.Value.Null),
+            ("projectPath", ouid.text(project_path)),
+            ("cwd", ouid.text(cwd)),
+            ("worktreePath", opt_text(worktree_path)),
+            ("sandbox", asked_sandbox),
+            ("taskId", opt_number(task_id)),
+            ("status", ouid.text("starting")),
+            ("capabilities", no_capabilities()),
+            ("models", ouid.list([])),
+            ("efforts", ouid.list([])),
+            ("modes", ouid.list([])),
+            ("commands", ouid.list([])),
+        ]))
+    }
+    info = set(set(info, "status", ouid.text("starting")), "statusDetail", undefined())
+    let s = Session {
+        id: id.clone(),
+        info,
+        nodes: [],
+        seq,
+        recent: [],
+        dirty: [],
+        removed: [],
+        flush_due: false,
+        created_at,
+        project_path,
+        task_id,
+        cwd,
+        worktree_path,
+        agent: row_agent,
+        sandbox: row_sandbox,
+        queued: [],
+        unread: [],
+        asks: [],
+        driver: "",
+        acp: Acp.new(),
+        codex: Codex.new(),
+        pi: Pi.new(),
+        opencode: Opencode.new(),
+        instructions_for_agent: "",
+        token: "",
+        starting: true,
+        pending: [],
+        instructions: opt_str(options, "instructions") ?? "",
+        launch_mode: opt_str(options, "mode"),
+        launch_model: opt_str(options, "model"),
+        background: ouid.field_bool(options, "background") == .Some(true),
+        relaunch_pending: false,
+        generation: 0,
+    }
+    if was_stored {
+        // What the agent before had not read goes to the one now, in the order it was sent, with what Ouijit held.
+        for body in ouid.db.chats.nodes(st.db, id) ?? [] {
+            let node = std.json.Value.parse(body) ?? object([])
+            if str_of(node, "kind") == "user_message" && truthy(node, "unread") {
+                node = set(set(node, "unread", undefined()), "held", ouid.flag(true))
+            }
+            s.nodes.push(node)
+        }
+        for n in s.nodes {
+            if str_of(n, "kind") == "user_message" && truthy(n, "held") {
+                s.queued.push(n.clone())
+            }
+        }
+    }
+    ouid.follows.chat_learned(mut st, s.info, ouid.list(s.nodes.clone()))
+    settle_all(mut st, mut s)
+    if !was_stored {
+        flush(mut st, mut s)
+    }
+    let resume_id = ouid.field_str(s.info, "agentSessionId")
+    if options.get_view("resume") is .Some(r) && r.is_object() {
+        let fork = ouid.field_bool(r.to_owned(), "fork") == .Some(true)
+        let agent_session = str_of(r.to_owned(), "agentSessionId")
+        s.info = set(s.info, "agentSessionId", if fork { std.json.Value.Null } else { ouid.text(agent_session) })
+        resume_id = .Some(agent_session)
+    }
+    if !eager {
+        s.pending.push(.Started { to: to.clone() })
+    }
+    launch(mut st, mut s, resume_id)
+    if eager {
+        reply(mut st, to, s.snapshot())
+    }
+    put(mut st, move s)
+}
+
+// ── Launching ───────────────────────────────────────────────────────
+
+priv fn cli_reference() -> str needs { ouid.Os } {
+    let home = std.sys.Env.var("HOME") ?? "/"
+    std.sys.Fs.read_text(std.path.join(home, ".config/Ouijit/ouijit-cli-reference.md")) ?? ""
+}
+
+/// The OUIJIT_* contract every session process gets (`ouijitSessionEnv`), over the login env.
+pub fn session_env(st: ouid.State, id: str, token: str) -> Vec<str> needs { ouid.Os } {
+    let home = std.sys.Env.var("HOME") ?? "/"
+    let wrapper = std.path.join(home, ".config/Ouijit/bin")
+    let path = ouid.hooks.user_path(st)
+    let ours: Vec<(str, str)> = [
+        ("OUIJIT_SESSION_ID", id.clone()),
+        ("OUIJIT_API_URL", "http://127.0.0.1:${st.api_port}"),
+        ("OUIJIT_API_TOKEN", token.clone()),
+        ("OUIJIT_WRAPPER_DIR", wrapper.clone()),
+        ("OUIJIT_SHELL_INTEGRATION_DIR", std.path.join(home, ".config/Ouijit/shell-integration")),
+        ("PATH", "$wrapper:$path"),
+        ("OUIJIT_USER_DATA", st.paths.user_data.clone()),
+    ]
+    let env: Vec<str> = []
+    for entry in ouid.hooks.user_env(st) {
+        let eq = entry.find("=") ?? entry.len()
+        let key: str = entry[0..eq].clone()
+        let mine = false
+        for o in ours {
+            if o.0 == key { mine = true }
+        }
+        if !mine { env.push(entry.clone()) }
+    }
+    for o in ours {
+        env.push("${o.0}=${o.1}")
+    }
+    env
+}
+
+priv const ENV_POLL_MS: u64 = 50
+
+pub fn launch(mut st: ouid.State, mut s: Session, resume: Option<str>) needs { ouid.Os } {
+    s.starting = true
+    emit_patch(mut st, mut s, object([
+        ("status", ouid.text("starting")),
+        ("mcp", undefined()),
+        ("agentLogin", undefined()),
+        ("sandboxRefused", undefined()),
+    ]))
+    let agent = s.agent.clone()
+    if agent != "acp" && agent != "claude" && !is_native(agent) {
+        launch_failed(mut st, mut s, "${agent_label(agent)} is not installed")
+        return
+    }
+    // The agent is found on the login shell's PATH, which hooks reads after ouid has started.
+    if !ouid.hooks.env_loaded(st) {
+        st.chats.env_waiting.push((s.id.clone(), resume.clone()))
+        st.after(ENV_POLL_MS, "chats", "env:${s.id}")
+        return
+    }
+    if str_of(s.sandbox, "provider") == "nono" {
+        let payload = match resume { .Some(r) => ouid.text(r), .None => std.json.Value.Null }
+        let waiter = ouid.hooks.NonoWaiter { call: .None, http: .None, session: s.id.clone(), payload, failure: .None }
+        if ouid.hooks.prepare_nono(mut st, "chats", "nono:${s.id}", waiter) is .Waiting {
+            return
+        }
+    }
+    launch_agent(mut st, mut s, resume)
+}
+
+pub fn env_ready(mut st: ouid.State, id: str) needs { ouid.Os } {
+    if !ouid.hooks.env_loaded(st) {
+        st.after(ENV_POLL_MS, "chats", "env:$id")
+        return
+    }
+    let .Some(at) = st.chats.env_waiting.find_index { w => w.0 == id } else { return }
+    let resume = st.chats.env_waiting[at].1.clone()
+    st.chats.env_waiting.retain { w => w.0 != id }
+    let .Some(s) = take(mut st, id) else { return }
+    if s.starting { launch(mut st, mut s, resume) }
+    put(mut st, move s)
+}
+
+/// After nono's packs are in place: `launch` held the chat at starting until then.
+pub fn nono_ready(mut st: ouid.State, id: str) needs { ouid.Os } {
+    let .Some(w) = ouid.hooks.nono_resumed(mut st, "chats", "nono:$id") else { return }
+    let .Some(s) = take(mut st, id) else { return }
+    if s.starting {
+        match w.failure {
+            .Some(why) => launch_failed(mut st, mut s, why),
+            .None => launch_agent(mut st, mut s, w.payload.as_str()),
+        }
+    }
+    put(mut st, move s)
+}
+
+priv fn launch_agent(mut st: ouid.State, mut s: Session, resume: Option<str>) needs { ouid.Os } {
+    let agent = s.agent.clone()
+    let token = st.tokens.issue_host(s.id)
+    s.token = token.clone()
+    let parts: Vec<str> = []
+    let reference = cli_reference()
+    if reference.len() > 0 { parts.push(reference) }
+    if s.role() == "card" { parts.push(CARD_CHAT_FOLLOWS.clone()) }
+    parts.push(CHAT_SURFACE.clone())
+    if s.instructions.len() > 0 { parts.push(s.instructions.clone()) }
+    s.instructions_for_agent = std.text.join(parts, "\n\n")
+    let env = session_env(st, s.id, token)
+    let failed = if agent == "claude" {
+        claude_start(mut st, mut s, resume, env)
+    } else if is_native(agent) {
+        native_start(mut st, mut s, resume, env)
+    } else {
+        emit_patch(mut st, mut s, object([("agentVersion", undefined())]))
+        let command = ouid.db.settings.get(st.db, "chat:acpCommand") ?? .None
+        acp_start(mut st, mut s, command ?? "", env)
+    }
+    if failed is .Some(why) {
+        launch_failed(mut st, mut s, why)
+    }
+}
+
+pub struct Wrapped {
+    pub file: str,
+    pub args: Vec<str>,
+    pub env: Vec<str>,
+}
+
+/// The agent's process as its chat's sandbox runs it; Chat reads every project and the worktrees
+/// to answer about them, and changes them only through tasks.
+pub fn wrap_in_sandbox(mut st: ouid.State, s: Session, file: str, args: Vec<str>) -> Result<Wrapped, str> needs { ouid.Os } {
+    if s.sandbox.is_null() {
+        return .Ok(Wrapped { file: file.clone(), args: args.clone(), env: [] })
+    }
+    let spec = ouid.hooks.SandboxSpec { provider: str_of(s.sandbox, "provider"), settings: str_of(s.sandbox, "settings") }
+    let read_paths: Vec<str> = []
+    if s.role() == "home" {
+        for p in try { ouid.db.projects.all(st.db)? } catch { ouid.db.DbError { .. } => [] } {
+            read_paths.push(p.path.clone())
+        }
+        read_paths.push(ouid.machines.worktrees_root(st))
+    }
+    let task: Option<u64> = match s.task_id { .Some(t) => .Some(t.to_u64()), .None => .None }
+    match ouid.hooks.sandbox_launch(mut st, spec, s.cwd, s.worktree_path ?? "", task, read_paths, file, args) {
+        .Ok(l) => .Ok(Wrapped { file: l.file.clone(), args: l.args.clone(), env: l.env.clone() }),
+        .Err(message) => .Err(message),
+    }
+}
+
+pub fn agent_label(agent: str) -> str {
+    if agent == "claude" { return "Claude Code" }
+    if agent == "codex" { return "Codex" }
+    if agent == "pi" { return "pi" }
+    if agent == "opencode" { return "OpenCode" }
+    "ACP agent"
+}
+
+/// The conversation commands the driver can run, ahead of the agent's own.
+priv fn with_conversation_commands(s: Session, commands: std.json.Value) -> std.json.Value {
+    let theirs = items_of(commands)
+    let names: Vec<str> = []
+    for c in theirs { names.push(str_of(c, "name")) }
+    let own: Vec<std.json.Value> = []
+    if s.driver == "acp" {
+        if !names.contains("clear") {
+            own.push(object([("name", ouid.text("clear")), ("description", ouid.text("Start a new conversation"))]))
+        }
+        if !names.contains("model") {
+            own.push(object([("name", ouid.text("model")), ("description", ouid.text("Switch model")), ("argumentHint", ouid.text("<model>"))]))
+        }
+    }
+    for c in theirs { own.push(c.clone()) }
+    ouid.list(move own)
+}
+
+/// The agent is up: what waited on its launch goes on.
+pub fn launched(mut st: ouid.State, mut s: Session) needs { ouid.Os } {
+    let caps = set(s.acp.capabilities, "commands", ouid.flag(true))
+    let patch = object([("capabilities", caps), ("commands", with_conversation_commands(s, ouid.field(s.info, "commands")))])
+    if s.status() == "starting" {
+        patch = set(patch, "status", ouid.text("idle"))
+    }
+    if s.launch_mode is .Some(mode) {
+        patch = set(set(patch, "mode", ouid.text(mode)), "pendingMode", std.json.Value.Null)
+    }
+    if s.launch_model.is_some() {
+        s.launch_model = .None
+        if items_of(ouid.field(s.info, "models")).len() == 0 {
+            driver_close(mut st, mut s)
+            launch_failed(mut st, mut s, "${agent_label(s.agent)} did not say which models it has")
+            return
+        }
+    }
+    emit_patch(mut st, mut s, patch)
+    s.starting = false
+    let held = false
+    for q in s.queued {
+        if truthy(q, "held") { held = true }
+    }
+    if held {
+        end_turn(mut st, mut s)
+    }
+    run_pending(mut st, mut s)
+}
+
+pub fn launch_failed(mut st: ouid.State, mut s: Session, detail: str) needs { ouid.Os } {
+    st.warn("chat session failed to start", object([("id", ouid.text(s.id)), ("agent", ouid.text(s.agent)), ("error", ouid.text(detail))]))
+    emit_patch(mut st, mut s, object([("status", ouid.text("error")), ("statusDetail", ouid.text(detail))]))
+    s.driver = ""
+    s.starting = false
+    st.tokens.revoke(s.id)
+    run_pending(mut st, mut s)
+}
+
+priv fn run_pending(mut st: ouid.State, mut s: Session) needs { ouid.Os } {
+    let waiting = std.mem.take(mut s.pending)
+    for p in move waiting {
+        match p {
+            .Started { to } => reply(mut st, to, s.snapshot()),
+            .Prompt { to, input, delivery } => prompt_now(mut st, mut s, input, delivery, to),
+            .Interrupt { to } => interrupt_now(mut st, mut s, to),
+            .SetModel { to, model } => set_model_now(mut st, mut s, model, to),
+        }
+    }
+}
+
+// ── What the driver reports (`DriverSink`) ──────────────────────────
+
+/// A node a driver sends again keeps when it first appeared; a thought or a step gets when it
+/// finished, for its duration.
+priv fn restamped(s: Session, node: std.json.Value) -> std.json.Value needs { ouid.Os } {
+    let .Some(before) = s.node(str_of(node, "id")) else { return node.clone() }
+    let kind = str_of(node, "kind")
+    let before_kind = str_of(before, "kind")
+    let timed = (kind == "reasoning" || kind == "tool_call") && (before_kind == "reasoning" || before_kind == "tool_call")
+    let going_now = str_of(node, "status") == "running" || str_of(node, "status") == "pending"
+    let out = set(node, "createdAt", ouid.field(before, "createdAt"))
+    if timed && !going_now {
+        let went = str_of(before, "status") == "running" || str_of(before, "status") == "pending"
+        if went {
+            out = set(out, "endedAt", ouid.number(now_ms()))
+        } else if has(before, "endedAt") {
+            out = set(out, "endedAt", ouid.field(before, "endedAt"))
+        }
+    }
+    out
+}
+
+pub fn sink_node(mut st: ouid.State, mut s: Session, node: std.json.Value) needs { ouid.Os } {
+    if has(s.info, "retrying") {
+        emit_patch(mut st, mut s, object([("retrying", std.json.Value.Null)]))
+    }
+    let stamped = restamped(s, node)
+    emit_node(mut st, mut s, stamped)
+}
+
+pub fn sink_append(mut st: ouid.State, mut s: Session, id: str, field: str, delta: str) needs { ouid.Os } {
+    if has(s.info, "retrying") {
+        emit_patch(mut st, mut s, object([("retrying", std.json.Value.Null)]))
+    }
+    emit(mut st, mut s, append_event(id, field, delta))
+}
+
+pub fn sink_session(mut st: ouid.State, mut s: Session, incoming: std.json.Value) needs { ouid.Os } {
+    let patch = incoming.clone()
+    if incoming.get_view("commands") is .Some(c) && s.driver.len() > 0 {
+        patch = set(patch, "commands", with_conversation_commands(s, c.to_owned()))
+    }
+    let was_busy = s.busy()
+    if str_of(patch, "status") == "running" && s.asks.len() > 0 {
+        patch = set(patch, "status", ouid.text("awaiting"))
+    }
+    let status_now = str_of(patch, "status")
+    let ended = status_now.len() > 0 && status_now != "running" && status_now != "awaiting"
+    if ended {
+        if truthy(s.info, "stopping") { patch = set(patch, "stopping", ouid.flag(false)) }
+        if truthy(s.info, "compacting") { patch = set(patch, "compacting", std.json.Value.Null) }
+        if truthy(s.info, "retrying") { patch = set(patch, "retrying", std.json.Value.Null) }
+    } else if status_now == "running" && has(s.info, "agentLogin") {
+        patch = set(patch, "agentLogin", undefined())
+    }
+    emit_patch(mut st, mut s, patch)
+    if status_now == "exited" || status_now == "error" {
+        settle_all(mut st, mut s)
+    }
+    if was_busy && status_now == "idle" {
+        for u in mut s.unread {
+            u.turn_ended = true
+        }
+        end_turn(mut st, mut s)
+    }
+}
+
+pub fn sink_ask(mut st: ouid.State, mut s: Session, rpc_id: std.json.Value, request: std.json.Value) needs { ouid.Os } {
+    let node = merged(request, object([("kind", ouid.text("request")), ("status", ouid.text("pending")), ("createdAt", ouid.number(now_ms()))]))
+    s.asks.push(Ask { id: str_of(node, "id"), rpc_id: rpc_id.clone() })
+    emit_node(mut st, mut s, node)
+    if s.status() == "running" {
+        emit_patch(mut st, mut s, object([("status", ouid.text("awaiting"))]))
+    }
+}
+
+pub fn sink_reset(mut st: ouid.State, mut s: Session) needs { ouid.Os } {
+    s.queued.clear()
+    s.unread.clear()
+    if s.nodes.len() > 0 {
+        let ids: Vec<str> = []
+        for n in s.nodes { ids.push(str_of(n, "id")) }
+        emit(mut st, mut s, remove_event(ids))
+    }
+}
+
+// ── Prompts (`promptDelivery.ts`) ───────────────────────────────────
+
+priv fn message_node(input: std.json.Value) -> std.json.Value needs { ouid.Os } {
+    let attachments = ouid.field(input, "attachments")
+    let node = object([
+        ("id", ouid.text("user-${uuid()}")),
+        ("kind", ouid.text("user_message")),
+        ("parentId", std.json.Value.Null),
+        ("createdAt", ouid.number(now_ms())),
+        ("text", ouid.text(str_of(input, "text"))),
+        ("attachments", if attachments.is_array() { attachments } else { ouid.list([]) }),
+        ("delivery", ouid.text("prompt")),
+    ])
+    if truthy(input, "wake") { node = set(node, "wake", ouid.flag(true)) }
+    if items_of(ouid.field(input, "notes")).len() > 0 { node = set(node, "notes", ouid.field(input, "notes")) }
+    if str_of(input, "from").len() > 0 { node = set(node, "from", ouid.field(input, "from")) }
+    if truthy(input, "quiet") { node = set(node, "quiet", ouid.flag(true)) }
+    node
+}
+
+/// `ChatHost.prompt`; answers the new message's id.
+pub fn prompt(mut st: ouid.State, id: str, input: std.json.Value, delivery: str, to: Answer) needs { ouid.Os } {
+    let .Some(s) = take(mut st, id) else {
+        refuse(mut st, to, 404, "Chat session $id not found")
+        return
+    }
+    if s.starting {
+        s.pending.push(.Prompt { to: to.clone(), input: input.clone(), delivery: delivery.clone() })
+    } else {
+        prompt_now(mut st, mut s, input, delivery, to)
+    }
+    put(mut st, move s)
+}
+
+priv fn prompt_now(mut st: ouid.State, mut s: Session, input: std.json.Value, delivery: str, to: Answer) needs { ouid.Os } {
+    let label = str_of(s.info, "label")
+    if !truthy(input, "wake") && (label.len() == 0 || label == UNTITLED_CHAT) {
+        let placeholder = title_from_message(str_of(input, "text"))
+        emit_patch(mut st, mut s, object([("label", ouid.text(placeholder))]))
+        if s.agent == "codex" { codex_title(mut st, mut s, str_of(input, "text"), placeholder) }
+    }
+    if s.driver.len() == 0 && (has(s.info, "agentLogin") || has(s.info, "sandboxRefused")) {
+        let node = set(message_node(input), "held", ouid.flag(true))
+        s.queued.push(node.clone())
+        emit_node(mut st, mut s, node.clone())
+        reply(mut st, to, ouid.field(node, "id"))
+        return
+    }
+    if s.driver.len() == 0 {
+        refuse(mut st, to, 500, ouid.field_str(s.info, "statusDetail") ?? "The agent is not running")
+        return
+    }
+    let busy = s.busy()
+    let node = message_node(input)
+    if delivery == "interrupt" && busy {
+        hold(mut st, mut s, node.clone(), true)
+        interrupt_now(mut st, mut s, .Nobody)
+        reply(mut st, to, ouid.field(node, "id"))
+        return
+    }
+    deliver(mut st, mut s, node.clone(), if delivery == "interrupt" { "auto" } else { delivery }, busy)
+    reply(mut st, to, ouid.field(node, "id"))
+}
+
+priv fn deliver(mut st: ouid.State, mut s: Session, node: std.json.Value, delivery: str, busy: bool) needs { ouid.Os } {
+    if !busy && s.queued.len() > 0 {
+        hold(mut st, mut s, node, true)
+        drain_queue(mut st, mut s)
+        return
+    }
+    if !busy {
+        // Any the agent never read, from a turn that was stopped, stay where they were sent.
+        let ids: Vec<str> = []
+        for u in s.unread { ids.push(u.id.clone()) }
+        for id in ids { forget_unread(mut st, mut s, id) }
+        emit_node(mut st, mut s, node.clone())
+        emit_patch(mut st, mut s, object([("status", ouid.text("running")), ("quiet", ouid.flag(truthy(node, "quiet")))]))
+        driver_prompt(mut st, mut s, node)
+        return
+    }
+    let caps = ouid.field(s.info, "capabilities")
+    let can_steer = ouid.field_bool(caps, "steer") == .Some(true)
+    let can_queue = ouid.field_bool(caps, "queue") == .Some(true)
+    let wants_steer = delivery == "steer" || (delivery == "auto" && can_steer)
+    // Held during a compaction, which would take the message into what it summarizes; and behind
+    // anything Ouijit holds already, which nothing sent after it may pass.
+    let held = s.queued.len() > 0 || truthy(s.info, "compacting") || (!(wants_steer && can_steer) && !can_queue)
+    if held {
+        hold(mut st, mut s, node, true)
+        return
+    }
+    let how = if wants_steer && can_steer { "steer" } else { "queued" }
+    s.unread.push(Unread { id: str_of(node, "id"), turn_ended: false })
+    emit_node(mut st, mut s, set(set(node, "delivery", ouid.text(how)), "unread", ouid.flag(true)))
+    driver_send(mut st, mut s, node, how)
+}
+
+priv fn hold(mut st: ouid.State, mut s: Session, node: std.json.Value, held: bool) needs { ouid.Os } {
+    let queued = set(node, "delivery", ouid.text("queued"))
+    if held { queued = set(queued, "held", ouid.flag(true)) }
+    s.queued.push(queued.clone())
+    emit_node(mut st, mut s, queued)
+}
+
+/// A mode picked during the turn takes effect first, so a queued message runs under it.
+pub fn end_turn(mut st: ouid.State, mut s: Session) needs { ouid.Os } {
+    if ouid.field_str(s.info, "pendingMode") is .Some(mode) {
+        if s.driver.len() > 0 && mode.len() > 0 {
+            if s.driver == "claude" {
+                claude_call(mut st, s, "setMode", [ouid.text(mode)], .Nobody)
+            } else if is_native(s.driver) {
+                native_set_mode(mut st, mut s, mode)
+            } else {
+                acp_set_mode(mut st, mut s, mode)
+            }
+            emit_patch(mut st, mut s, object([("mode", ouid.text(mode)), ("pendingMode", std.json.Value.Null)]))
+        }
+    }
+    drain_queue(mut st, mut s)
+}
+
+/// While ouid waits to restart, a queued message waits for the next one, which sends it.
+pub fn drain_queue(mut st: ouid.State, mut s: Session) needs { ouid.Os } {
+    if st.drain != .Idle || s.queued.len() == 0 || s.driver.len() == 0 {
+        return
+    }
+    let next = s.queued[0].clone()
+    let rest: Vec<std.json.Value> = []
+    for i in 1..s.queued.len() { rest.push(s.queued[i].clone()) }
+    s.queued = rest
+    // Already after whatever the finished turn wrote, and ahead of the rest of the queue. Still
+    // held, and so sent again by the next ouid, until the agent has it.
+    let handed = set(set(next, "delivery", ouid.text("prompt")), "createdAt", ouid.number(now_ms()))
+    emit_node(mut st, mut s, handed.clone())
+    emit_patch(mut st, mut s, object([("status", ouid.text("running")), ("quiet", ouid.flag(truthy(next, "quiet")))]))
+    driver_prompt(mut st, mut s, handed.clone())
+    emit_node(mut st, mut s, set(handed, "held", undefined()))
+}
+
+priv fn driver_prompt(mut st: ouid.State, mut s: Session, node: std.json.Value) needs { ouid.Os } {
+    if s.driver == "acp" {
+        acp_prompt(mut st, mut s, str_of(node, "text"), items_of(ouid.field(node, "attachments")))
+    } else if s.driver == "claude" {
+        claude_call(mut st, s, "prompt", [claude_input(node)], .Nobody)
+    } else if is_native(s.driver) {
+        native_prompt(mut st, mut s, node)
+    }
+}
+
+/// Mid-turn, to an agent that takes it so.
+priv fn driver_send(mut st: ouid.State, mut s: Session, node: std.json.Value, how: str) needs { ouid.Os } {
+    if s.driver == "claude" {
+        claude_call(mut st, s, "send", [claude_input(node), ouid.text(if how == "steer" { "steer" } else { "queue" })], .Nobody)
+    } else if is_native(s.driver) {
+        native_send(mut st, mut s, node, how)
+    } else {
+        driver_prompt(mut st, mut s, node)
+    }
+}
+
+pub fn driver_close(mut st: ouid.State, mut s: Session) needs { ouid.Os } {
+    if s.driver == "claude" {
+        claude_call(mut st, s, "close", [], .Nobody)
+    } else if is_native(s.driver) {
+        native_close(mut st, mut s)
+    } else {
+        acp_close(mut st, mut s)
+    }
+}
+
+// ── Interrupts, answers, models ─────────────────────────────────────
+
+pub fn interrupt(mut st: ouid.State, id: str, to: Answer) needs { ouid.Os } {
+    let .Some(s) = take(mut st, id) else {
+        refuse(mut st, to, 404, "Chat session $id not found")
+        return
+    }
+    if s.busy() {
+        emit_patch(mut st, mut s, object([("stopping", ouid.flag(true))]))
+    }
+    if s.starting {
+        s.pending.push(.Interrupt { to: to.clone() })
+    } else {
+        interrupt_now(mut st, mut s, to)
+    }
+    put(mut st, move s)
+}
+
+priv fn interrupt_now(mut st: ouid.State, mut s: Session, to: Answer) needs { ouid.Os } {
+    if s.driver.len() == 0 {
+        if truthy(s.info, "stopping") {
+            emit_patch(mut st, mut s, object([("stopping", ouid.flag(false))]))
+        }
+        refuse(mut st, to, 500, ouid.field_str(s.info, "statusDetail") ?? "The agent is not running")
+        return
+    }
+    if s.busy() && !truthy(s.info, "stopping") {
+        emit_patch(mut st, mut s, object([("stopping", ouid.flag(true))]))
+    }
+    // What was queued is not stopped with the turn: it starts the next one, as it would have anyway.
+    cancel_asks(mut st, mut s)
+    if s.driver == "claude" {
+        claude_call(mut st, s, "interrupt", [], to)
+        return
+    }
+    if s.driver == "acp" {
+        acp_interrupt(mut st, s)
+    } else if is_native(s.driver) {
+        native_interrupt(mut st, mut s)
+    }
+    reply(mut st, to, std.json.Value.Null)
+}
+
+pub fn cancel_asks(mut st: ouid.State, mut s: Session) needs { ouid.Os } {
+    let ids: Vec<str> = []
+    for a in s.asks { ids.push(a.id.clone()) }
+    for id in ids {
+        let _ = answer_request(mut st, mut s, id, object([("kind", ouid.text("cancel"))]), false)
+    }
+}
+
+/// Answers a pending request: false when it was already answered, here or on another client.
+pub fn answer_request(mut st: ouid.State, mut s: Session, request_id: str, answer: std.json.Value, by_chat: bool) -> bool needs { ouid.Os } {
+    let at = s.asks.find_index { a => a.id == request_id }
+    let .Some(i) = at else { return false }
+    let .Some(node) = s.node(request_id) else { return false }
+    let rpc_id = s.asks[i].rpc_id.clone()
+    s.asks.retain { a => a.id != request_id }
+    let status = if str_of(answer, "kind") == "cancel" { "cancelled" } else { "answered" }
+    let answered = set(set(node, "status", ouid.text(status)), "answer", answer)
+    if by_chat { answered = set(answered, "byChat", ouid.flag(true)) }
+    emit_node(mut st, mut s, answered)
+    if s.asks.len() == 0 && s.status() == "awaiting" {
+        emit_patch(mut st, mut s, object([("status", ouid.text("running"))]))
+    }
+    if s.driver == "acp" {
+        acp_answer(mut st, s, rpc_id, answer)
+    } else if s.driver == "claude" {
+        claude_answer(mut st, s, rpc_id, answer)
+    } else if is_native(s.driver) {
+        native_answer(mut st, mut s, rpc_id, answer)
+    }
+    true
+}
+
+pub fn set_model(mut st: ouid.State, id: str, model: str, to: Answer) needs { ouid.Os } {
+    let .Some(s) = take(mut st, id) else {
+        refuse(mut st, to, 404, "Chat session $id not found")
+        return
+    }
+    if s.starting {
+        s.pending.push(.SetModel { to: to.clone(), model: model.clone() })
+    } else {
+        set_model_now(mut st, mut s, model, to)
+    }
+    put(mut st, move s)
+}
+
+priv fn set_model_now(mut st: ouid.State, mut s: Session, model: str, to: Answer) needs { ouid.Os } {
+    if s.driver.len() == 0 {
+        refuse(mut st, to, 500, ouid.field_str(s.info, "statusDetail") ?? "The agent is not running")
+        return
+    }
+    if ouid.field_bool(ouid.field(s.info, "capabilities"), "models") != .Some(true) {
+        refuse(mut st, to, 500, "This agent cannot change models from chat")
+        return
+    }
+    emit_patch(mut st, mut s, object([("model", ouid.text(model))]))
+    if s.driver == "claude" {
+        claude_call(mut st, s, "setModel", [ouid.text(model)], to)
+        return
+    }
+    if is_native(s.driver) {
+        native_set_model(mut st, mut s, model)
+    } else {
+        acp_set_model(mut st, mut s, model)
+    }
+    reply(mut st, to, std.json.Value.Null)
+}
+
+// ── Stopping ────────────────────────────────────────────────────────
+
+/// Stops the agent and drops the session, keeping its transcript.
+pub fn stop_chat(mut st: ouid.State, id: str) needs { ouid.Os } {
+    let .Some(s) = take(mut st, id) else { return }
+    s.starting = false
+    let waiting = std.mem.take(mut s.pending)
+    for p in move waiting {
+        match p {
+            .Started { to } => reply(mut st, to, s.snapshot()),
+            .Prompt { to, .. } => refuse(mut st, to, 500, "The agent is not running"),
+            .Interrupt { to } => refuse(mut st, to, 500, "The agent is not running"),
+            .SetModel { to, .. } => refuse(mut st, to, 500, "The agent is not running"),
+        }
+    }
+    // Read now: what it had not read is dropped with it.
+    let unread: Vec<(str, str)> = []
+    for n in s.nodes {
+        let nid = str_of(n, "id")
+        if str_of(n, "kind") == "user_message" && str_of(n, "from").len() > 0 && (s.is_unread(nid) || s.is_queued(nid)) {
+            unread.push((str_of(n, "from"), str_of(n, "text")))
+        }
+    }
+    cancel_asks(mut st, mut s)
+    driver_close(mut st, mut s)
+    s.driver = ""
+    settle_all(mut st, mut s)
+    emit_patch(mut st, mut s, object([("status", ouid.text("exited"))]))
+    flush(mut st, mut s)
+    st.tokens.revoke(id)
+    release_chat_profile(st, s.sandbox)
+    st.chats.order.retain { o => o != id }
+    tell_follows(mut st)
+    ouid.window.drop_asks_from(mut st, id)
+    ouid.follows.ended_unread(mut st, id, unread)
+    ouid.follows.chat_dropped(mut st, id)
+    remember_live(mut st)
+}
+
+/// ouid is going: every session is written as it stands and its agent ended, unheard.
+pub fn kill_all(mut st: ouid.State) needs { ouid.Os } {
+    let ids = st.chats.order.clone()
+    for id in ids {
+        let .Some(s) = take(mut st, id) else { continue }
+        flush(mut st, mut s)
+        if s.acp.child != 0 {
+            let _ = st.signal_child(s.acp.child, 15)
+        }
+        st.tokens.revoke(id)
+    }
+    st.chats.order.clear()
+    st.chats.heard.clear()
+}
+
+/// Chat's profile is written at launch under its folder's name, and every userData has its own
+/// folder, so one would be left behind by each: the last session in Chat's sandbox to end removes
+/// it while it is still the stub Ouijit wrote.
+priv fn release_chat_profile(st: ouid.State, sandbox: std.json.Value) needs { ouid.Os } {
+    let dir = home_dir(st)
+    if str_of(sandbox, "provider") != "nono" || str_of(sandbox, "settings") != dir {
+        return
+    }
+    for info in live_infos(st) {
+        if str_of(ouid.field(info, "sandbox"), "settings") == dir { return }
+    }
+    ouid.hooks.release_nono_profile(dir)
+}

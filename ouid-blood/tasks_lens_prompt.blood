@@ -1,0 +1,366 @@
+namespace ouid.tasks
+
+// The prompt a lens run hands its agent, and the agents that can take one, as
+// `src/lens/lensPrompt.ts`, `lensAgents.ts` and `lensSchema.ts` write them.
+
+priv const LENS_PROMPT_BUDGET: u64 = 120000
+priv const MAX_HUNK_CHARS: u64 = 6000
+priv const MAX_BODY_CHARS: u64 = 4000
+priv const MAX_DIFF_FILES: u64 = 300
+
+pub const LENS_SCHEMA: str = "{\"type\":\"object\",\"properties\":{\"groups\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"title\":{\"type\":\"string\",\"description\":\"Names this part of the change — a noun phrase, not a sentence. Under about 35 characters.\"},\"summary\":{\"type\":[\"string\",\"null\"],\"description\":\"One line on why these belong together\"},\"slices\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\",\"description\":\"A path from the file list, exactly as given\"},\"ranges\":{\"type\":[\"array\",\"null\"],\"description\":\"New-file line ranges, or null to claim the whole file\",\"items\":{\"type\":\"array\",\"items\":{\"type\":\"integer\"},\"minItems\":2,\"maxItems\":2}}},\"required\":[\"path\",\"ranges\"],\"additionalProperties\":false}}},\"required\":[\"title\",\"summary\",\"slices\"],\"additionalProperties\":false}}},\"required\":[\"groups\"],\"additionalProperties\":false}"
+
+/// pi validates a tool's arguments against `parameters` before `execute` runs, so the answer file
+/// holds only a reply in the schema's shape; `terminate` ends the run without a closing message.
+pub const SUBMIT_EXTENSION: str = "import { readFileSync, writeFileSync } from 'node:fs';
+
+export default function (pi) {
+  pi.registerTool({
+    name: 'submit',
+    label: 'Submit',
+    description: 'Submit the grouping. Call exactly once.',
+    parameters: JSON.parse(readFileSync(process.env.OUIJIT_LENS_SCHEMA, 'utf8')),
+    async execute(_id, params) {
+      writeFileSync(process.env.OUIJIT_LENS_ANSWER, JSON.stringify(params));
+      return { content: [{ type: 'text', text: 'Submitted.' }], details: undefined, terminate: true };
+    },
+  });
+}
+"
+
+priv const GROUPING_GUIDE: str = "# What makes a good grouping
+
+You are grouping this for someone who reviews all day and cannot give every
+file the same attention.
+
+- Lead with the part the rest follows from — the decision, the contract, the
+  schema. If they read one part, that is the one.
+- One idea per part. A part a reviewer has to hold two things in mind for is
+  two parts.
+- Mechanical work goes last: renames, generated files, formatting, churn that
+  follows from a decision made elsewhere.
+- Three to six parts for an ordinary change. Fewer says nothing; more is a file
+  list with headings on it. Go past six only when the change really is that big.
+- A title names the part, it does not describe it — \"The link mark\", not \"Link
+  mark renders target/rel\". What it does is the summary's job. It is shown in a
+  narrow column, so keep it under about 35 characters."
+
+priv const OUTPUT_CONTRACT: str = "# The grouping
+
+- \"ranges\" are new-file line numbers, matching the line spans listed above.
+- A range that touches a hunk claims the whole hunk, so approximate ranges are fine.
+- Use null for \"ranges\" to claim an entire file, and null for \"summary\" to leave it unsaid.
+- Every group needs a title and at least one slice.
+- Only use paths from the list above. Invented paths are dropped.
+- A file that belongs with nothing is better left out than gathered into a group
+  of odds and ends. Whatever no group claims is shown at the end under its own
+  heading."
+
+@derive(Copy)
+pub enum SchemaVia {
+    Inline,
+    File,
+    Tool,
+}
+
+pub struct LensAgent {
+    pub id: str,
+    pub label: str,
+    pub command: str,
+    pub args: Vec<str>,
+    pub via: SchemaVia,
+}
+
+/// In the order a machine with several installed picks between them. Each flag is part of the
+/// isolation: the repository's own configuration must not load, no tool may be called, and the
+/// CLI holds the reply to the schema. `src/lens/lensAgents.ts` says what each one buys.
+pub fn lens_agents() -> Vec<LensAgent> {
+    [
+        LensAgent {
+            id: "claude",
+            label: "Claude Code",
+            command: "claude",
+            args: ["-p", "--safe-mode", "--tools", "", "--output-format", "json"],
+            via: .Inline,
+        },
+        LensAgent {
+            id: "codex",
+            label: "Codex",
+            command: "codex",
+            args: ["exec", "-", "--ephemeral", "--ignore-user-config", "--ignore-rules", "--skip-git-repo-check", "-s", "read-only"],
+            via: .File,
+        },
+        LensAgent {
+            id: "pi",
+            label: "pi",
+            command: "pi",
+            args: [
+                "-p", "--mode", "json", "--no-session", "--offline", "--no-extensions", "--no-skills",
+                "--no-prompt-templates", "--no-context-files", "--no-themes", "--no-approve",
+                "--tools", "submit", "--system-prompt", "Answer by calling submit once.",
+            ],
+            via: .Tool,
+        },
+    ]
+}
+
+pub struct LensFile {
+    pub path: str,
+    pub status: str,
+    pub additions: i64,
+    pub deletions: i64,
+    pub old_path: Option<str>,
+}
+
+pub fn LensFile.from_json(v: std.json.Value) -> LensFile {
+    LensFile {
+        path: ouid.field_str(v, "path") ?? "",
+        status: ouid.field_str(v, "status") ?? "M",
+        additions: ouid.field(v, "additions").as_i64() ?? 0,
+        deletions: ouid.field(v, "deletions").as_i64() ?? 0,
+        old_path: ouid.field_str(v, "oldPath"),
+    }
+}
+
+/// Every file of a worktree's diff as `filesInDiff` joins them, capped as the pane renders them.
+pub fn files_of_status(status: std.json.Value) -> Vec<LensFile> {
+    let files: Vec<LensFile> = []
+    for key in ["changedFiles", "untrackedFiles"] {
+        let listed = ouid.field(status, key)
+        for i in 0..listed.len() {
+            if files.len() < MAX_DIFF_FILES {
+                files.push(LensFile.from_json(ouid.arg(listed, i)))
+            }
+        }
+    }
+    files
+}
+
+pub fn diff_shape(files: Vec<LensFile>) -> str {
+    let rows: Vec<str> = []
+    for f in files {
+        rows.push("${f.status}:${f.path}:${f.additions}:${f.deletions}")
+    }
+    std.text.join(rows, "\n")
+}
+
+pub struct LensSubject {
+    pub lead: str,
+    pub heading: str,
+    pub body: str,
+}
+
+/// New-file lines a hunk covers, both ends inclusive. None when it only deletes.
+pub fn hunk_span(hunk: std.json.Value) -> Option<(i64, i64)> {
+    let lines = ouid.field(hunk, "lines")
+    let low: Option<i64> = .None
+    let high: Option<i64> = .None
+    for i in 0..lines.len() {
+        let .Some(n) = ouid.field(ouid.arg(lines, i), "newLineNo").as_i64() else { continue }
+        low = .Some(match low { .Some(l) => std.num.min(l, n), .None => n })
+        high = .Some(match high { .Some(h) => std.num.max(h, n), .None => n })
+    }
+    match (low, high) {
+        (.Some(l), .Some(h)) => .Some((l, h)),
+        _ => .None,
+    }
+}
+
+/// `@@ -12,7 +12,10 @@ export function readToken()` → `export function readToken()`.
+priv fn hunk_context(header: str) -> str {
+    if !header.starts_with("@@") { return "" }
+    let rest: str = header[2..].clone()
+    let close = rest.find("@@") ?? rest.len()
+    if close == rest.len() { return "" }
+    if rest[0..close].contains("@") { return "" }
+    rest[close + 2..].trim().clone()
+}
+
+priv fn hunk_body(hunk: std.json.Value) -> str {
+    let lines = ouid.field(hunk, "lines")
+    let out: Vec<str> = []
+    for i in 0..lines.len() {
+        let line = ouid.arg(lines, i)
+        let kind = ouid.field_str(line, "type") ?? ""
+        let mark = if kind == "addition" { "+" } else if kind == "deletion" { "-" } else { " " }
+        out.push("$mark${ouid.field_str(line, "content") ?? ""}")
+    }
+    let body = std.text.join(out, "\n")
+    if utf16_len(body) > MAX_HUNK_CHARS { "${utf16_prefix(body, MAX_HUNK_CHARS)}\n… hunk truncated" } else { body }
+}
+
+priv fn truncated(text: str, max: u64) -> str {
+    if utf16_len(text) > max { "${utf16_prefix(text, max)}\n… truncated" } else { text.clone() }
+}
+
+/// Lengths are JavaScript's, in UTF-16 units, so the budget cuts where today's server cuts.
+pub fn utf16_len(s: str) -> u64 {
+    let n: u64 = 0
+    for c in s.chars() {
+        n += if c.to_u64() >= 0x10000 { 2 } else { 1 }
+    }
+    n
+}
+
+pub fn utf16_prefix(s: str, units: u64) -> str {
+    let n: u64 = 0
+    let at: u64 = 0
+    for c in s.chars() {
+        let cp = c.to_u64()
+        let w: u64 = if cp >= 0x10000 { 2 } else { 1 }
+        if n + w > units { break }
+        n += w
+        at += if cp < 0x80 { 1 } else if cp < 0x800 { 2 } else if cp < 0x10000 { 3 } else { 4 }
+    }
+    s[0..at].clone()
+}
+
+priv fn skeleton(files: Vec<LensFile>, diffs: Map<str, std.json.Value>) -> str {
+    let out: Vec<str> = []
+    for file in files {
+        let rename = if file.old_path is .Some(p) { " (renamed from $p)" } else { "" }
+        out.push("${file.path} — ${file.status}, +${file.additions} -${file.deletions}$rename")
+        let diff = diffs.get_view(file.path).map { move d => d.to_owned() } ?? std.json.Value.Null
+        if diff.is_null() {
+            out.push("  (diff unavailable)")
+            continue
+        }
+        if ouid.field_bool(diff, "binary") == .Some(true) {
+            out.push("  (binary)")
+            continue
+        }
+        let hunks = ouid.field(diff, "hunks")
+        for i in 0..hunks.len() {
+            let hunk = ouid.arg(hunks, i)
+            let where = match hunk_span(hunk) {
+                .Some((a, b)) => "lines $a-$b",
+                .None => "no lines in the new file",
+            }
+            let context = hunk_context(ouid.field_str(hunk, "header") ?? "")
+            let tail = if context.is_empty() { "" } else { " — $context" }
+            out.push("  [$i] $where$tail")
+        }
+    }
+    std.text.join(out, "\n")
+}
+
+/// Hunk bodies until the budget runs out; the rest are listed in the skeleton but not quoted.
+priv fn bodies(files: Vec<LensFile>, diffs: Map<str, std.json.Value>, budget: u64) -> (str, i64) {
+    let out: Vec<str> = []
+    let used: u64 = 0
+    let omitted: i64 = 0
+    for file in files {
+        let diff = diffs.get_view(file.path).map { move d => d.to_owned() } ?? std.json.Value.Null
+        if diff.is_null() || ouid.field_bool(diff, "binary") == .Some(true) { continue }
+        let hunks = ouid.field(diff, "hunks")
+        for i in 0..hunks.len() {
+            let hunk = ouid.arg(hunks, i)
+            let span = match hunk_span(hunk) {
+                .Some((a, b)) => " lines $a-$b",
+                .None => "",
+            }
+            let heading = "\n--- ${file.path} [$i]$span ---\n"
+            let body = hunk_body(hunk)
+            let size = utf16_len(heading) + utf16_len(body)
+            if used + size > budget {
+                omitted += 1
+                continue
+            }
+            out.push("$heading$body")
+            used += size
+        }
+    }
+    (std.text.join(out, "\n"), omitted)
+}
+
+/// `count` in `src/analysis/advice.ts`: `toLocaleString` groups thousands with commas.
+priv fn counted(n: i64, noun: str) -> str {
+    let digits = "$n"
+    let grouped: str = ""
+    for i in 0..digits.len() {
+        if i > 0 && (digits.len() - i) % 3 == 0 { grouped.push(",") }
+        grouped.push(digits[i..i + 1])
+    }
+    if n == 1 { "$grouped $noun" } else { "$grouped ${noun}s" }
+}
+
+pub struct LensPrompt {
+    pub prompt: str,
+    pub omitted: i64,
+}
+
+pub fn build_lens_prompt(subject: LensSubject, files: Vec<LensFile>, diffs: Map<str, std.json.Value>, instruction: str) -> LensPrompt {
+    let structure = skeleton(files, diffs)
+    let fixed = utf16_len(structure) + utf16_len(instruction) + utf16_len(GROUPING_GUIDE) + utf16_len(OUTPUT_CONTRACT) + 2000
+    let remaining: u64 = if fixed >= LENS_PROMPT_BUDGET { 0 } else { LENS_PROMPT_BUDGET - fixed }
+    let (hunks, omitted) = bodies(files, diffs, remaining)
+    let code = if omitted > 0 {
+        "# Code\n\nThe change is large, so ${counted(omitted, "hunk")} below the budget are listed above but not quoted here. Group them from their line spans and enclosing declarations."
+    } else {
+        "# Code"
+    }
+    let parts: Vec<str> = [
+        subject.lead.clone(),
+        "",
+        subject.heading.clone(),
+        "",
+        if subject.body.is_empty() { "(no description)" } else { truncated(subject.body, MAX_BODY_CHARS) },
+        "",
+        "# Files changed (${files.len()})",
+        "",
+        structure,
+        "",
+        code,
+        "",
+        hunks,
+        "",
+        GROUPING_GUIDE,
+        "",
+        "# How to group it",
+        "",
+        instruction.clone(),
+        "",
+        OUTPUT_CONTRACT,
+    ]
+    LensPrompt { prompt: std.text.join(parts, "\n"), omitted }
+}
+
+/// `writingOf` in `src/lens/lens.ts`, over `JSON.stringify(groups)`: folds under a lens part are
+/// keyed by it, and the renderer computes the same hash over the same text.
+pub fn writing_of(groups: std.json.Value) -> str {
+    let low: u64 = 0x811c9dc5
+    let high: u64 = 0xc2b2ae35
+    for c in groups.encode().chars() {
+        let cp = c.to_u64()
+        if cp >= 0x10000 {
+            let pair = cp - 0x10000
+            for unit in [0xd800 | (pair >> 10), 0xdc00 | (pair & 0x3ff)] {
+                low = ((low ^ unit) * 0x01000193) & 0xffffffff
+                high = ((high ^ unit) * 0x85ebca6b) & 0xffffffff
+            }
+        } else {
+            low = ((low ^ cp) * 0x01000193) & 0xffffffff
+            high = ((high ^ cp) * 0x85ebca6b) & 0xffffffff
+        }
+    }
+    "${base36(low)}${base36(high)}"
+}
+
+priv fn base36(n: u64) -> str {
+    if n == 0 { return "0" }
+    let digits = "0123456789abcdefghijklmnopqrstuvwxyz"
+    let out: Vec<str> = []
+    let left = n
+    while left > 0 {
+        let d = left % 36
+        out.push(digits[d..d + 1].clone())
+        left = left / 36
+    }
+    let s: str = ""
+    let i = out.len()
+    while i > 0 {
+        i -= 1
+        s.push(out[i])
+    }
+    s
+}

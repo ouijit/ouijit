@@ -1,0 +1,108 @@
+namespace ouid.linear
+
+priv fn answer(status: u64, body: str) -> Response {
+    Response { status, headers: [], body: body.clone() }
+}
+
+test "Linear's answers become the kinds the panel shows, and only what is worth waiting out is sent again" {
+    let viewer = "{\"data\":{\"viewer\":{\"id\":\"u1\",\"name\":\"Ada\",\"displayName\":\"ada\"},\"organization\":{\"id\":\"o1\",\"name\":\"Acme\"}}}"
+    let ok = outcome_of(answer(200, viewer), 0)
+    assert ok is .Ok(data) && ouid.field_str(map_viewer(data), "workspaceName") == .Some("Acme")
+
+    let relayed = outcome_of(no_key_answer("night-shift"), 0)
+    assert relayed is .Err(f) && f.kind == "unauthorized" && f.message == "Linear didn't accept the API key."
+
+    let limited = Response {
+        status: 400,
+        headers: [("x-ratelimit-requests-reset", "61000")],
+        body: "{\"errors\":[{\"message\":\"Rate limit exceeded\",\"extensions\":{\"code\":\"RATELIMITED\"}}]}",
+    }
+    let r = outcome_of(limited, 60000)
+    assert r is .Err(f) && f.kind == "rate-limited" && f.retry_after_ms == .Some(1000)
+    assert r is .Err(f) && retry_wait(f, 1, false) == .Some(1000)
+
+    assert outcome_of(answer(503, ""), 0) is .Err(f) && f.kind == "network"
+    assert outcome_of(answer(403, ""), 0) is .Err(f) && f.kind == "unauthorized"
+    let refused = outcome_of(answer(200, "{\"errors\":[{\"message\":\"Entity not found\",\"extensions\":{\"type\":\"invalid input\",\"userPresentableMessage\":\"No such issue\"}}]}"), 0)
+    assert refused is .Err(f) && f.kind == "unknown" && f.message == "No such issue"
+
+    assert retry_wait(network_failure(), 1, true) == .Some(1000)
+    assert retry_wait(network_failure(), 1, false).is_none()
+    assert retry_wait(network_failure(), 3, true).is_none()
+    assert retry_wait(failure("unauthorized", "x"), 1, true).is_none()
+}
+
+test "curl is handed the request on stdin, and its answer read back with the headers of the last response" {
+    let config = curl_config("http://127.0.0.1:9/graphql", "lin_api_secret", "{\"query\":\"query {\\n viewer }\"}")
+    assert config.contains("header = \"Authorization: lin_api_secret\"")
+    assert config.contains("data-binary = \"{\\\"query\\\":\\\"query {\\\\n viewer }\\\"}\"")
+
+    let out = "HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 200 OK\r\nContent-Type: application/json\r\nX-Complexity: 12\r\n\r\n{\"data\":{}}\n200"
+    let .Some(r) = parse_curl_output(out) else { assert false; return }
+    assert r.status == 200 && r.body == "{\"data\":{}}"
+    assert header_of(r, "X-Complexity") == .Some("12")
+    let back = response_of_relay(relay_answer_json(r))
+    assert back.status == 200 && back.body == r.body && header_of(back, "content-type") == .Some("application/json")
+    assert parse_curl_output("").is_none()
+}
+
+test "issues sit in the first group that holds them, and a scope narrows every group to a label or a team" {
+    let raw = std.json.Value.parse(r#"{
+        "triage": {"nodes": [{"id": "a", "identifier": "ENG-1", "state": {"id": "s", "name": "Triage", "type": "triage", "color": "white"}, "team": {"id": "t1", "key": "ENG", "name": "Eng"}, "estimate": null, "assignee": null}], "pageInfo": {"hasNextPage": true, "endCursor": "c1"}},
+        "started": {"nodes": [{"id": "a"}, {"id": "b", "cycle": {"id": "y", "number": 3, "name": null}}, null], "pageInfo": {"hasNextPage": false, "endCursor": "c2"}},
+        "assigned": {"nodes": []},
+        "cycle": {"nodes": [{"id": "b"}]}
+    }"#) ?? std.json.Value.Null
+    let groups = issue_groups(raw, map_issues(ouid.field(raw, "cycle")), std.json.Value.Null, false, true)
+    assert ouid.field(groups, "triage").len() == 1 && ouid.field(groups, "started").len() == 1 && ouid.field(groups, "cycle").len() == 0
+    let first = ouid.arg(ouid.field(groups, "triage"), 0)
+    assert !ouid.field(first, "estimate").is_number() && ouid.field(first, "assignee").is_null()
+    assert ouid.field_str(ouid.field(groups, "next"), "triage") == .Some("c1")
+    assert ouid.field(ouid.field(groups, "next"), "started").is_null()
+    let cycle = ouid.field(ouid.arg(ouid.field(groups, "started"), 0), "cycle")
+    assert ouid.field(cycle, "number").as_i64() == .Some(3) && ouid.field(cycle, "name").is_null()
+
+    let label = std.json.Value.parse("{\"kind\":\"repo-label\",\"labelId\":\"l1\"}") ?? std.json.Value.Null
+    assert scope_filter(label).encode() == "{\"labels\":{\"some\":{\"id\":{\"eq\":\"l1\"}}}}"
+    let team = std.json.Value.parse("{\"kind\":\"team\",\"teamId\":\"t2\"}") ?? std.json.Value.Null
+    assert scope_filter(team).encode() == "{\"team\":{\"id\":{\"eq\":\"t2\"}}}"
+    let teams = std.json.Value.parse("[{\"id\":\"t1\",\"triageEnabled\":true},{\"id\":\"t2\",\"triageEnabled\":false}]") ?? std.json.Value.Null
+    assert !triage_enabled(teams, team) && triage_enabled(teams, label)
+
+    let labels = std.json.Value.parse("[{\"id\":\"l1\",\"name\":\"Acme/App\"}]") ?? std.json.Value.Null
+    assert match_repo_label(labels, .Some("acme/app")) is .Some(l) && ouid.field_str(l, "id") == .Some("l1")
+    assert match_repo_label(labels, .None).is_none()
+}
+
+test "an issue's states come in their workflow order, and keys and ids read as Linear writes them" {
+    let issue = std.json.Value.parse(r#"{"id": "i", "description": null, "comments": {"nodes": [{"id": "c", "body": "hi", "user": {"name": "Ada"}}]},
+        "team": {"id": "t", "key": "ENG", "name": "Eng", "states": {"nodes": [{"id": "done", "position": 3}, {"id": "todo", "position": 1}, {"id": "doing", "position": 2}]}}}"#) ?? std.json.Value.Null
+    let detail = map_issue_detail(issue, std.json.Value.Null)
+    let states = ouid.field(detail, "workflowStates")
+    assert ouid.field_str(ouid.arg(states, 0), "id") == .Some("todo") && ouid.field_str(ouid.arg(states, 2), "id") == .Some("done")
+    assert ouid.field_str(detail, "description") == .Some("")
+    assert ouid.field_str(ouid.arg(ouid.field(detail, "comments"), 0), "author") == .Some("Ada")
+
+    assert mask("lin_api_0123456789abcd") == "lin_api_••••abcd"
+    assert mask("short-key") == "••••-key"
+    assert is_uuid("0f8fad5b-d9cb-469f-a165-70867728950E")
+    assert !is_uuid("ENG-214")
+}
+
+test "a draft is staged against an issue's id and discarded only from its own project" {
+    provide { std.sys.Host, std.sys.ProcSys, std.os.Libc, ouid.Posix, ouid.db.Sqlite } {
+        let t = std.r#test.TempDir.with_prefix("ouid-linear")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        let db = ouid.db.Db.open_migrated(t.join("ouijit.db")?)?
+        defer ouid.db.Db.close(move db)
+
+        let saved = ouid.db.linear_drafts.save(db, "d1", "/p", "issue-1", "the retry drops the error", "claude")?
+        assert saved.created_at.len() > 0 && saved.origin == "claude"
+        let listed = drafts_json(db, "/p", "issue-1")?
+        assert listed.len() == 1 && ouid.field_str(ouid.arg(listed, 0), "issueId") == .Some("issue-1")
+        assert ouid.field_bool(discard_draft(db, "/elsewhere", "d1")?, "success") == .Some(false)
+        let gone = discard_draft(db, "/p", "d1")?
+        assert ouid.field_str(gone, "issueId") == .Some("issue-1")
+        assert drafts_json(db, "/p", "issue-1")?.len() == 0
+    }
+}

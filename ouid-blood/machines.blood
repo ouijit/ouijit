@@ -1,0 +1,521 @@
+namespace ouid.machines
+
+// Other machines, reached over ssh. Each runs an ouid of its own, which this one starts there and
+// talks to through `ouid --bridge` on the far end of an `ssh -T`. Their projects, terminals and
+// chats join this ouid's, so a client sees them all and every call about one goes to the machine
+// it is on. A remote path travels as `ssh://<host><path>`.
+
+/// Who is owed an answer once something about a machine settles.
+pub enum ReplyTo {
+    Socket { call: ouid.Call },
+    Http { call: ouid.HttpCall, name: str },
+    Nobody,
+}
+
+/// What to do for a waiter once the machine's dial ends.
+pub enum After {
+    List,
+    Install,
+    Remove { forget: bool },
+}
+
+pub struct Waiter {
+    pub to: ReplyTo,
+    pub after: After,
+}
+
+pub struct Fact {
+    pub key: str,
+    pub value: str,
+}
+
+pub fn fact(facts: Vec<Fact>, key: str) -> str {
+    for f in facts {
+        if f.key == key {
+            return f.value.clone()
+        }
+    }
+    ""
+}
+
+pub struct Hello {
+    pub id: str,
+    pub version: str,
+    pub pid: u64,
+    pub generation: u64,
+    pub invoke: Vec<str>,
+}
+
+pub fn Hello.none() -> Hello {
+    Hello { id: "", version: "", pid: 0, generation: 0, invoke: [] }
+}
+
+pub struct Machine {
+    pub host: str,
+    pub gen: u64,
+    pub status: str,
+    pub detail: str,
+    pub version: str,
+    pub installs: str,
+    pub update_from: str,
+    pub update_to: str,
+    pub linger: str,
+    pub no_sandbox: str,
+    pub adding: bool,
+    pub adding_step: str,
+    pub adding_error: std.json.Value,
+    pub adding_consent: std.json.Value,
+    pub adding_name: str,
+    /// The bridge has said hello and passed the checks: calls about the machine go to it.
+    pub connected: bool,
+    pub hello: Hello,
+    pub bridge: u64,
+    pub bridge_serial: u64,
+    pub inbox: std.bytes.Bytes,
+    pub stderr: str,
+    pub got_hello: bool,
+    pub timed_out: bool,
+    pub roots: Vec<str>,
+    pub ids: Set<str>,
+    pub failures: u64,
+    pub login_failures: u64,
+    pub retry_at: u64,
+    pub dialing: bool,
+    pub consent: bool,
+    pub updating: bool,
+    pub removing: bool,
+    pub answering: str,
+    pub agents: std.json.Value,
+    pub agent_answers: Vec<std.json.Value>,
+    pub linger_checked: u64,
+    pub home: str,
+    pub system: str,
+    pub sandbox: str,
+    pub facts: Vec<Fact>,
+    pub waiters: Vec<Waiter>,
+    pub jobs: Vec<u64>,
+}
+
+pub fn Machine.new(host: str, gen: u64) -> Machine {
+    Machine {
+        host: host.clone(),
+        gen,
+        status: "idle",
+        detail: "",
+        version: "",
+        installs: "",
+        update_from: "",
+        update_to: "",
+        linger: "",
+        no_sandbox: "",
+        adding: false,
+        adding_step: "",
+        adding_error: std.json.Value.Null,
+        adding_consent: std.json.Value.Null,
+        adding_name: "",
+        connected: false,
+        hello: Hello.none(),
+        bridge: 0,
+        bridge_serial: 0,
+        inbox: std.bytes.Bytes.new(),
+        stderr: "",
+        got_hello: false,
+        timed_out: false,
+        roots: [],
+        ids: Set.new(),
+        failures: 0,
+        login_failures: 0,
+        retry_at: 0,
+        dialing: false,
+        consent: false,
+        updating: false,
+        removing: false,
+        answering: "",
+        agents: std.json.Value.Null,
+        agent_answers: [],
+        linger_checked: 0,
+        home: "",
+        system: "",
+        sandbox: "",
+        facts: [],
+        waiters: [],
+        jobs: [],
+    }
+}
+
+@derive(Copy, Eq)
+pub enum JobKind {
+    Probe,
+    Install,
+    Reprobe,
+    Reinstall,
+    Reach,
+    Uninstall,
+    /// Fetching the machine's Node before an install, or a reinstall.
+    FetchInstall,
+    FetchReinstall,
+}
+
+/// An ssh run for a machine, to its end.
+pub struct Job {
+    pub host: str,
+    pub gen: u64,
+    pub kind: JobKind,
+    pub child: u64,
+    pub out: str,
+    pub err: str,
+    pub stage: str,
+    pub forget: bool,
+    pub waiters: Vec<Waiter>,
+}
+
+/// What a call made to another machine's ouid was for.
+pub enum Purpose {
+    Open { step: u64 },
+    Agent { index: u64 },
+    Linger,
+    Ignore,
+    Restart { waiters: Vec<Waiter> },
+    Removing { step: u64, forget: bool, waiters: Vec<Waiter> },
+    Option { to: ReplyTo },
+    Forward { call: ouid.Call, channel: str },
+    ForwardApi { to: ReplyTo, asked: Option<ouid.Request> },
+    Merge { id: u64 },
+    Follows { what: str },
+}
+
+pub struct Pending {
+    pub host: str,
+    pub gen: u64,
+    pub purpose: Purpose,
+}
+
+/// A list answered here and by every connected machine, joined once all have answered.
+pub struct Merge {
+    pub to: ReplyTo,
+    pub channel: str,
+    pub value: std.json.Value,
+    pub waiting: u64,
+    pub http: bool,
+}
+
+pub struct State {
+    pub configs: OrderedConfigs,
+    pub loaded: bool,
+    pub all: Vec<Machine>,
+    pub next_gen: u64,
+    pub jobs: Map<u64, Job>,
+    pub next_job: u64,
+    pub calls: Map<u64, Pending>,
+    pub next_call: u64,
+    pub merges: Map<u64, Merge>,
+    pub next_merge: u64,
+    pub login_until: Map<str, u64>,
+    pub agent_sockets: Vec<str>,
+    pub tried_linger: bool,
+    pub apis: Map<u64, ouid.Call>,
+    pub next_api: u64,
+    pub refreshing: Vec<ouid.Call>,
+}
+
+pub fn State.new() -> State {
+    State {
+        configs: OrderedConfigs { hosts: [], configs: [] },
+        loaded: false,
+        all: [],
+        next_gen: 1,
+        refreshing: [],
+        jobs: Map.new(),
+        next_job: 1,
+        calls: Map.new(),
+        next_call: 1,
+        merges: Map.new(),
+        next_merge: 1,
+        login_until: Map.new(),
+        agent_sockets: [],
+        tried_linger: false,
+        apis: Map.new(),
+        next_api: 1,
+    }
+}
+
+pub fn invoke(st: ouid.State) -> Vec<str> {
+    [
+        "machines:list", "machines:refresh-agents", "machines:set-enabled", "machines:add", "machines:install",
+        "machines:trust", "machines:connect", "machines:login-command", "machines:set-option", "machines:cancel-add",
+        "machines:remove", "machines:ssh-hosts", "machines:cancel-update", "machines:retry-sandbox",
+        "ouid:roots", "ouid:linger", "ouid:start-at-boot", "ouid:agent-socket", "ouid:api",
+    ]
+}
+
+pub fn sends(st: ouid.State) -> Vec<str> {
+    []
+}
+
+pub fn routes(st: ouid.State) -> Vec<ouid.Route> {
+    [
+        ouid.route("GET", "machines", ""),
+        ouid.route("GET", "machines/ssh-hosts", ""),
+        ouid.route("POST", "machines", ""),
+        ouid.route("POST", "machines/:name/:action", ""),
+        ouid.route("GET", "machines/:name/login-command", ""),
+        ouid.route("PATCH", "machines/:name", ""),
+        ouid.route("DELETE", "machines/:name", ""),
+    ]
+}
+
+/// Dials the machines the settings turn on.
+pub fn start(mut st: ouid.State) needs { ouid.Os } {
+    sync_machines(mut st)
+}
+
+pub fn stop(mut st: ouid.State, how: str) needs { ouid.Os } {
+    while st.machines.all.len() > 0 {
+        let host = st.machines.all[0].host.clone()
+        drop_machine(mut st, host)
+    }
+}
+
+pub fn holds_restart(st: ouid.State) -> bool {
+    false
+}
+
+pub fn call(mut st: ouid.State, c: ouid.Call, channel: str, args: std.json.Value) -> ouid.Reply needs { ouid.Os } {
+    let host = ouid.arg_str(args, 0) ?? ""
+    let to = ReplyTo.Socket { call: c.clone() }
+    if channel == "machines:list" {
+        return .Done { value: machine_list(st) }
+    }
+    if channel == "machines:ssh-hosts" {
+        return .Done { value: ssh_host_targets() }
+    }
+    if channel == "machines:refresh-agents" {
+        refresh_agents(mut st)
+        if !probing(st) {
+            return .Done { value: std.json.Value.Null }
+        }
+        st.machines.refreshing.push(c.clone())
+        return .Later
+    }
+    if channel == "machines:set-enabled" {
+        set_enabled(mut st, host, ouid.arg_bool(args, 1))
+        return .Done { value: machine_list(st) }
+    }
+    if channel == "machines:add" {
+        return match add_machine(mut st, ouid.arg_str(args, 0) ?? "", ouid.arg_str(args, 1) ?? "") {
+            .Ok(_) => .Done { value: machine_list(st) },
+            .Err(why) => .Failed { message: why },
+        }
+    }
+    if channel == "machines:cancel-add" {
+        cancel_add(mut st, host)
+        return .Done { value: machine_list(st) }
+    }
+    if channel == "machines:login-command" {
+        return .Done { value: login_command_for(mut st, host) }
+    }
+    if channel == "machines:set-option" {
+        return set_option(mut st, host, ouid.arg_str(args, 1) ?? "", ouid.arg_bool(args, 2), to)
+    }
+    if channel == "machines:install" {
+        install_machine(mut st, host, move to)
+        return .Later
+    }
+    if channel == "machines:connect" {
+        connect_machine(mut st, host, to)
+        return .Later
+    }
+    if channel == "machines:trust" {
+        trust_machine(mut st, host, to)
+        return .Later
+    }
+    if channel == "machines:remove" {
+        remove_machine(mut st, host, ouid.arg_bool(args, 1), to)
+        return .Later
+    }
+    if channel == "machines:cancel-update" {
+        cancel_update(mut st, host, to)
+        return .Later
+    }
+    if channel == "machines:retry-sandbox" {
+        install_machine(mut st, host, move to)
+        return .Later
+    }
+    if channel == "ouid:roots" {
+        return .Done { value: roots(st) }
+    }
+    if channel == "ouid:linger" {
+        return .Done { value: linger(mut st) }
+    }
+    if channel == "ouid:start-at-boot" {
+        return match start_at_boot(ouid.arg_bool(args, 0)) {
+            .Ok(_) => .Done { value: std.json.Value.Null },
+            .Err(why) => .Failed { message: why },
+        }
+    }
+    if channel == "ouid:agent-socket" {
+        register_agent_socket(mut st, host)
+        return .Done { value: std.json.Value.Null }
+    }
+    if channel == "ouid:api" {
+        return answer_forwarded_api(mut st, c, ouid.arg(args, 0))
+    }
+    .Failed { message: "No handler for $channel" }
+}
+
+pub fn send(mut st: ouid.State, channel: str, args: std.json.Value) needs { ouid.Os } {}
+
+/// Settings → Machines for the CLI; every route is the host's alone.
+pub fn http(mut st: ouid.State, req: ouid.Request) -> ouid.HttpReply needs { ouid.Os } {
+    if !req.auth.host {
+        return ouid.http_error(403, "Forbidden")
+    }
+    let m = req.method.clone()
+    if req.route == "machines" && m == "GET" {
+        return ouid.data(machine_list(st))
+    }
+    if req.route == "machines/ssh-hosts" {
+        return ouid.data(ssh_host_targets())
+    }
+    if req.route == "machines" && m == "POST" {
+        let target = ouid.field_str(req.body, "target") ?? ""
+        if target.trim().len() == 0 {
+            return ouid.http_error(400, "Missing target")
+        }
+        let name_value = ouid.field(req.body, "name")
+        if !name_value.is_null() && !name_value.is_str() {
+            return ouid.http_error(400, "name must be a string")
+        }
+        let .Some(host) = parse_machine_target(target) else { return ouid.http_error(400, "Give a host, like gpu-server or user@host:2222") }
+        return match add_machine(mut st, target, name_value.as_str() ?? "") {
+            .Ok(_) => ouid.data(machine_after(st, host)),
+            .Err(why) => ouid.http_error(400, why),
+        }
+    }
+    let name = req.param("name")
+    let .Some(host) = machine_host(st, name) else { return ouid.http_error(404, "No machine named $name") }
+    let to = ReplyTo.Http { call: req.call, name: name.clone() }
+    if req.route == "machines/:name/:action" {
+        let action = req.param("action")
+        if action == "install" || action == "retry-sandbox" {
+            install_machine(mut st, host, move to)
+        } else if action == "reconnect" {
+            connect_machine(mut st, host, to)
+        } else if action == "trust" {
+            trust_machine(mut st, host, to)
+        } else if action == "cancel" {
+            cancel_machine(mut st, host, to)
+        } else {
+            return ouid.http_error(404, "No machine action $action")
+        }
+        return .Later
+    }
+    if req.route == "machines/:name/login-command" {
+        return ouid.data(login_command_for(mut st, host))
+    }
+    if req.route == "machines/:name" && m == "PATCH" {
+        let keys: Vec<str> = ["enabled", "startAtBoot", "forwardAgent"]
+        let given = false
+        for k in keys {
+            let v = ouid.field(req.body, k)
+            if !v.is_null() {
+                if !v.is_bool() {
+                    return ouid.http_error(400, "$k must be a boolean")
+                }
+                given = true
+            }
+        }
+        if !given {
+            return ouid.http_error(400, "Nothing to set: give at least one option")
+        }
+        if ouid.field_bool(req.body, "enabled") is .Some(on) {
+            set_enabled(mut st, host, on)
+        }
+        if ouid.field_bool(req.body, "startAtBoot") is .Some(on) {
+            let _ = set_option(mut st, host, "startAtBoot", on, ReplyTo.Nobody)
+        }
+        if ouid.field_bool(req.body, "forwardAgent") is .Some(on) {
+            let _ = set_option(mut st, host, "forwardAgent", on, ReplyTo.Nobody)
+        }
+        return ouid.data(machine_after(st, host))
+    }
+    if req.route == "machines/:name" && m == "DELETE" {
+        remove_machine(mut st, host, req.query_value("forget") == .Some("1"), to)
+        return .Later
+    }
+    ouid.http_error(404, "No route for ${req.method} ${req.path}")
+}
+
+/// A machine by the name it shows under, or its host.
+priv fn machine_host(st: ouid.State, name: str) -> Option<str> needs { ouid.Os } {
+    let listed = machine_list(st)
+    for key in ["name", "host"] {
+        for i in 0..listed.len() {
+            let item = ouid.arg(listed, i)
+            if ouid.field_str(item, key) == .Some(name.clone()) {
+                return ouid.field_str(item, "host")
+            }
+        }
+    }
+    .None
+}
+
+priv fn cancel_machine(mut st: ouid.State, host: str, to: ReplyTo) needs { ouid.Os } {
+    if find(st, host) is .Some(i) {
+        if st.machines.all[i].adding {
+            cancel_add(mut st, host)
+            reply_list(mut st, to, host)
+            return
+        }
+        if st.machines.all[i].updating {
+            cancel_update(mut st, host, to)
+            return
+        }
+    }
+    reply_list(mut st, to, host)
+}
+
+pub fn timer(mut st: ouid.State, key: str) needs { ouid.Os } {
+    let parts = key.split("\t")
+    if parts.len() < 2 {
+        return
+    }
+    let kind = parts[0].clone()
+    let host = parts[1].clone()
+    if kind == "login" {
+        watch_login_tick(mut st, host)
+        return
+    }
+    let gen = if parts.len() > 2 { std.num.parse_u64(parts[2]) ?? 0 } else { 0 }
+    let .Some(i) = current(st, host, gen) else { return }
+    if kind == "retry" {
+        st.machines.all[i].retry_at = 0
+        if !st.machines.all[i].connected {
+            dial(mut st, host, false)
+        }
+    } else if kind == "hello" {
+        let serial = if parts.len() > 3 { std.num.parse_u64(parts[3]) ?? 0 } else { 0 }
+        if st.machines.all[i].bridge_serial == serial && !st.machines.all[i].got_hello {
+            st.machines.all[i].timed_out = true
+            let _ = st.signal_child(st.machines.all[i].bridge, 15)
+        }
+    } else if kind == "linger" {
+        if st.machines.all[i].connected {
+            remote_call(mut st, host, "ouid:linger", ouid.list([]), Purpose.Linger)
+            st.after(LINGER_CHECK_MS, "machines", "linger\t$host\t$gen")
+        }
+    }
+}
+
+pub fn child(mut st: ouid.State, key: str, event: ouid.ChildEvent) needs { ouid.Os } {
+    let parts = key.split("\t")
+    if parts.len() < 2 {
+        return
+    }
+    let n = std.num.parse_u64(parts[1]) ?? 0
+    if parts[0] == "job" {
+        job_event(mut st, n, event)
+    } else if parts[0] == "bridge" {
+        bridge_event(mut st, n, event)
+    }
+}

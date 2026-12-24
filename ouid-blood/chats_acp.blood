@@ -1,0 +1,683 @@
+namespace ouid.chats
+
+// The ACP driver (`src/agents/drivers/acp.ts`): JSON-RPC 2.0, one object a line, over the agent's
+// stdio. ACP streams message chunks without ids, so a run of chunks of one kind is one node, and
+// a tool call or a change of kind starts the next.
+
+priv const PROTOCOL_VERSION: u64 = 1
+
+/// The tag wrapping the instructions an ACP agent is given ahead of its first message, as it has
+/// no system prompt.
+pub const INSTRUCTIONS_TAG: str = "ouijit-cli-reference"
+
+pub struct Rpc {
+    pub id: u64,
+    pub what: str,
+}
+
+pub struct Streaming {
+    pub id: str,
+    pub kind: str,
+    pub text: str,
+    pub created_at: u64,
+}
+
+pub struct Acp {
+    pub child: u64,
+    pub inbox: std.bytes.Bytes,
+    pub stderr_tail: str,
+    pub next_id: u64,
+    pub pending: Vec<Rpc>,
+    pub session_id: str,
+    pub stream_kind: str,
+    pub stream_id: str,
+    pub counter: u64,
+    pub turn: u64,
+    pub started: str,
+    pub streaming: Vec<Streaming>,
+    pub tool_ids: Vec<str>,
+    pub tool_nodes: Vec<std.json.Value>,
+    pub instructions: str,
+    pub initial_instructions: str,
+    pub capabilities: std.json.Value,
+    pub closing: bool,
+    pub cwd: str,
+    pub resumed: bool,
+    pub label: str,
+}
+
+pub fn Acp.new() -> Acp {
+    Acp {
+        child: 0,
+        inbox: std.bytes.Bytes.new(),
+        stderr_tail: "",
+        next_id: 1,
+        pending: [],
+        session_id: "",
+        stream_kind: "",
+        stream_id: "",
+        counter: 0,
+        turn: 0,
+        started: "",
+        streaming: [],
+        tool_ids: [],
+        tool_nodes: [],
+        instructions: "",
+        initial_instructions: "",
+        capabilities: acp_capabilities(false),
+        closing: false,
+        cwd: "",
+        resumed: false,
+        label: "",
+    }
+}
+
+pub fn acp_capabilities(images: bool) -> std.json.Value {
+    object([
+        ("images", ouid.flag(images)),
+        ("steer", ouid.flag(false)),
+        ("queue", ouid.flag(false)),
+        ("interrupt", ouid.flag(true)),
+        ("models", ouid.flag(false)),
+        ("effort", ouid.flag(false)),
+        ("modes", ouid.flag(false)),
+        ("commands", ouid.flag(false)),
+        ("fork", ouid.flag(false)),
+        ("rewind", ouid.flag(false)),
+        ("compact", ouid.flag(false)),
+    ])
+}
+
+/// Split a command line on whitespace, honouring single and double quotes.
+pub fn split_command(line: str) -> Vec<str> {
+    let parts: Vec<str> = []
+    let current: str = ""
+    let quote: u8 = 0
+    let started = false
+    let t = line.trim()
+    for i in 0..t.len() {
+        let c = t.byte(i)
+        if quote != 0 {
+            if c == quote { quote = 0 } else { current.push(t[i..i + 1]) }
+        } else if c == '"' || c == '\'' {
+            quote = c
+            started = true
+        } else if c == ' ' || c == '\t' || c == '\n' || c == '\r' {
+            if started || current.len() > 0 {
+                parts.push(current.clone())
+            }
+            current = ""
+            started = false
+        } else {
+            current.push(t[i..i + 1])
+        }
+    }
+    if started || current.len() > 0 {
+        parts.push(current)
+    }
+    parts
+}
+
+pub fn base36(n: u64) -> str {
+    if n == 0 { return "0" }
+    let digits = "0123456789abcdefghijklmnopqrstuvwxyz"
+    let out: str = ""
+    let rest = n
+    while rest > 0 {
+        let d = rest % 36
+        out = "${digits[d..d + 1]}$out"
+        rest = rest / 36
+    }
+    out
+}
+
+/// A replay of a loaded conversation would keep its ids; ouid never loads one, so every id is
+/// this process's.
+priv fn acp_id(s: Session, rest: str) -> str {
+    "acp-${s.acp.started}-$rest"
+}
+
+priv fn acp_write(mut st: ouid.State, s: Session, message: std.json.Value) {
+    let line = set(message, "jsonrpc", ouid.text("2.0"))
+    let body = object([("jsonrpc", ouid.text("2.0"))])
+    body = merged(body, line)
+    let text = body.encode()
+    text.push("\n")
+    st.write_child(s.acp.child, std.bytes.of_str(text))
+}
+
+priv fn acp_request(mut st: ouid.State, mut s: Session, method: str, params: std.json.Value, what: str) {
+    let id = s.acp.next_id
+    s.acp.next_id += 1
+    s.acp.pending.push(Rpc { id, what: what.clone() })
+    acp_write(mut st, s, object([("id", ouid.number(id)), ("method", ouid.text(method)), ("params", params.clone())]))
+}
+
+priv fn acp_notify(mut st: ouid.State, s: Session, method: str, params: std.json.Value) {
+    acp_write(mut st, s, object([("method", ouid.text(method)), ("params", params.clone())]))
+}
+
+/// Spawns the agent and opens its session; `launched` or `launch_failed` follows.
+pub fn acp_start(mut st: ouid.State, mut s: Session, command_line: str, env: Vec<str>) -> Option<str> needs { ouid.Os } {
+    let argv = split_command(command_line)
+    if argv.len() == 0 {
+        return .Some("Set the ACP agent command in Settings → Chat to use an ACP agent.")
+    }
+    s.acp = Acp.new()
+    s.acp.started = base36(now_ms())
+    s.acp.instructions = s.instructions_for_agent.clone()
+    s.acp.initial_instructions = s.instructions_for_agent.clone()
+    s.acp.cwd = s.cwd.clone()
+    s.acp.label = argv[0].clone()
+    s.acp.resumed = has(s.info, "agentSessionId")
+    s.generation += 1
+    let key = "${s.id}#${s.generation}"
+    let refused = refuse_real_agent(st, argv[0])
+    if refused is .Some(why) {
+        return .Some(why)
+    }
+    let wrapped = match wrap_in_sandbox(mut st, s, argv[0], argv[1..].to_vec()) {
+        .Ok(w) => w,
+        .Err(message) => return .Some(message),
+    }
+    let command: Vec<str> = [wrapped.file.clone()]
+    for a in wrapped.args { command.push(a.clone()) }
+    let full = env.clone()
+    for e in wrapped.env { full.push(e.clone()) }
+    let spawned = try {
+        Option<u64>.Some(st.start_child("chats", key, command, s.cwd, full)?)
+    } catch {
+        std.sys.IoError { .. } => Option<u64>.None,
+    }
+    let .Some(child) = spawned else {
+        return .Some("${s.acp.label}: could not start it")
+    }
+    s.acp.child = child
+    s.driver = "acp"
+    st.info("spawning agent", object([("id", ouid.text(s.id)), ("file", ouid.text(argv[0]))]))
+    let caps = object([
+        ("fs", object([("readTextFile", ouid.flag(false)), ("writeTextFile", ouid.flag(false))])),
+        ("terminal", ouid.flag(false)),
+    ])
+    acp_request(mut st, mut s, "initialize", object([
+        ("protocolVersion", ouid.number(PROTOCOL_VERSION)),
+        ("clientCapabilities", caps),
+        ("clientInfo", object([("name", ouid.text("ouijit")), ("title", ouid.text("Ouijit")), ("version", ouid.text("1"))])),
+    ]), "initialize")
+    .None
+}
+
+/// A test run's agents are stand-ins it writes under a temporary folder; one that would start
+/// anything else fails instead (`refuseRealAgentInTests`).
+pub fn refuse_real_agent(st: ouid.State, file: str) -> Option<str> needs { ouid.Os } {
+    if !st.e2e || std.sys.Env.var("OUIJIT_E2E_CHAT_RECORD") == .Some("1") {
+        return .None
+    }
+    let real = file.clone()
+    let allowed: Vec<str> = []
+    for dir in [std.sys.Env.var("TMPDIR") ?? "/tmp", "/tmp", std.sys.Env.var("OUIJIT_E2E_RUN_DIR") ?? ""] {
+        let d: str = dir.clone()
+        while d.len() > 1 && d.ends_with("/") { d = d[0..d.len() - 1].clone() }
+        if d.len() > 0 { allowed.push(d) }
+    }
+    for dir in allowed {
+        if real.starts_with("$dir/") {
+            return .None
+        }
+    }
+    .Some("A test run would start the agent at $real; its stand-in is missing")
+}
+
+pub fn acp_output(mut st: ouid.State, mut s: Session, stream: ouid.Stream, bytes: Vec<u8>) needs { ouid.Os } {
+    if stream == .Stderr {
+        let more = std.text.from_utf8_lossy(bytes)
+        s.acp.stderr_tail.push(more)
+        if s.acp.stderr_tail.len() > 2000 {
+            let cut = s.acp.stderr_tail.floor_char_boundary(s.acp.stderr_tail.len() - 2000)
+            s.acp.stderr_tail = s.acp.stderr_tail[cut..].clone()
+        }
+        return
+    }
+    s.acp.inbox.push_bytes(bytes)
+    loop {
+        let buf = s.acp.inbox.view_of()
+        let end = std.bytes.find(buf, 0, buf.len(), b"\n")
+        if end == buf.len() {
+            break
+        }
+        let line = std.text.from_utf8_lossy(buf[0..end])
+        s.acp.inbox.consume(end + 1)
+        acp_line(mut st, mut s, line)
+    }
+}
+
+priv fn acp_line(mut st: ouid.State, mut s: Session, line: str) needs { ouid.Os } {
+    if line.trim().len() == 0 {
+        return
+    }
+    let message = try { std.json.Value.parse(line)? } catch {
+        std.json.Bad { .. } => {
+            st.info("non-JSON line from agent", object([("id", ouid.text(s.id))]))
+            return
+        },
+    }
+    let method = ouid.field_str(message, "method")
+    let id = ouid.field(message, "id")
+    match method {
+        .Some(m) => {
+            if !id.is_null() {
+                acp_incoming_request(mut st, mut s, id, m, ouid.field(message, "params"))
+            } else {
+                acp_notification(mut st, mut s, m, ouid.field(message, "params"))
+            }
+        },
+        .None => {
+            let n = id.as_u64() ?? 0
+            let at = s.acp.pending.find_index { p => p.id == n }
+            let .Some(i) = at else { return }
+            let what = s.acp.pending[i].what.clone()
+            s.acp.pending.retain { p => p.id != n }
+            let error = ouid.field(message, "error")
+            if !error.is_null() {
+                acp_failed(mut st, mut s, what, str_of(error, "message"))
+            } else {
+                acp_result(mut st, mut s, what, ouid.field(message, "result"))
+            }
+        },
+    }
+}
+
+priv fn acp_result(mut st: ouid.State, mut s: Session, what: str, result: std.json.Value) needs { ouid.Os } {
+    if what == "initialize" {
+        let agent = ouid.field(result, "agentCapabilities")
+        let prompt = ouid.field(agent, "promptCapabilities")
+        s.acp.capabilities = acp_capabilities(ouid.field_bool(prompt, "image") == .Some(true))
+        acp_request(mut st, mut s, "session/new", object([("cwd", ouid.text(s.acp.cwd)), ("mcpServers", ouid.list([]))]), "new")
+    } else if what == "new" || what == "clear" {
+        s.acp.session_id = match ouid.field(result, "sessionId") {
+            std.json.Value.Str { value } => value,
+            other => other.encode(),
+        }
+        if what == "new" && s.acp.resumed {
+            // A resumed conversation is a new ACP session: the agent has not been told yet.
+            s.acp.resumed = false
+        }
+        if what == "clear" {
+            s.acp.instructions = s.acp.initial_instructions.clone()
+            s.acp.stream_kind = ""
+            s.acp.tool_ids.clear()
+            s.acp.tool_nodes.clear()
+            sink_reset(mut st, mut s)
+        }
+        sink_session(mut st, mut s, object([("agentSessionId", ouid.text(s.acp.session_id))]))
+        acp_modes(mut st, mut s, ouid.field(result, "modes"))
+        acp_models(mut st, mut s, ouid.field(result, "models"))
+        if what == "new" {
+            launched(mut st, mut s)
+        }
+    } else if what == "prompt" {
+        finish_streams(mut st, mut s)
+        let reason = str_of(result, "stopReason")
+        if reason == "cancelled" {
+            sink_node(mut st, mut s, stopped_node(acp_id(s, "stopped-${s.acp.turn}"), now_ms()))
+        } else if reason == "refusal" {
+            acp_notice(mut st, mut s, "warning", "The agent refused this request")
+        } else if reason == "max_tokens" {
+            acp_notice(mut st, mut s, "warning", "The agent hit its token limit")
+        }
+        sink_session(mut st, mut s, object([("status", ouid.text("idle"))]))
+    }
+}
+
+priv fn acp_failed(mut st: ouid.State, mut s: Session, what: str, message: str) needs { ouid.Os } {
+    if what == "initialize" || what == "new" {
+        acp_close(mut st, mut s)
+        let tail = s.acp.stderr_tail.trim()
+        launch_failed(mut st, mut s, if tail.len() > 0 { tail } else { message })
+    } else if what == "prompt" {
+        if s.acp.closing { return }
+        finish_streams(mut st, mut s)
+        acp_notice(mut st, mut s, "error", message)
+        sink_session(mut st, mut s, object([("status", ouid.text("idle"))]))
+    }
+}
+
+/// Every request waiting on the agent fails with its exit, then the session says how it ended.
+pub fn acp_exited(mut st: ouid.State, mut s: Session, code: i32, signal: i32) needs { ouid.Os } {
+    let was = s.acp.pending.clone()
+    s.acp.pending.clear()
+    let code_text = if signal != 0 { "signal" } else { "$code" }
+    for p in was {
+        acp_failed(mut st, mut s, p.what, "agent exited (code $code_text)")
+    }
+    if s.acp.closing || s.driver != "acp" {
+        return
+    }
+    let tail = s.acp.stderr_tail.trim()
+    let detail = if tail.len() > 0 { tail } else { "${s.acp.label} exited (code $code_text)" }
+    sink_session(mut st, mut s, object([
+        ("status", ouid.text(if code == 0 && signal == 0 { "exited" } else { "error" })),
+        ("statusDetail", ouid.text(detail)),
+    ]))
+}
+
+priv fn acp_modes(mut st: ouid.State, mut s: Session, modes: std.json.Value) needs { ouid.Os } {
+    let available = items_of(ouid.field(modes, "availableModes"))
+    if available.len() == 0 { return }
+    s.acp.capabilities = set(s.acp.capabilities, "modes", ouid.flag(true))
+    let options: Vec<std.json.Value> = []
+    for m in available {
+        let o = object([("id", ouid.text(str_of(m, "id"))), ("label", ouid.text(if has(m, "name") { str_of(m, "name") } else { str_of(m, "id") }))])
+        if has(m, "description") { o = set(o, "description", ouid.field(m, "description")) }
+        options.push(o)
+    }
+    let patch = object([("capabilities", s.acp.capabilities.clone()), ("modes", ouid.list(move options))])
+    if has(modes, "currentModeId") { patch = set(patch, "mode", ouid.field(modes, "currentModeId")) }
+    sink_session(mut st, mut s, patch)
+}
+
+priv fn acp_models(mut st: ouid.State, mut s: Session, models: std.json.Value) needs { ouid.Os } {
+    let available = items_of(ouid.field(models, "availableModels"))
+    if available.len() == 0 { return }
+    s.acp.capabilities = set(s.acp.capabilities, "models", ouid.flag(true))
+    let options: Vec<std.json.Value> = []
+    for m in available {
+        let o = object([("id", ouid.text(str_of(m, "modelId"))), ("label", ouid.text(if has(m, "name") { str_of(m, "name") } else { str_of(m, "modelId") }))])
+        if has(m, "description") { o = set(o, "description", ouid.field(m, "description")) }
+        options.push(o)
+    }
+    let patch = object([("capabilities", s.acp.capabilities.clone()), ("models", ouid.list(move options))])
+    if has(models, "currentModelId") { patch = set(patch, "model", ouid.field(models, "currentModelId")) }
+    sink_session(mut st, mut s, patch)
+}
+
+priv fn append_text(mut st: ouid.State, mut s: Session, kind: str, text: str) needs { ouid.Os } {
+    if s.acp.stream_kind != kind {
+        let id = acp_id(s, "${s.acp.turn}-${s.acp.counter}")
+        s.acp.counter += 1
+        s.acp.stream_kind = kind.clone()
+        s.acp.stream_id = id.clone()
+        let created = now_ms()
+        if kind == "user_message" {
+            return
+        }
+        sink_node(mut st, mut s, object([
+            ("id", ouid.text(id)),
+            ("kind", ouid.text(kind)),
+            ("parentId", std.json.Value.Null),
+            ("createdAt", ouid.number(created)),
+            ("text", ouid.text(text)),
+            ("status", ouid.text("running")),
+        ]))
+        s.acp.streaming.push(Streaming { id, kind: kind.clone(), text: text.clone(), created_at: created })
+        return
+    }
+    let sid = s.acp.stream_id.clone()
+    for o in mut s.acp.streaming {
+        if o.id == sid { o.text.push(text) }
+    }
+    sink_append(mut st, mut s, sid, "text", text)
+}
+
+priv fn acp_notification(mut st: ouid.State, mut s: Session, method: str, params: std.json.Value) needs { ouid.Os } {
+    if method != "session/update" { return }
+    let update = ouid.field(params, "update")
+    let chunk = ouid.field(update, "content")
+    let kind = str_of(update, "sessionUpdate")
+    if kind == "agent_message_chunk" {
+        if str_of(chunk, "type") == "text" { append_text(mut st, mut s, "assistant_message", str_of(chunk, "text")) }
+    } else if kind == "agent_thought_chunk" {
+        if str_of(chunk, "type") == "text" { append_text(mut st, mut s, "reasoning", str_of(chunk, "text")) }
+    } else if kind == "tool_call" || kind == "tool_call_update" {
+        s.acp.stream_kind = ""
+        acp_tool_call(mut st, mut s, update)
+    } else if kind == "plan" {
+        let entries: Vec<std.json.Value> = []
+        for e in items_of(ouid.field(update, "entries")) {
+            let status = str_of(e, "status")
+            let s2 = if status == "completed" || status == "in_progress" { status } else { "pending" }
+            entries.push(object([("text", ouid.text(str_of(e, "content"))), ("status", ouid.text(s2))]))
+        }
+        sink_node(mut st, mut s, object([
+            ("id", ouid.text("acp-plan")),
+            ("kind", ouid.text("plan")),
+            ("parentId", std.json.Value.Null),
+            ("createdAt", ouid.number(now_ms())),
+            ("entries", ouid.list(move entries)),
+        ]))
+    } else if kind == "available_commands_update" {
+        let commands: Vec<std.json.Value> = []
+        for c in items_of(ouid.field(update, "availableCommands")) {
+            let o = object([("name", ouid.text(str_of(c, "name")))])
+            if ouid.field(c, "description").is_str() { o = set(o, "description", ouid.field(c, "description")) }
+            let hint = ouid.field(ouid.field(c, "input"), "hint")
+            if hint.is_str() { o = set(o, "argumentHint", hint) }
+            commands.push(o)
+        }
+        s.acp.capabilities = set(s.acp.capabilities, "commands", ouid.flag(commands.len() > 0))
+        sink_session(mut st, mut s, object([("capabilities", s.acp.capabilities.clone()), ("commands", ouid.list(move commands))]))
+    } else if kind == "current_mode_update" {
+        sink_session(mut st, mut s, object([("mode", ouid.text(str_of(update, "currentModeId")))]))
+    } else if kind == "usage_update" {
+        if ouid.field(update, "used").is_number() {
+            let usage = object([("contextTokens", ouid.field(update, "used"))])
+            if ouid.field(update, "size").is_number() { usage = set(usage, "contextWindow", ouid.field(update, "size")) }
+            sink_session(mut st, mut s, object([("usage", usage)]))
+        }
+    }
+}
+
+priv fn tool_kind(kind: str) -> str {
+    if kind == "execute" { return "command" }
+    if kind == "edit" || kind == "delete" || kind == "move" { return "edit" }
+    if kind == "read" || kind == "search" || kind == "fetch" { return kind.clone() }
+    "other"
+}
+
+priv fn tool_status(status: str) -> str {
+    if status == "pending" { return "pending" }
+    if status == "in_progress" { return "running" }
+    if status == "failed" || status == "completed" { return status.clone() }
+    "running"
+}
+
+priv fn acp_tool_call(mut st: ouid.State, mut s: Session, update: std.json.Value) needs { ouid.Os } {
+    let call_id = match ouid.field(update, "toolCallId") {
+        std.json.Value.Str { value } => value,
+        other => other.encode(),
+    }
+    let at = s.acp.tool_ids.find_index { t => t == call_id }
+    let node = match at {
+        .Some(i) => s.acp.tool_nodes[i].clone(),
+        .None => object([
+            ("id", ouid.text(acp_id(s, "tool-$call_id"))),
+            ("kind", ouid.text("tool_call")),
+            ("parentId", std.json.Value.Null),
+            ("createdAt", ouid.number(now_ms())),
+            ("tool", ouid.text("other")),
+            ("name", ouid.text("tool")),
+            ("title", ouid.text("Tool call")),
+            ("input", object([])),
+            ("output", ouid.text("")),
+            ("files", ouid.list([])),
+            ("status", ouid.text("running")),
+        ]),
+    }
+    if ouid.field(update, "title").is_str() { node = set(node, "title", ouid.field(update, "title")) }
+    if update.get_view("kind") is .Some(_) {
+        let k = str_of(update, "kind")
+        node = set(set(node, "tool", ouid.text(tool_kind(k))), "name", ouid.text(k))
+    }
+    if update.get_view("status") is .Some(_) { node = set(node, "status", ouid.text(tool_status(str_of(update, "status")))) }
+    if update.get_view("rawInput") is .Some(raw) {
+        node = set(node, "input", raw.to_owned())
+        let command = ouid.field(raw.to_owned(), "command")
+        if str_of(node, "tool") == "command" && command.is_str() { node = set(node, "command", command) }
+    }
+    if update.get_view("content") is .Some(content) {
+        let texts: Vec<str> = []
+        for item in items_of(content.to_owned()) {
+            if str_of(item, "type") == "content" {
+                let inner = ouid.field(item, "content")
+                if str_of(inner, "type") == "text" && str_of(inner, "text").len() > 0 { texts.push(str_of(inner, "text")) }
+            }
+        }
+        if texts.len() > 0 { node = set(node, "output", ouid.text(std.text.join(texts, "\n"))) }
+    }
+    if update.get_view("rawOutput") is .Some(raw) && str_of(node, "output").len() == 0 {
+        let r = raw.to_owned()
+        let out = if r.is_str() { r.as_str() ?? "" } else if ouid.field(r, "output").is_str() { str_of(r, "output") } else { r.encode() }
+        node = set(node, "output", ouid.text(out))
+    }
+    match at {
+        .Some(i) => { s.acp.tool_nodes[i] = node.clone() },
+        .None => {
+            s.acp.tool_ids.push(call_id)
+            s.acp.tool_nodes.push(node.clone())
+        },
+    }
+    sink_node(mut st, mut s, node)
+}
+
+priv fn acp_incoming_request(mut st: ouid.State, mut s: Session, id: std.json.Value, method: str, params: std.json.Value) needs { ouid.Os } {
+    if method != "session/request_permission" {
+        acp_write(mut st, s, object([("id", id.clone()), ("error", object([("code", ouid.int(-32601)), ("message", ouid.text("Ouijit does not provide $method"))]))]))
+        return
+    }
+    let tool = ouid.field(params, "toolCall")
+    let call_id = match ouid.field(tool, "toolCallId") {
+        std.json.Value.Str { value } => value,
+        other => other.encode(),
+    }
+    let at = s.acp.tool_ids.find_index { t => t == call_id }
+    let known = match at {
+        .Some(i) => s.acp.tool_nodes[i].clone(),
+        .None => std.json.Value.Null,
+    }
+    let title = if ouid.field(tool, "title").is_str() { str_of(tool, "title") } else if !known.is_null() { str_of(known, "title") } else { "Allow this?" }
+    let tool_node_id = if !known.is_null() { str_of(known, "id") } else { acp_id(s, "tool-$call_id") }
+    let options: Vec<std.json.Value> = []
+    for o in items_of(ouid.field(params, "options")) {
+        let k = str_of(o, "kind")
+        let kind = if k == "allow_once" || k == "allow_always" || k == "reject_once" || k == "reject_always" { k } else { "other" }
+        options.push(object([("id", ouid.text(str_of(o, "optionId"))), ("label", ouid.text(str_of(o, "name"))), ("kind", ouid.text(kind))]))
+    }
+    sink_ask(mut st, mut s, id, object([
+        ("id", ouid.text("acp-permission-$call_id-${now_ms()}")),
+        ("parentId", std.json.Value.Null),
+        ("request", ouid.text("approval")),
+        ("title", ouid.text(title)),
+        ("toolCallId", ouid.text(tool_node_id)),
+        ("options", ouid.list(move options)),
+        ("questions", ouid.list([])),
+    ]))
+}
+
+/// Answers the agent's permission request with what a person chose.
+pub fn acp_answer(mut st: ouid.State, s: Session, rpc_id: std.json.Value, answer: std.json.Value) {
+    let outcome = if str_of(answer, "kind") == "option" {
+        object([("outcome", ouid.text("selected")), ("optionId", ouid.field(answer, "optionId"))])
+    } else {
+        object([("outcome", ouid.text("cancelled"))])
+    }
+    acp_write(mut st, s, object([("id", rpc_id.clone()), ("result", object([("outcome", outcome)]))]))
+}
+
+pub fn acp_prompt(mut st: ouid.State, mut s: Session, text: str, attachments: Vec<std.json.Value>) needs { ouid.Os } {
+    s.acp.turn += 1
+    s.acp.stream_kind = ""
+    let blocks: Vec<std.json.Value> = []
+    if s.acp.instructions.len() > 0 {
+        blocks.push(object([("type", ouid.text("text")), ("text", ouid.text("<$INSTRUCTIONS_TAG>\n${s.acp.instructions}\n</$INSTRUCTIONS_TAG>"))]))
+        s.acp.instructions = ""
+    }
+    if text.len() > 0 {
+        blocks.push(object([("type", ouid.text("text")), ("text", ouid.text(text))]))
+    }
+    for a in attachments {
+        let mime = str_of(a, "mimeType")
+        let path = str_of(a, "path")
+        let image = mime.starts_with("image/") && ouid.field_bool(s.acp.capabilities, "images") == .Some(true)
+        let data = if image { std.sys.Fs.read(path) ?? [] } else { [] }
+        if image && data.len() > 0 {
+            blocks.push(object([("type", ouid.text("image")), ("mimeType", ouid.text(mime)), ("data", ouid.text(std.enc.base64_str(data, std.enc.Base64.Standard)))]))
+        } else {
+            blocks.push(object([("type", ouid.text("resource_link")), ("uri", ouid.text("file://$path")), ("name", ouid.text(str_of(a, "name"))), ("mimeType", ouid.text(mime))]))
+        }
+    }
+    sink_session(mut st, mut s, object([("status", ouid.text("running"))]))
+    acp_request(mut st, mut s, "session/prompt", object([("sessionId", ouid.text(s.acp.session_id)), ("prompt", ouid.list(move blocks))]), "prompt")
+}
+
+priv fn finish_streams(mut st: ouid.State, mut s: Session) needs { ouid.Os } {
+    s.acp.stream_kind = ""
+    let open = std.mem.take(mut s.acp.streaming)
+    for o in open {
+        sink_node(mut st, mut s, object([
+            ("id", ouid.text(o.id)),
+            ("kind", ouid.text(o.kind)),
+            ("parentId", std.json.Value.Null),
+            ("createdAt", ouid.number(o.created_at)),
+            ("text", ouid.text(o.text)),
+            ("status", ouid.text("completed")),
+        ]))
+    }
+}
+
+pub fn acp_interrupt(mut st: ouid.State, s: Session) {
+    acp_notify(mut st, s, "session/cancel", object([("sessionId", ouid.text(s.acp.session_id))]))
+}
+
+pub fn acp_clear(mut st: ouid.State, mut s: Session) {
+    acp_request(mut st, mut s, "session/new", object([("cwd", ouid.text(s.acp.cwd)), ("mcpServers", ouid.list([]))]), "clear")
+}
+
+pub fn acp_set_mode(mut st: ouid.State, mut s: Session, mode: str) {
+    acp_request(mut st, mut s, "session/set_mode", object([("sessionId", ouid.text(s.acp.session_id)), ("modeId", ouid.text(mode))]), "set_mode")
+}
+
+pub fn acp_set_model(mut st: ouid.State, mut s: Session, model: str) {
+    acp_request(mut st, mut s, "session/set_model", object([("sessionId", ouid.text(s.acp.session_id)), ("modelId", ouid.text(model))]), "set_model")
+}
+
+priv fn acp_notice(mut st: ouid.State, mut s: Session, level: str, text: str) needs { ouid.Os } {
+    let id = "acp-notice-${now_ms()}-${s.acp.counter}"
+    s.acp.counter += 1
+    sink_node(mut st, mut s, object([
+        ("id", ouid.text(id)),
+        ("kind", ouid.text("notice")),
+        ("parentId", std.json.Value.Null),
+        ("createdAt", ouid.number(now_ms())),
+        ("level", ouid.text(level)),
+        ("text", ouid.text(text)),
+    ]))
+}
+
+/// Stops the agent: its stdin closes and it is asked to go, then made to.
+pub fn acp_close(mut st: ouid.State, mut s: Session) needs { ouid.Os } {
+    if s.acp.closing || s.acp.child == 0 { return }
+    s.acp.closing = true
+    s.acp.pending.clear()
+    st.end_child_input(s.acp.child)
+    let _ = st.signal_child(s.acp.child, 15)
+    st.after(KILL_GRACE_MS, "chats", "kill:${s.acp.child}")
+}
+
+pub const KILL_GRACE_MS: u64 = 3000
+
+/// Where the user stopped a turn: the same quiet line for every agent.
+pub fn stopped_node(id: str, at: u64) -> std.json.Value {
+    object([
+        ("id", ouid.text(id)),
+        ("kind", ouid.text("notice")),
+        ("level", ouid.text("info")),
+        ("parentId", std.json.Value.Null),
+        ("createdAt", ouid.number(at)),
+        ("text", ouid.text("Stopped")),
+    ])
+}
+
+test "a command line splits on spaces outside quotes" {
+    assert split_command(" node '/tmp/a b/agent' --x \"\" ") == ["node", "/tmp/a b/agent", "--x", ""]
+    assert base36(35) == "z" && base36(36) == "10"
+}

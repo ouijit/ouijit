@@ -1,0 +1,639 @@
+namespace ouid.terminals
+
+// OSC 7577, program resume (https://www.superlogical.com/rex/docs/build/program-resume), as
+// `src/ouid/resume.ts`: a program reports the argv that brings it back, signed with its terminal's
+// OSC7577_TOKEN, and a terminal started again after a reboot or crash runs the latest one.
+
+priv const OPENER: str = "\u{1b}]7577;"
+/// The whole sequence, opener and terminator included; the spec's minimum is 2048.
+priv const LIMIT: u64 = 8192
+priv const TIME_WINDOW_S: u64 = 60
+priv const MAX_ARGV: u64 = 64
+priv const MAX_OWNERS: u64 = 256
+priv const MAX_HOPS: u64 = 128
+priv const KNOWN_KEYS: [str; 6] = ["pid", "time", "argv", "cwd", "clear", "need"]
+
+pub struct ResumeRecord {
+    pub pid: u64,
+    /// The process's start time, so a reused pid is not mistaken for it.
+    pub start: str,
+    /// Pids from the owner up to the terminal's first process.
+    pub ancestors: Vec<u64>,
+    pub argv: Vec<str>,
+    pub cwd: Option<str>,
+    pub cwd_required: bool,
+    pub time: u64,
+    pub order: u64,
+}
+
+pub struct Word {
+    pub time: u64,
+    pub record: Option<ResumeRecord>,
+}
+
+pub struct ResumeState {
+    pub owners: Map<str, Word>,
+    pub order: u64,
+}
+
+pub enum Report {
+    Ignored,
+    Rejected { pid: Option<u64> },
+    Set { pid: u64, time: u64, argv: Vec<str>, cwd: Option<str> },
+    Clear { pid: u64, time: u64 },
+}
+
+pub fn ResumeState.empty() -> ResumeState {
+    ResumeState { owners: Map.new(), order: 0 }
+}
+
+pub fn resume_mac(body: str, token: str) -> str {
+    let digest = std.crypto.sha256(std.bytes.of_str("$body:$token"))
+    let out: str = ""
+    std.enc.push_hex_in(mut out, digest, 32, std.enc.Case.Lower)
+    out
+}
+
+priv fn all_bytes(s: str, ok: fn(u8) -> bool) -> bool {
+    for i in 0..s.len() {
+        if !ok(s.byte(i)) {
+            return false
+        }
+    }
+    true
+}
+
+priv fn is_digit(c: u8) -> bool { c >= '0' && c <= '9' }
+priv fn is_lower(c: u8) -> bool { c >= 'a' && c <= 'z' }
+priv fn is_hex(c: u8) -> bool { is_digit(c) || (c >= 'a' && c <= 'f') }
+priv fn is_value(c: u8) -> bool {
+    is_digit(c) || is_lower(c) || (c >= 'A' && c <= 'Z') || c == '_' || c == '.' || c == ',' || c == '+' || c == '/' || c == '=' || c == '-'
+}
+priv fn is_base64(c: u8) -> bool {
+    is_digit(c) || is_lower(c) || (c >= 'A' && c <= 'Z') || c == '+' || c == '/'
+}
+
+priv fn number_of(s: str) -> Option<u64> {
+    if s.len() == 0 || s.byte(0) == '0' || !all_bytes(s, is_digit) || s.len() > 15 {
+        return .None
+    }
+    .Some(std.num.parse_u64(s) ?? 0)
+}
+
+/// Canonical standard base64 of UTF-8 text with no control characters, or nothing.
+priv fn decode_base64(value: str) -> Option<str> {
+    let unpadded: str = value.clone()
+    while unpadded.ends_with("=") {
+        unpadded = unpadded[0..unpadded.len() - 1].clone()
+    }
+    let pads = value.len() - unpadded.len()
+    if pads > 2 || !all_bytes(unpadded, is_base64) || unpadded.len() % 4 == 1 {
+        return .None
+    }
+    if pads > 0 && value.len() % 4 != 0 {
+        return .None
+    }
+    let bytes = try { std.enc.base64_decode_vec(std.bytes.of_str(unpadded), std.enc.Base64.StandardNoPad)? } catch { std.Malformed { .. } => return .None }
+    if std.enc.base64_str(bytes, std.enc.Base64.StandardNoPad) != unpadded {
+        return .None
+    }
+    let text = try { std.text.from_utf8(bytes.clone())? } catch { std.Malformed { .. } => return .None }
+    for i in 0..bytes.len() {
+        let c = bytes[i]
+        let c1 = c == 0xc2 && i + 1 < bytes.len() && bytes[i + 1] >= 0x80 && bytes[i + 1] <= 0x9f
+        if c < 0x20 || c == 0x7f || c1 {
+            return .None
+        }
+    }
+    .Some(text)
+}
+
+/// Checks and reads one report's body in the spec's order: the mac before anything is decoded.
+pub fn read_report(body: str, token: str, now_s: u64) -> Report {
+    if body == "?" {
+        return .Ignored
+    }
+    let at = try { body.rfind(":mac=")? } catch { std.NotFound { .. } => return .Ignored }
+    let signed: str = body[0..at].clone()
+    let given: str = body[at + 5..].clone()
+    if given.len() != 64 || !all_bytes(given, is_hex) {
+        return .Ignored
+    }
+    if !std.crypto.ct_eq(std.bytes.of_str(resume_mac(signed, token)), std.bytes.of_str(given)) {
+        return .Ignored
+    }
+    let keys: Vec<str> = []
+    let values: Vec<str> = []
+    let whole = true
+    for pair in signed.split(":") {
+        let eq = pair.find("=") ?? std.u64.MAX
+        if eq == std.u64.MAX {
+            whole = false
+            continue
+        }
+        keys.push(pair[0..eq].clone())
+        values.push(pair[eq + 1..].clone())
+    }
+    let times = values_of(keys, values, "time")
+    if times.len() == 0 || !same(times) {
+        return .Ignored
+    }
+    let .Some(time) = number_of(times[0]) else { return .Ignored }
+    let gap = if now_s > time { now_s - time } else { time - now_s }
+    if gap > TIME_WINDOW_S {
+        return .Ignored
+    }
+    let pids = values_of(keys, values, "pid")
+    let pid: Option<u64> = if pids.len() > 0 && same(pids) { number_of(pids[0]) } else { .None }
+    let .Some(owner) = pid else { return .Rejected { pid: .None } }
+    let rejected = Report.Rejected { pid: .Some(owner) }
+    if !whole {
+        return rejected
+    }
+    for i in 0..keys.len() {
+        if keys[i].len() == 0 || !all_bytes(keys[i], is_lower) || !all_bytes(values[i], is_value) {
+            return rejected
+        }
+        for j in 0..i {
+            if keys[j] == keys[i] {
+                return rejected
+            }
+        }
+    }
+    if one(keys, values, "need") is .Some(need) {
+        for key in need.split(",") {
+            if !listed_key(key) {
+                return rejected
+            }
+        }
+    }
+    let argv_field = one(keys, values, "argv")
+    let clear_field = one(keys, values, "clear")
+    if argv_field.is_some() == clear_field.is_some() {
+        return rejected
+    }
+    if clear_field is .Some(clear) {
+        return if clear == "1" { .Clear { pid: owner, time } } else { rejected }
+    }
+    let .Some(encoded) = argv_field else { return rejected }
+    let parts: Vec<str> = []
+    for part in encoded.split(",") {
+        parts.push(part.clone())
+    }
+    if parts.len() > MAX_ARGV {
+        return rejected
+    }
+    let argv: Vec<str> = []
+    for part in parts {
+        let .Some(decoded) = decode_base64(part) else { return rejected }
+        argv.push(decoded)
+    }
+    let first = argv[0].clone()
+    let bare = !first.contains("/") && !first.contains("\\") && !first.starts_with("-")
+    if first.is_empty() || !(first.starts_with("/") || bare) {
+        return rejected
+    }
+    let cwd: Option<str> = match one(keys, values, "cwd") {
+        .Some(c) => match decode_base64(c) {
+            .Some(d) if d.starts_with("/") => .Some(d),
+            _ => return rejected,
+        },
+        .None => .None,
+    }
+    .Set { pid: owner, time, argv, cwd }
+}
+
+priv fn values_of(keys: Vec<str>, values: Vec<str>, key: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for i in 0..keys.len() {
+        if keys[i] == key {
+            out.push(values[i].clone())
+        }
+    }
+    out
+}
+
+priv fn listed_key(key: str) -> bool {
+    for k in KNOWN_KEYS {
+        if k == key {
+            return true
+        }
+    }
+    false
+}
+
+priv fn one(keys: Vec<str>, values: Vec<str>, key: str) -> Option<str> {
+    for i in 0..keys.len() {
+        if keys[i] == key {
+            return .Some(values[i].clone())
+        }
+    }
+    .None
+}
+
+priv fn same(items: Vec<str>) -> bool {
+    for item in items {
+        if item != items[0] {
+            return false
+        }
+    }
+    true
+}
+
+/// Finds OSC 7577 bodies in output as it arrives, however it is split; `held` is what is kept
+/// between chunks, an opener's prefix or an unfinished sequence.
+pub fn scan_resume(mut held: str, data: str) -> Vec<str> {
+    let bodies: Vec<str> = []
+    let text: str = "$held$data"
+    held = ""
+    loop {
+        let found: Option<u64> = try { .Some(text.find(OPENER)?) } catch { std.NotFound { .. } => .None }
+        let .Some(start) = found else {
+            let keep = std.num.min(OPENER.len() - 1, text.len())
+            while keep > 0 {
+                let at = text.len() - keep
+                if std.text.floor_char_boundary(text, at) == at && OPENER.starts_with(text[at..].clone()) {
+                    held = text[at..].clone()
+                    break
+                }
+                keep -= 1
+            }
+            return bodies
+        }
+        let rest: str = text[start + OPENER.len()..].clone()
+        let end: Option<u64> = .None
+        let terminator: u64 = 0
+        let aborted = false
+        for i in 0..rest.len() {
+            let c = rest.byte(i)
+            if c == 0x07 {
+                end = .Some(i)
+                terminator = 1
+                break
+            }
+            if c == 0x1b && i + 1 < rest.len() && rest.byte(i + 1) == '\\' {
+                end = .Some(i)
+                terminator = 2
+                break
+            }
+            if c == 0x18 || c == 0x1a {
+                end = .Some(i)
+                aborted = true
+                break
+            }
+        }
+        let .Some(e) = end else {
+            if OPENER.len() + rest.len() <= LIMIT {
+                held = text[start..].clone()
+            }
+            return bodies
+        }
+        if aborted {
+            text = rest[e + 1..].clone()
+            continue
+        }
+        if OPENER.len() + e + terminator <= LIMIT {
+            bodies.push(rest[0..e].clone())
+        }
+        text = rest[e + terminator..].clone()
+    }
+}
+
+// ── Processes ─────────────────────────────────────────────────────────
+
+pub struct ProcessInfo {
+    pub ppid: u64,
+    pub uid: u64,
+    pub start: str,
+}
+
+pub fn process_info(pid: u64) -> Option<ProcessInfo> needs { ouid.Os } {
+    let env = ouid.hooks.launch_env()
+    env.push("LC_ALL=C")
+    let out = try { ouid.run(["ps", "-o", "ppid=,uid=,lstart=", "-p", "$pid"], "/", .Some(env), "")?.stdout } catch { std.sys.IoError { .. } => return .None }
+    let words: Vec<str> = []
+    for w in out.trim().split(" ") {
+        if w.len() > 0 {
+            words.push(w.clone())
+        }
+    }
+    if words.len() < 3 {
+        return .None
+    }
+    let ppid = std.num.parse_u64(words[0]) ?? return .None
+    let uid = std.num.parse_u64(words[1]) ?? return .None
+    let start: str = ""
+    for i in 2..words.len() {
+        if i > 2 {
+            start.push(" ")
+        }
+        start.push(words[i])
+    }
+    .Some(ProcessInfo { ppid, uid, start })
+}
+
+priv fn process_cwd(pid: u64) -> Option<str> needs { ouid.Os } {
+    let out = try { ouid.run(["lsof", "-a", "-d", "cwd", "-p", "$pid", "-Fn"], "/", .None, "")?.stdout } catch { std.sys.IoError { .. } => return .None }
+    for line in out.lines() {
+        if line.starts_with("n") {
+            return .Some(line[1..].clone())
+        }
+    }
+    .None
+}
+
+priv fn own_uid() -> u64 needs { ouid.Os } {
+    (std.os.current_euid() ?? 0).to_u64()
+}
+
+/// The owner, if alive, this user's, and the terminal's first process or one of its descendants.
+priv fn valid_owner(pid: u64, root: u64) -> Option<(str, Vec<u64>)> needs { ouid.Os } {
+    let .Some(own) = process_info(pid) else { return .None }
+    if own.uid != own_uid() {
+        return .None
+    }
+    let ancestors: Vec<u64> = []
+    let current = pid
+    let info = own.clone()
+    for _ in 0..MAX_HOPS + 1 {
+        if current == root {
+            return .Some((own.start.clone(), ancestors))
+        }
+        if info.ppid <= 1 {
+            return .None
+        }
+        current = info.ppid
+        ancestors.push(current)
+        let .Some(next) = process_info(current) else { return .None }
+        info = next
+    }
+    .None
+}
+
+// ── State ─────────────────────────────────────────────────────────────
+
+/// Resume is off unless ouid's state is this user's alone, and never for root.
+pub fn resume_enabled(st: ouid.State) -> bool needs { ouid.Os } {
+    if own_uid() == 0 {
+        return false
+    }
+    let s = try { std.sys.Fs.stat_os(std.path.OsPath.from_str(st.paths.ouid_dir))? } catch { std.sys.IoError { .. } => return false }
+    (s.mode & 0o077u16) == 0
+}
+
+/// Applies one report; true when the state changed. `root` is the terminal's first process.
+pub fn apply_report(mut state: ResumeState, report: Report, root: u64) -> bool needs { ouid.Os } {
+    match report {
+        .Ignored => false,
+        .Rejected { pid } => {
+            let .Some(p) = pid else { return false }
+            state.owners.remove("$p").is_some()
+        },
+        .Clear { pid, time } => {
+            if state.owners.get_view("$pid") is .Some(w) && time < w.time {
+                return false
+            }
+            state.owners.insert("$pid", Word { time, record: .None })
+            true
+        },
+        .Set { pid, time, argv, cwd } => {
+            let key = "$pid"
+            let had = state.owners.get_view(key.clone()).is_some()
+            if state.owners.get_view(key.clone()) is .Some(w) && time < w.time {
+                return false
+            }
+            let .Some((start, ancestors)) = valid_owner(pid, root) else {
+                return had && state.owners.remove(key).is_some()
+            }
+            let required = cwd.is_some()
+            let dir = match cwd {
+                .Some(c) => Option<str>.Some(c.clone()),
+                .None => process_cwd(pid),
+            }
+            state.order += 1
+            let record = ResumeRecord { pid, start, ancestors, argv: argv.clone(), cwd: dir, cwd_required: required, time, order: state.order }
+            state.owners.insert(key, Word { time, record: .Some(record) })
+            if state.owners.len() > MAX_OWNERS {
+                let oldest: str = ""
+                let oldest_time = std.u64.MAX
+                for k in state.owners.keys_view() {
+                    let w = state.owners.get_view(k.clone()) ?? continue
+                    if w.time < oldest_time {
+                        oldest_time = w.time
+                        oldest = k.clone()
+                    }
+                }
+                let _ = state.owners.remove(oldest)
+            }
+            true
+        },
+    }
+}
+
+/// The record to resume: an ancestor's over its descendants', then the latest.
+pub fn choose_record(state: ResumeState) -> Option<ResumeRecord> {
+    let records: Vec<ResumeRecord> = []
+    for w in state.owners.values_view() {
+        if w.record is .Some(r) {
+            records.push(r.clone())
+        }
+    }
+    let best: Option<ResumeRecord> = .None
+    for r in records {
+        let inner = false
+        for other in records {
+            if r.ancestors.contains(other.pid) {
+                inner = true
+            }
+        }
+        if inner {
+            continue
+        }
+        let newer = match best {
+            .Some(b) => r.order > b.order,
+            .None => true,
+        }
+        if newer {
+            best = .Some(r.clone())
+        }
+    }
+    best
+}
+
+/// Records whose owner has exited while its terminal runs on: the user ended that program.
+pub fn drop_exited_owners(mut state: ResumeState) -> bool needs { ouid.Os } {
+    let gone: Vec<str> = []
+    for pid in state.owners.keys_view() {
+        let .Some(w) = state.owners.get_view(pid.clone()) else { continue }
+        let .Some(r) = w.record else { continue }
+        let alive = match process_info(r.pid) {
+            .Some(info) => info.start == r.start,
+            .None => false,
+        }
+        if !alive {
+            gone.push(pid.clone())
+        }
+    }
+    for pid in gone {
+        let _ = state.owners.remove(pid)
+    }
+    gone.len() > 0
+}
+
+priv fn resume_file(st: ouid.State, id: str) -> str needs { ouid.Os } {
+    let dir = std.path.join(st.paths.ouid_dir, "resume")
+    std.sys.Fs.make_dir_all(dir) ?? ()
+    let _ = ouid.chmod(dir, 0o700)
+    std.path.join(dir, "$id.json")
+}
+
+pub fn ResumeState.to_json(state: ResumeState) -> std.json.Value {
+    let owners = std.json.object()
+    for pid in state.owners.keys_view() {
+        let .Some(w) = state.owners.get_view(pid.clone()) else { continue }
+        let word = std.json.object()
+        word.push("time", ouid.number(w.time))
+        if w.record is .Some(r) {
+            let rec = std.json.object()
+            let owner = std.json.object()
+            owner.push("pid", ouid.number(r.pid))
+            owner.push("start", ouid.text(r.start))
+            rec.push("owner", owner.finish())
+            let ancestors: Vec<std.json.Value> = []
+            for a in r.ancestors {
+                ancestors.push(ouid.number(a))
+            }
+            rec.push("ancestors", ouid.list(ancestors))
+            rec.push("argv", ouid.texts(r.argv))
+            rec.push("cwd", match r.cwd { .Some(c) => ouid.text(c.clone()), .None => std.json.Value.Null })
+            rec.push("cwdRequired", ouid.flag(r.cwd_required))
+            rec.push("time", ouid.number(r.time))
+            rec.push("order", ouid.number(r.order))
+            word.push("record", rec.finish())
+        }
+        owners.push(pid.clone(), word.finish())
+    }
+    let o = std.json.object()
+    o.push("owners", owners.finish())
+    o.push("order", ouid.number(state.order))
+    o.finish()
+}
+
+priv fn state_of_json(v: std.json.Value) -> ResumeState {
+    let state = ResumeState.empty()
+    state.order = ouid.field_u64(v, "order") ?? 0
+    if ouid.field(v, "owners") is std.json.Value.Object { keys, values } {
+        for i in 0..keys.len() {
+            let w = values[i]
+            let r = ouid.field(w, "record")
+            let record: Option<ResumeRecord> = if r.is_null() {
+                .None
+            } else {
+                let owner = ouid.field(r, "owner")
+                let ancestors: Vec<u64> = []
+                let list = ouid.field(r, "ancestors")
+                for j in 0..list.len() {
+                    ancestors.push(ouid.arg(list, j).as_u64() ?? 0)
+                }
+                let argv: Vec<str> = []
+                let words = ouid.field(r, "argv")
+                for j in 0..words.len() {
+                    argv.push(ouid.arg_str(words, j) ?? "")
+                }
+                .Some(ResumeRecord {
+                    pid: ouid.field_u64(owner, "pid") ?? 0,
+                    start: ouid.field_str(owner, "start") ?? "",
+                    ancestors,
+                    argv,
+                    cwd: ouid.field_str(r, "cwd"),
+                    cwd_required: ouid.field_bool(r, "cwdRequired") ?? false,
+                    time: ouid.field_u64(r, "time") ?? 0,
+                    order: ouid.field_u64(r, "order") ?? 0,
+                })
+            }
+            if record is .Some(rec) && rec.argv.len() == 0 {
+                continue
+            }
+            state.owners.insert(keys[i].clone(), Word { time: ouid.field_u64(w, "time") ?? 0, record })
+        }
+    }
+    state
+}
+
+pub fn save_resume_state(st: ouid.State, id: str, state: ResumeState) needs { ouid.Os } {
+    let target = resume_file(st, id)
+    let tmp = "$target.tmp"
+    std.sys.Fs.write_atomic(tmp, std.bytes.of_str(state.to_json().encode())) ?? ()
+    let _ = ouid.chmod(tmp, 0o600)
+    std.sys.Fs.rename(tmp, target) ?? ()
+}
+
+pub fn load_resume_state(st: ouid.State, id: str) -> ResumeState needs { ouid.Os } {
+    let target = resume_file(st, id)
+    if (std.sys.Fs.read_link(target) ?? "") != "" {
+        return ResumeState.empty()
+    }
+    let s = try { std.sys.Fs.stat_os(std.path.OsPath.from_str(target))? } catch { std.sys.IoError { .. } => return ResumeState.empty() }
+    if !(s.kind is .File) || (s.mode & 0o077u16) != 0 {
+        return ResumeState.empty()
+    }
+    let raw = std.text.from_utf8_lossy(std.sys.Fs.read(target) ?? [])
+    let parsed = std.json.Value.parse(raw) ?? std.json.Value.Null
+    state_of_json(parsed)
+}
+
+pub fn forget_resume_state(st: ouid.State, id: str) needs { ouid.Os } {
+    std.sys.Fs.remove(resume_file(st, id)) ?? ()
+}
+
+/// One argument for a POSIX shell, taken as data whatever it holds.
+pub fn shell_quote(arg: str) -> str {
+    "'${arg.replace("'", "'\\''")}'"
+}
+
+/// argv[0] found on PATH, so no shell function or alias of the same name stands in for it.
+pub fn resolve_on_path(name: str, path_value: str) -> Option<str> needs { ouid.Os } {
+    if name.starts_with("/") {
+        return .Some(name.clone())
+    }
+    for dir in path_value.split(":") {
+        if dir.len() == 0 {
+            continue
+        }
+        let candidate = std.path.join(dir, name)
+        let s = try { std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(candidate))? } catch { std.sys.IoError { .. } => continue }
+        if s.kind is .File && (s.mode & 0o111u16) != 0 {
+            return .Some(candidate)
+        }
+    }
+    .None
+}
+
+test "a signed report sets the resume command, and a forged, stale or malformed one does not" {
+    let token = "secret"
+    let now: u64 = 1700000000
+    let argv = "${std.enc.base64_str(std.bytes.of_str("/bin/sh"), std.enc.Base64.Standard)},${std.enc.base64_str(std.bytes.of_str("-c"), std.enc.Base64.Standard)}"
+    let body = "pid=42:time=$now:argv=$argv"
+    let signed = "$body:mac=${resume_mac(body, token)}"
+    match read_report(signed, token, now + 5) {
+        .Set { pid, time, argv, cwd } => {
+            assert(pid == 42 && time == now && cwd.is_none())
+            assert(argv.len() == 2 && argv[0] == "/bin/sh" && argv[1] == "-c")
+        },
+        _ => assert(false),
+    }
+    assert(read_report(signed, "other", now) is .Ignored)
+    assert(read_report(signed, token, now + 61) is .Ignored)
+    let relative = "pid=42:time=$now:argv=${std.enc.base64_str(std.bytes.of_str("bin/sh"), std.enc.Base64.Standard)}"
+    assert(read_report("$relative:mac=${resume_mac(relative, token)}", token, now) is .Rejected { .. })
+    let clear = "pid=42:time=$now:clear=1"
+    assert(read_report("$clear:mac=${resume_mac(clear, token)}", token, now) is .Clear { .. })
+
+    let held = ""
+    let first = scan_resume(mut held, "out\u{1b}]75")
+    assert(first.len() == 0 && held == "\u{1b}]75")
+    let second = scan_resume(mut held, "77;one\u{7}more\u{1b}]7577;two\u{1b}\\")
+    assert(second.len() == 2 && second[0] == "one" && second[1] == "two" && held == "")
+    assert(scan_resume(mut held, "nono ─╮").len() == 0 && held == "")
+    assert(shell_quote("it's") == "'it'\\''s'")
+}

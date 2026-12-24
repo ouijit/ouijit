@@ -1,0 +1,463 @@
+namespace ouid.machines
+
+// Reaching another machine over ssh: what ~/.ssh/config makes of a name, the arguments every
+// connection takes, and what ssh's own errors mean.
+
+pub struct SshBlock {
+    pub patterns: Vec<str>,
+    pub keys: Vec<str>,
+    pub values: Vec<str>,
+}
+
+pub fn SshBlock.option(b: SshBlock, key: str) -> Option<str> {
+    for i in 0..b.keys.len() {
+        if b.keys[i] == key {
+            return .Some(b.values[i].clone())
+        }
+    }
+    .None
+}
+
+priv fn is_space(c: u8) -> bool {
+    c == ' ' || c == '\t' || c == '\r'
+}
+
+/// A config line's words, split on whitespace and `=` as ssh splits them.
+pub fn config_words(line: str) -> Vec<str> {
+    let words: Vec<str> = []
+    let start: u64 = 0
+    for i in 0..line.len() + 1 {
+        let ends = i == line.len() || is_space(line.byte(i)) || line.byte(i) == '='
+        if ends {
+            if i > start {
+                words.push(line[start..i].clone())
+            }
+            start = i + 1
+        }
+    }
+    words
+}
+
+/// The Host blocks of ~/.ssh/config and the files it includes, in the order ssh reads them.
+pub fn ssh_blocks(config_file: str, home: str) -> Vec<SshBlock> needs { ouid.Os } {
+    let blocks: Vec<SshBlock> = [SshBlock { patterns: ["*"], keys: [], values: [] }]
+    let seen: Vec<str> = []
+    read_config(config_file, home, mut blocks, mut seen)
+    blocks
+}
+
+priv fn read_config(file: str, home: str, mut blocks: Vec<SshBlock>, mut seen: Vec<str>) needs { ouid.Os } {
+    if seen.contains(file) {
+        return
+    }
+    seen.push(file.clone())
+    let content = std.sys.Fs.read_text(file) ?? ""
+    for raw in content.split("\n") {
+        let words = config_words(raw.trim())
+        if words.len() == 0 || words[0].starts_with("#") {
+            continue
+        }
+        let keyword = std.text.ascii_lower_str(words[0])
+        let rest: Vec<str> = []
+        for i in 1..words.len() {
+            rest.push(words[i].clone())
+        }
+        if keyword == "host" {
+            blocks.push(SshBlock { patterns: rest, keys: [], values: [] })
+        } else if keyword == "match" {
+            blocks.push(SshBlock { patterns: [], keys: [], values: [] })
+        } else if keyword == "include" {
+            for pattern in rest {
+                let expanded = if pattern.starts_with("~/") { "$home${pattern[1..]}" } else { pattern.clone() }
+                let full = if expanded.starts_with("/") { expanded } else { std.path.join(std.path.join(home, ".ssh"), expanded) }
+                for found in glob_files(full) {
+                    read_config(found, home, mut blocks, mut seen)
+                }
+            }
+        } else if rest.len() > 0 {
+            let last = blocks.len() - 1
+            if blocks[last].option(keyword).is_none() {
+                blocks[last].keys.push(keyword)
+                blocks[last].values.push(std.text.join(rest, " "))
+            }
+        }
+    }
+}
+
+priv fn glob_files(pattern: str) -> Vec<str> needs { ouid.Os } {
+    if !pattern.contains("*") && !pattern.contains("?") {
+        return [pattern.clone()]
+    }
+    let dir = std.path.parent(pattern) ?? "/"
+    let leaf: str = pattern[dir.len() + 1..].clone()
+    let names: Vec<str> = []
+    let entries = std.sys.Fs.list(dir) ?? []
+    for e in entries {
+        if glob_match(leaf, e.name, false) {
+            names.push(e.name.clone())
+        }
+    }
+    names.sort()
+    let found: Vec<str> = []
+    for n in names {
+        found.push(std.path.join(dir, n))
+    }
+    found
+}
+
+/// `*` and `?` as ssh matches a Host pattern.
+pub fn glob_match(pattern: str, input: str, fold: bool) -> bool {
+    let p = if fold { std.text.ascii_lower_str(pattern) } else { pattern.clone() }
+    let t = if fold { std.text.ascii_lower_str(input) } else { input.clone() }
+    let pi: u64 = 0
+    let ti: u64 = 0
+    let star: u64 = std.u64.MAX
+    let mark: u64 = 0
+    while ti < t.len() {
+        if pi < p.len() && (p.byte(pi) == '?' || p.byte(pi) == t.byte(ti)) {
+            pi += 1
+            ti += 1
+        } else if pi < p.len() && p.byte(pi) == '*' {
+            star = pi
+            pi += 1
+            mark = ti
+        } else if star != std.u64.MAX {
+            pi = star + 1
+            mark += 1
+            ti = mark
+        } else {
+            return false
+        }
+    }
+    while pi < p.len() && p.byte(pi) == '*' {
+        pi += 1
+    }
+    pi == p.len()
+}
+
+/// Whether ssh applies a Host block to `alias`: one pattern matches and no negated one does.
+pub fn applies(b: SshBlock, alias: str) -> bool {
+    let matched = false
+    for p in b.patterns {
+        if p.starts_with("!") {
+            if glob_match(p[1..].clone(), alias, true) {
+                return false
+            }
+        } else if glob_match(p, alias, true) {
+            matched = true
+        }
+    }
+    matched
+}
+
+/// Host aliases from the config, wildcards left out.
+pub fn ssh_hosts(blocks: Vec<SshBlock>) -> Vec<str> {
+    let hosts: Vec<str> = []
+    for b in blocks {
+        for name in b.patterns {
+            if !name.contains("*") && !name.contains("?") && !name.contains("!") && !hosts.contains(name) {
+                hosts.push(name.clone())
+            }
+        }
+    }
+    hosts
+}
+
+priv fn option_for(blocks: Vec<SshBlock>, alias: str, key: str) -> Option<str> {
+    for b in blocks {
+        if applies(b, alias) {
+            if b.option(key) is .Some(v) {
+                return .Some(v)
+            }
+        }
+    }
+    .None
+}
+
+/// The `user@hostname[:port]` ssh would reach `alias` at, the first value for each option winning.
+pub fn resolve_target(alias: str, blocks: Vec<SshBlock>, user: str) -> str {
+    let who = option_for(blocks, alias, "user") ?? user
+    let name = (option_for(blocks, alias, "hostname") ?? alias).replace("%h", alias)
+    let port = option_for(blocks, alias, "port") ?? ""
+    if port.len() > 0 && port != "22" { "$who@$name:$port" } else { "$who@$name" }
+}
+
+/// Where a machine kept under `host` is reached: as the config resolves an alias, or as typed.
+pub fn target_of(host: str, blocks: Vec<SshBlock>, user: str) -> str {
+    if host.contains("@") {
+        return host.clone()
+    }
+    let d = destination(host)
+    let resolved = resolve_target(d.dest, blocks, user)
+    if d.port.len() == 0 {
+        return resolved
+    }
+    let at = resolved.rfind(":") ?? resolved.len()
+    let base = if at < resolved.len() && all_digits(resolved[at + 1..].clone()) { resolved[0..at].clone() } else { resolved }
+    "$base:${d.port}"
+}
+
+pub struct Destination {
+    pub dest: str,
+    pub port: str,
+}
+
+pub fn destination(host: str) -> Destination {
+    let at = host.rfind(":") ?? host.len()
+    if at < host.len() {
+        let port: str = host[at + 1..].clone()
+        if port.len() >= 1 && port.len() <= 5 && all_digits(port) {
+            return Destination { dest: host[0..at].clone(), port }
+        }
+    }
+    Destination { dest: host.clone(), port: "" }
+}
+
+priv fn all_digits(s: str) -> bool {
+    if s.len() == 0 {
+        return false
+    }
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        if c < '0' || c > '9' {
+            return false
+        }
+    }
+    true
+}
+
+priv fn host_char(c: u8) -> bool {
+    (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-'
+}
+
+priv fn host_word(s: str) -> bool {
+    if s.len() == 0 {
+        return false
+    }
+    for i in 0..s.len() {
+        if !host_char(s.byte(i)) {
+            return false
+        }
+    }
+    true
+}
+
+/// A machine typed in as `[user@]host[:port]`, or `.None` for anything ssh could read as an option
+/// or that is not a host.
+pub fn parse_machine_target(input: str) -> Option<str> {
+    let t = input.trim()
+    if t.starts_with("ssh://") {
+        t = t[6..].clone()
+    }
+    while t.ends_with("/") {
+        t = t[0..t.len() - 1].clone()
+    }
+    let d = destination(t)
+    if t.contains(":") && d.port.len() == 0 {
+        return .None
+    }
+    let rest = d.dest.clone()
+    let at = rest.find("@") ?? rest.len()
+    if at < rest.len() {
+        if !host_word(rest[0..at].clone()) {
+            return .None
+        }
+        rest = rest[at + 1..].clone()
+    }
+    if !host_word(rest) || rest.byte(0) == '.' || rest.byte(0) == '-' {
+        return .None
+    }
+    .Some(t)
+}
+
+pub fn shell_quote(s: str) -> str {
+    let plain = s.len() > 0
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        let ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '.' || c == '/' || c == '=' || c == '@' || c == ':' || c == ',' || c == '+' || c == '-'
+        if !ok {
+            plain = false
+        }
+    }
+    if plain {
+        return s.clone()
+    }
+    "'${s.replace("'", "'\\''")}'"
+}
+
+/// Run as POSIX sh whatever the login shell there is.
+pub fn posix(script: str) -> str {
+    "sh -c ${shell_quote(script)}"
+}
+
+/// Where ssh keeps the one login every connection to a machine rides on. Unix socket paths are
+/// short, so it is named by a hash of the host.
+pub fn control_path(ouid_dir: str, host: str) -> str {
+    let digest = std.crypto.sha256(std.bytes.of_str(host))
+    let hash: str = ""
+    std.enc.push_hex_in(mut hash, digest, 6, std.enc.Case.Lower)
+    std.path.join(ouid_dir, "ssh-$hash")
+}
+
+pub fn ssh_args(ouid_dir: str, host: str, options: Vec<str>) -> Vec<str> {
+    let d = destination(host)
+    let args: Vec<str> = ["-S", control_path(ouid_dir, host)]
+    for o in options {
+        args.push(o.clone())
+    }
+    if d.port.len() > 0 {
+        args.push("-p")
+        args.push(d.port.clone())
+    }
+    args.push(d.dest.clone())
+    args
+}
+
+/// BatchMode: nothing here can answer a prompt, so a machine that wants a password or a new host
+/// key fails at once, and says so, instead of hanging.
+pub fn ssh_argv(program: str, ouid_dir: str, host: str, command: str, forward_agent: bool) -> Vec<str> {
+    let options: Vec<str> = ["-o", "ControlMaster=no", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=4"]
+    if forward_agent {
+        options.push("-A")
+    }
+    options.push("-T")
+    let argv: Vec<str> = [program.clone()]
+    for a in ssh_args(ouid_dir, host, options) {
+        argv.push(a.clone())
+    }
+    argv.push(command.clone())
+    argv
+}
+
+/// The command that logs in once, in a terminal where the user can answer ssh, for every later
+/// connection to use.
+pub fn login_command(program: str, ouid_dir: str, host: str) -> str {
+    let words: Vec<str> = ["env", "-u", "SSH_ASKPASS", "SSH_ASKPASS_REQUIRE=never", program.clone()]
+    for a in ssh_args(ouid_dir, host, ["-o", "ControlMaster=auto", "-o", "BatchMode=no", "-o", "ControlPersist=600"]) {
+        words.push(a.clone())
+    }
+    words.push("exit")
+    let quoted: Vec<str> = []
+    for w in words {
+        quoted.push(shell_quote(w))
+    }
+    std.text.join(quoted, " ")
+}
+
+priv fn has(lower: str, needle: str) -> bool {
+    lower.contains(needle)
+}
+
+pub fn needs_login(stderr: str) -> bool {
+    let s = std.text.ascii_lower_str(stderr)
+    if has(s, "too many authentication failures") || has(s, "host key verification failed") || has(s, "remote host identification has changed") || has(s, "passphrase") {
+        return true
+    }
+    let at = s.find("permission denied") ?? s.len()
+    if at == s.len() {
+        return false
+    }
+    let after: str = s[at..].clone()
+    has(after, "publickey") || has(after, "keyboard-interactive") || has(after, "password")
+}
+
+/// What ssh wanted that it could not ask for, in its own terms.
+pub fn login_why(stderr: str) -> str {
+    let s = std.text.ascii_lower_str(stderr)
+    if has(s, "passphrase") {
+        return "ssh asked for your key passphrase"
+    }
+    if has(s, "identification has changed") {
+        return "its host key has changed"
+    }
+    if has(s, "host key") {
+        return "its host key isn't known yet"
+    }
+    if (has(s, "password") || has(s, "keyboard-interactive")) && !has(s, "publickey") {
+        return "ssh asked for a password"
+    }
+    "ssh couldn't log in with your keys"
+}
+
+/// ssh's last line of complaint, or how it exited.
+pub fn ssh_message(stderr: str, code: i32) -> str {
+    let lines = stderr.trim().split("\n")
+    let last = if lines.len() > 0 { lines[lines.len() - 1].trim() } else { "" }
+    if last.len() > 0 { last } else { "ssh exited $code" }
+}
+
+/// `1.2.10` against `1.2.9`, by number; a prerelease sorts before its release.
+pub fn compare_versions(a: str, b: str) -> i32 {
+    let am = main_part(a)
+    let bm = main_part(b)
+    let ap = am.split(".")
+    let bp = bm.split(".")
+    let n = if ap.len() > bp.len() { ap.len() } else { bp.len() }
+    for i in 0..n {
+        let x = if i < ap.len() { std.num.parse_u64(ap[i]) ?? 0 } else { 0 }
+        let y = if i < bp.len() { std.num.parse_u64(bp[i]) ?? 0 } else { 0 }
+        if x < y {
+            return -1
+        }
+        if x > y {
+            return 1
+        }
+    }
+    let apre = pre_part(a)
+    let bpre = pre_part(b)
+    if apre == bpre {
+        let x = stamp_of(a)
+        let y = stamp_of(b)
+        return if x < y { -1 } else if x > y { 1 } else { 0 }
+    }
+    if apre.len() == 0 {
+        return 1
+    }
+    if bpre.len() == 0 {
+        return -1
+    }
+    compare_pre(apre, bpre)
+}
+
+priv fn stamp_of(v: str) -> u64 {
+    let plus = v.find("+") ?? v.len()
+    if plus < v.len() { std.num.parse_u64(v[plus + 1..].clone()) ?? 0 } else { 0 }
+}
+
+priv fn main_part(v: str) -> str {
+    let plus = v.find("+") ?? v.len()
+    let core: str = v[0..plus].clone()
+    let dash = core.find("-") ?? core.len()
+    core[0..dash].clone()
+}
+
+priv fn pre_part(v: str) -> str {
+    let plus = v.find("+") ?? v.len()
+    let core: str = v[0..plus].clone()
+    let dash = core.find("-") ?? core.len()
+    if dash < core.len() { core[dash + 1..].clone() } else { "" }
+}
+
+priv fn compare_pre(a: str, b: str) -> i32 {
+    let ap = a.split(".")
+    let bp = b.split(".")
+    let n = if ap.len() < bp.len() { ap.len() } else { bp.len() }
+    for i in 0..n {
+        if ap[i] == bp[i] {
+            continue
+        }
+        let x = std.num.parse_u64(ap[i]) ?? std.u64.MAX
+        let y = std.num.parse_u64(bp[i]) ?? std.u64.MAX
+        if x != std.u64.MAX && y != std.u64.MAX {
+            return if x < y { -1 } else { 1 }
+        }
+        if x != std.u64.MAX {
+            return -1
+        }
+        if y != std.u64.MAX {
+            return 1
+        }
+        return if ap[i] < bp[i] { -1 } else { 1 }
+    }
+    if ap.len() < bp.len() { -1 } else if ap.len() > bp.len() { 1 } else { 0 }
+}

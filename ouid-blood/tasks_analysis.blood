@@ -1,0 +1,271 @@
+namespace ouid.tasks
+
+// Hotspot and change-coupling signals from a project's git history, as `src/analysis/service.ts`
+// derives them. Nothing is persisted: the models live here, a few projects at a time.
+
+/// A model runs to tens of megabytes on a large repo, so only this many projects keep one.
+priv const MAX_CACHED_PROJECTS: u64 = 4
+/// How stale the model may get, however often a poll asks.
+priv const REFRESH_MIN_INTERVAL_MS: u64 = 25000
+priv const LOG_MAX_COMMITS: u64 = 5000
+priv const LOG_MAX_BYTES: u64 = 67108864
+/// Control characters frame the fields: a commit's author can contain anything printable.
+priv const LOG_FORMAT: str = "--format=%x01%H%x02%at%x02%aE%x02%aN"
+
+pub enum AnalysisWaiter {
+    Refresh { call: ouid.Call },
+    Signals { call: ouid.Call, paths: Vec<str> },
+    Overview { call: ouid.Call },
+}
+
+pub struct AnalysisScan {
+    pub project: str,
+    pub sha: str,
+    /// Folds onto the cached model rather than building a new one.
+    pub fold: bool,
+    pub waiters: Vec<AnalysisWaiter>,
+    pub out: std.bytes.Bytes,
+}
+
+pub struct AnalysisState {
+    pub cache: Map<str, ouid.analysis.Project>,
+    pub attempted_at: Map<str, u64>,
+    pub scans: Map<u64, AnalysisScan>,
+    pub next_scan: u64,
+}
+
+pub fn AnalysisState.new() -> AnalysisState {
+    AnalysisState { cache: Map.new(), attempted_at: Map.new(), scans: Map.new(), next_scan: 1 }
+}
+
+pub fn analysis_channels() -> Vec<str> {
+    ["analysis:refresh", "analysis:diff-signals", "analysis:overview"]
+}
+
+pub fn analysis_call(mut st: ouid.State, c: ouid.Call, channel: str, args: std.json.Value) -> ouid.Reply needs { ouid.Os } {
+    let project = ouid.arg_str(args, 0) ?? ""
+    if !analysis_enabled(mut st, project) {
+        return .Done { value: std.json.Value.Null }
+    }
+    if channel == "analysis:refresh" {
+        return refresh(mut st, c, project, ouid.arg_bool(args, 1))
+    }
+    let waiter: AnalysisWaiter = if channel == "analysis:overview" {
+        .Overview { call: c.clone() }
+    } else {
+        let paths: Vec<str> = []
+        for p in ouid.chats.items_of(ouid.arg(args, 1)) {
+            if p.as_str() is .Some(s) { paths.push(s) }
+        }
+        .Signals { call: c.clone(), paths }
+    }
+    if st.tasks.analysis.cache.contains(project) {
+        return .Done { value: answer_for(mut st, project, waiter) }
+    }
+    if scan_for(st, project) is .Some(id) {
+        wait_on(mut st, id, move waiter)
+        return .Later
+    }
+    scan(mut st, project, move waiter)
+}
+
+pub fn invalidate_analysis(mut st: ouid.State, project: str) {
+    let _ = st.tasks.analysis.cache.shift_remove(project)
+    let _ = st.tasks.analysis.attempted_at.shift_remove(project)
+}
+
+/// Turning the flag off is the user saying they are done with it, so the model goes too.
+priv fn analysis_enabled(mut st: ouid.State, project: str) -> bool needs { ouid.Os } {
+    let raw = ouid.db.settings.get(st.db, "experimental:$project") ?? .None
+    let flags = std.json.Value.parse(raw ?? "") ?? std.json.Value.Null
+    let on = ouid.field_bool(flags, "analysis") == .Some(true)
+    if !on {
+        invalidate_analysis(mut st, project)
+    }
+    on
+}
+
+/// Rate-limited and deduped, so a poll can call it blindly; asked outright, it waits for the scan.
+priv fn refresh(mut st: ouid.State, c: ouid.Call, project: str, force: bool) -> ouid.Reply needs { ouid.Os } {
+    if scan_for(st, project) is .Some(id) {
+        if !force {
+            return .Done { value: std.json.Value.Null }
+        }
+        wait_on(mut st, id, .Refresh { call: c.clone() })
+        return .Later
+    }
+    let now = ouid.machines.now_ms()
+    let last = st.tasks.analysis.attempted_at.lookup(project)
+    if !force && last is .Some(at) && now - at < REFRESH_MIN_INTERVAL_MS {
+        return .Done { value: std.json.Value.Null }
+    }
+    let _ = st.tasks.analysis.attempted_at.shift_remove(project)
+    st.tasks.analysis.attempted_at.insert(project.clone(), now)
+    scan(mut st, project, .Refresh { call: c.clone() })
+}
+
+priv fn scan_for(st: ouid.State, project: str) -> Option<u64> {
+    let ids = st.tasks.analysis.scans.keys_view()
+    let scans = st.tasks.analysis.scans.values_view()
+    for i in 0..ids.len() {
+        if scans[i].project == project {
+            return .Some(ids[i])
+        }
+    }
+    .None
+}
+
+priv fn wait_on(mut st: ouid.State, id: u64, move waiter: AnalysisWaiter) {
+    let .Some(s) = st.tasks.analysis.scans.remove(id) else { return }
+    s.waiters.push(move waiter)
+    st.tasks.analysis.scans.insert(id, move s)
+}
+
+/// A `rev-parse` decides whether anything moved; the log pass runs as a child only when it did.
+priv fn scan(mut st: ouid.State, project: str, move waiter: AnalysisWaiter) -> ouid.Reply needs { ouid.Os } {
+    let main = main_branch(st, project)
+    let resolved = git_at(st, project, ["rev-parse", "--verify", "$main^{commit}"])
+    let sha: str = resolved.out.trim().clone()
+    if !resolved.ok || sha.is_empty() {
+        return .Done { value: std.json.Value.Null }
+    }
+    let this_month = ouid.analysis.month_index(ouid.analysis.now_seconds())
+    let prev_sha: Option<str> = match st.tasks.analysis.cache.get_view(project) {
+        .Some(prev) => if prev.built_in_month == this_month { .Some(prev.last_sha.clone()) } else { .None },
+        .None => .None,
+    }
+    if prev_sha == .Some(sha.clone()) {
+        return .Done { value: answer_for(mut st, project, waiter) }
+    }
+    let last: str = prev_sha ?? ""
+    let fold = !last.is_empty() && git_at(st, project, ["merge-base", "--is-ancestor", last.clone(), sha.clone()]).ok
+    let range: str = if fold { "$last..$sha" } else { sha.clone() }
+    let prepared = prepare_at(st, project, [
+        "log", range, "--no-merges", "--numstat", "--find-renames",
+        "--since=${ouid.analysis.WINDOW_MONTHS} months ago", "--max-count=$LOG_MAX_COMMITS", LOG_FORMAT,
+    ])
+    let id = st.tasks.analysis.next_scan
+    let started = prepared.refused.is_none() && try {
+        st.start_child("tasks", "analysis:$id", hardened_argv(prepared.args), project, prepared.env ?? std.sys.inherited_env())?
+        true
+    } catch {
+        std.sys.IoError { .. } => false,
+    }
+    if !started {
+        st.warn("analysis scan failed", ouid.object1("projectPath", ouid.text(project)))
+        return .Done { value: answer_for(mut st, project, waiter) }
+    }
+    st.tasks.analysis.next_scan += 1
+    st.tasks.analysis.scans.insert(id, AnalysisScan { project: project.clone(), sha, fold, waiters: [move waiter], out: std.bytes.Bytes.new() })
+    .Later
+}
+
+pub fn analysis_child(mut st: ouid.State, key: str, event: ouid.ChildEvent) needs { ouid.Os } {
+    let id = std.num.parse_u64(key[9..]) ?? 0
+    let .Some(s) = st.tasks.analysis.scans.remove(id) else { return }
+    match event {
+        .Output { stream, bytes } => {
+            if stream == .Stdout && s.out.len() <= LOG_MAX_BYTES { s.out.push_bytes(bytes) }
+            st.tasks.analysis.scans.insert(id, move s)
+        },
+        .Exited { code, signal } => {
+            if code == 0 && signal == 0 && s.out.len() <= LOG_MAX_BYTES {
+                let log = std.text.from_utf8_lossy(s.out.view_of())
+                fold_scan(mut st, s.project, s.sha, s.fold, log)
+            } else {
+                st.warn("analysis scan failed", ouid.object1("projectPath", ouid.text(s.project)))
+            }
+            for w in move s.waiters {
+                let value = answer_for(mut st, s.project, w)
+                st.answer(waiter_call(w), .Done { value })
+            }
+        },
+    }
+}
+
+pub fn analysis_timer(mut st: ouid.State, key: str) needs { ouid.Os } {}
+
+/// Only commits that plot count: `--since` cuts on committer date, mid-month, and a rebase can
+/// carry an author date outside the window either way.
+priv fn fold_scan(mut st: ouid.State, project: str, sha: str, fold: bool, log: str) needs { ouid.Os } {
+    let this_month = ouid.analysis.month_index(ouid.analysis.now_seconds())
+    let oldest = this_month - (ouid.analysis.WINDOW_MONTHS - 1)
+    let commits: Vec<ouid.analysis.Commit> = []
+    let parsed = ouid.analysis.parse_log(log)
+    loop (i: u64 = parsed.len()) {
+        if i == 0 {
+            break
+        }
+        let month = ouid.analysis.month_index(parsed[i - 1].at)
+        if month >= oldest && month <= this_month {
+            commits.push(parsed[i - 1].clone())
+        }
+        continue(i - 1)
+    }
+
+    let prev: Option<ouid.analysis.Project> = if fold { st.tasks.analysis.cache.shift_remove(project) } else { .None }
+    let a: ouid.analysis.Project = match prev {
+        .Some(p) => p,
+        .None => {
+            if fold {
+                return
+            }
+            ouid.analysis.Project {
+                last_sha: sha.clone(),
+                built_in_month: this_month,
+                model: ouid.analysis.Model.new(),
+                complexity: Map.new(),
+                scores: Map.new(),
+                overview: .None,
+            }
+        },
+    }
+    let touched: Option<Vec<str>> = if fold {
+        let paths: Vec<str> = []
+        for c in commits {
+            for f in c.files {
+                if !paths.contains(f.path) { paths.push(f.path.clone()) }
+            }
+        }
+        .Some(paths)
+    } else {
+        .None
+    }
+    ouid.analysis.fold_commits(mut a.model, commits)
+    a.last_sha = sha.clone()
+    a.complexity = ouid.analysis.read_complexity(project, a.model, a.complexity, touched)
+    a.scores = ouid.analysis.score_files(a.model, a.complexity)
+    a.overview = .None
+    let _ = st.tasks.analysis.cache.shift_remove(project)
+    st.tasks.analysis.cache.insert(project.clone(), move a)
+    while st.tasks.analysis.cache.len() > MAX_CACHED_PROJECTS {
+        let oldest_project: str = st.tasks.analysis.cache.keys_view()[0].clone()
+        invalidate_analysis(mut st, oldest_project)
+    }
+}
+
+priv fn waiter_call(w: AnalysisWaiter) -> ouid.Call {
+    match w {
+        .Refresh { call } => call.clone(),
+        .Signals { call, .. } => call.clone(),
+        .Overview { call } => call.clone(),
+    }
+}
+
+priv fn answer_for(mut st: ouid.State, project: str, w: AnalysisWaiter) -> std.json.Value needs { ouid.Os } {
+    let .Some(i) = st.tasks.analysis.cache.index_of_opt(project) else { return std.json.Value.Null }
+    let this_month = ouid.analysis.month_index(ouid.analysis.now_seconds())
+    match w {
+        .Refresh { .. } => std.json.Value.Null,
+        .Signals { paths, .. } => ouid.analysis.diff_signals(st.tasks.analysis.cache.values_view()[i], paths, this_month),
+        .Overview { .. } => {
+            let projects = st.tasks.analysis.cache.values_view_mut()
+            if projects[i].overview is .Some(held) {
+                return held.clone()
+            }
+            let fresh = ouid.analysis.overview(projects[i], this_month)
+            projects[i].overview = .Some(fresh.clone())
+            fresh
+        },
+    }
+}

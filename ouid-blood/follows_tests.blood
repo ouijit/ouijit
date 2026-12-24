@@ -1,0 +1,203 @@
+namespace ouid.follows
+
+priv fn state_in(dir: str) -> ouid.State needs { ouid.Os } fails { ouid.db.DbError, std.sys.IoError } {
+    let db = ouid.db.Db.open_migrated(std.path.join(dir, "ouijit.db"))?
+    let paths = ouid.Paths { user_data: dir.clone(), worktrees: dir.clone(), resources: "", app_resources: "", ouid_dir: dir.clone(), socket: std.path.join(dir, "s") }
+    let args = ouid.parse_args([])
+    ouid.State.new(paths, args, ouid.Log { file: std.path.join(dir, "ouid.log"), to_stderr: false }, move db)
+}
+
+priv fn chat(mut st: ouid.State, id: str, label: str, task: Option<i64>, status: str) needs { ouid.Os } fails { ouid.db.DbError } {
+    let info = std.json.object()
+    info.push("id", ouid.text(id))
+    info.push("role", ouid.text("card"))
+    info.push("label", ouid.text(label))
+    info.push("projectPath", ouid.text("/p/app"))
+    info.push("taskId", match task { .Some(n) => ouid.int(n), .None => std.json.Value.Null })
+    info.push("status", ouid.text(status))
+    info.push("agent", ouid.text("acp"))
+    info.push("sandbox", std.json.Value.Null)
+    let v = info.finish()
+    let _ = st.db.run(
+        "INSERT OR IGNORE INTO chat_sessions (id, project_path, task_id, cwd, agent, info, created_at, updated_at, role) VALUES (?, '/p/app', ?, '/p/app', 'acp', ?, 'now', 'now', 'card')",
+        [.Text(id.clone()), match task { .Some(n) => .Int(n), .None => .Null }, .Text(with_field(v, "status", ouid.text("exited")).encode())],
+    )?
+    chat_learned(mut st, v, ouid.list([]))
+}
+
+priv fn status(mut st: ouid.State, id: str, to: str) needs { ouid.Os } {
+    let info = chat_info(st, id) ?? std.json.Value.Null
+    let next = with_field(info, "status", ouid.text(to))
+    let event = std.json.object()
+    event.push("type", ouid.text("session"))
+    event.push("patch", ouid.object1("status", ouid.text(to)))
+    chat_event(mut st, next, event.finish())
+}
+
+priv fn request(method: str, path: str, query: str, session: str, route: str) -> ouid.Request {
+    let segments = ouid.segments_of(path)
+    let params: Map<str, str> = Map.new()
+    let parts = ouid.segments_of(route)
+    for i in 0..parts.len() {
+        if parts[i].starts_with(":") && i < segments.len() {
+            params.insert(parts[i][1..].clone(), segments[i].clone())
+        }
+    }
+    ouid.Request {
+        call: ouid.HttpCall { fd: -1, serial: 0 },
+        method: method.clone(),
+        path: "/api/$path",
+        segments,
+        query: ouid.query_of("x?$query"),
+        headers: [],
+        body: std.json.object().finish(),
+        auth: ouid.Auth { session: session.clone(), host: true, forwarded: false },
+        route: route.clone(),
+        params,
+    }
+}
+
+priv fn told(st: ouid.State) -> Vec<str> {
+    let out: Vec<str> = []
+    for l in st.follows.letters {
+        out.push("${l.to}: ${l.text}")
+    }
+    out
+}
+
+priv fn listed(mut st: ouid.State, chat_id: str) -> str needs { ouid.Os } {
+    match http(mut st, request("GET", "following", "", chat_id, "following")) {
+        .Respond { status, body } => "$status ${ouid.field(body, "data").encode()}${ouid.field(body, "error").encode()}",
+        .Later => "later",
+    }
+}
+
+test "whoever last set a chat or task work hears what happens to it, until it is done or taken over" {
+    provide { std.sys.Host, std.sys.ProcSys, std.os.Libc, ouid.Posix, ouid.db.Sqlite } {
+        let t = std.r#test.TempDir.with_prefix("ouid-follows")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        let st = state_in(t.path())?
+        ouid.db.projects.add(st.db, "/p/app", "app")?
+        ouid.db.tasks.create(st.db, "/p/app", 1, "Fix auth", ouid.db.tasks.NewTask { status: "todo" })?
+        chat(mut st, "pty-director", "Director", .None, "idle")?
+        chat(mut st, "pty-worker", "Flake hunt", .None, "idle")?
+
+        set_going(mut st, request("POST", "chats/pty-worker/messages", "", "pty-director", ""), std.json.object().finish())
+        assert listed(mut st, "pty-director") == "200 [{\"chat\":\"pty-worker\",\"label\":\"Flake hunt\",\"status\":\"idle\"}]null"
+        status(mut st, "pty-worker", "running")
+        status(mut st, "pty-worker", "idle")
+        assert told(st) == ["pty-director: Ouijit: Flake hunt, chat pty-worker, finished its turn."]
+        assert st.follows.letters[0].notes.encode() == "[{\"kind\":\"event\",\"text\":\"Flake hunt finished its turn\",\"who\":\"Flake hunt\",\"subject\":\"pty-worker\"}]"
+        assert st.follows.letters[0].quiet == false
+
+        set_going(mut st, request("POST", "chats/pty-director/messages", "", "pty-worker", ""), std.json.object().finish())
+        assert listed(mut st, "pty-worker") == "200 []null"
+        assert follower(st, "pty-worker") == .Some("pty-director")
+
+        status(mut st, "pty-director", "running")
+        status(mut st, "pty-worker", "running")
+        status(mut st, "pty-worker", "idle")
+        status(mut st, "pty-worker", "running")
+        status(mut st, "pty-worker", "idle")
+        assert st.follows.letters.len() == 1
+        status(mut st, "pty-director", "idle")
+        assert told(st)[1] == "pty-director: Ouijit: while you were busy or away:\n- Flake hunt, chat pty-worker, finished its turn.\n- Flake hunt, chat pty-worker, finished its turn."
+
+        set_going(mut st, request("POST", "chats/pty-worker/messages", "", "pty-terminal", ""), std.json.object().finish())
+        assert told(st)[2] == "pty-director: Ouijit: a terminal set Flake hunt (chat pty-worker) work and follows it now. You won't hear from it again unless you message it."
+        assert follower(st, "pty-worker").is_none()
+        assert listed(mut st, "pty-terminal") == "403 null\"Only a chat follows tasks and chats\""
+        follow(mut st, .Some("pty-worker"), "pty-worker", .None)
+        assert follower(st, "pty-worker").is_none()
+
+        let put = http(mut st, request("PUT", "following/tasks/1", "project=/p/app", "pty-director", "following/tasks/:number"))
+        assert put is .Respond { status: 200, .. }
+        let missing = http(mut st, request("PUT", "following/chats/nope", "", "pty-director", "following/chats/:id"))
+        assert missing is .Respond { status: 404, .. }
+        assert listed(mut st, "pty-director") == "200 [{\"task\":1,\"project\":\"/p/app\",\"name\":\"Fix auth\",\"status\":\"todo\"}]null"
+        assert following_by_chat(st).encode() == "{\"pty-director\":[{\"projectPath\":\"/p/app\",\"taskNumber\":1}]}"
+        task_moved(mut st, "/p/app", 1, "todo", "in_review")
+        assert told(st)[3] == "pty-director: Ouijit: Fix auth (T-1 in app) moved from To do to In review."
+
+        chat_dropped(mut st, "pty-director")
+        task_moved(mut st, "/p/app", 1, "in_review", "in_progress")
+        assert st.follows.letters.len() == 4
+        chat(mut st, "pty-director", "Director", .None, "starting")?
+        status(mut st, "pty-director", "idle")
+        assert told(st)[4] == "pty-director: Ouijit: Fix auth (T-1 in app) moved from In review to In progress."
+
+        chat(mut st, "pty-task", "Fix auth", .Some(1), "running")?
+        assert session_subject(st, "pty-task") == "/p/app#1"
+        ended_unread(mut st, "pty-task", [("pty-director", "Also check the docs.")])
+        ouid.db.tasks.update_status(st.db, "/p/app", 1, "done")?
+        task_moved(mut st, "/p/app", 1, "in_progress", "done")
+        assert told(st)[5] == "pty-director: Ouijit: Fix auth (T-1 in app), chat pty-task, ended before reading your message \"Also check the docs.\". Nothing is working on it. Message it again and it picks up where it left off."
+        assert told(st)[6] == "pty-director: Ouijit: Fix auth (T-1 in app) moved from In progress to Done."
+        assert follower(st, "/p/app#1").is_none()
+
+        assert news_since(st, 2).encode().contains("\"seq\":3")
+        assert reports_to(st, "pty-worker", "pty-director") == false
+        opened_by(mut st, "pty-worker", "pty-director")
+        assert reports_to(st, "pty-worker", "pty-director")
+    }
+}
+
+test "the Overview shows who follows what, and a change goes out as a patch of what differs" {
+    provide { std.sys.Host, std.sys.ProcSys, std.os.Libc, ouid.Posix, ouid.db.Sqlite } {
+        let t = std.r#test.TempDir.with_prefix("ouid-overview")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        let st = state_in(t.path())?
+        chat(mut st, "pty-a", "A", .None, "idle")?
+        chat(mut st, "pty-b", "B", .None, "running")?
+        follow(mut st, .Some("pty-a"), "pty-b", .None)
+        let snapshot = watch(mut st, "lease", true)
+        let part = ouid.field(snapshot, "parts").at_view(0).map { move p => p.to_owned() } ?? std.json.Value.Null
+        assert ouid.field(part, "follows").encode() == "[{\"subject\":\"pty-b\",\"chat\":\"pty-a\"}]"
+        assert items_of(ouid.field(part, "chats")).len() == 2
+        assert renew(mut st, "lease") && !renew(mut st, "other")
+
+        let after = with_field(part, "follows", ouid.list([]))
+        let patch = diff_part(part, after, 7) ?? std.json.Value.Null
+        assert patch.encode() == "{\"host\":\"local\",\"version\":7,\"follows\":[]}"
+        assert diff_part(part, part, 8).is_none()
+        unwatch(mut st, "lease")
+        assert st.follows.leases.len() == 0
+
+        let theirs = with_field(part, "follows", std.json.Value.parse("[{\"subject\":\"automation:nightly\",\"chat\":\"pty-a\"}]")?)
+        let remote = qualify_part("box", "Box", theirs)
+        assert ouid.field(remote, "follows").encode() == "[{\"subject\":\"automation:box:nightly\",\"chat\":\"pty-a\"}]"
+        let version = ouid.field_u64(remote, "version") ?? 0
+        let gone = std.json.Value.parse("{\"host\":\"local\",\"version\":${version + 1},\"chats\":{\"remove\":[\"pty-b\"]},\"automations\":{\"remove\":[\"automation:x\"]}}")?
+        let ours = qualify_patch("box", "Box", gone)
+        assert ouid.field(ouid.field(ours, "automations"), "remove").encode() == "[\"automation:box:x\"]"
+        let applied = apply_to_part(remote, ours) ?? std.json.Value.Null
+        assert items_of(ouid.field(applied, "chats")).len() == 1
+        assert apply_to_part(applied, ours).is_none()
+
+        follow(mut st, .Some("pty-a"), "/p/app#4", .None)
+        let news = std.json.Value.parse("{\"kind\":null,\"text\":\"T-4 there moved.\",\"note\":{\"kind\":\"event\",\"text\":\"moved\"},\"subject\":\"/p/app#4\",\"seq\":3}")?
+        hear_machine_news(mut st, "box", "id:1", news)
+        hear_machine_news(mut st, "box", "id:1", news)
+        assert st.follows.letters.len() == 1 && st.follows.letters[0].text == "Ouijit: T-4 there moved."
+        hear_machine_news(mut st, "box", "id:2", news)
+        assert st.follows.letters.len() == 2
+    }
+}
+
+test "what a conversation could not take yet is there again for the next ouid" {
+    provide { std.sys.Host, std.sys.ProcSys, std.os.Libc, ouid.Posix, ouid.db.Sqlite } {
+        let t = std.r#test.TempDir.with_prefix("ouid-mailbox")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        let st = state_in(t.path())?
+        chat(mut st, "pty-a", "A", .None, "running")?
+        post(mut st, "pty-a", "one", event_note("X", "did one", .None), .None)
+        post(mut st, "pty-a", "two", event_note("X", "did two", .None), .Some(Check { idle: "pty-gone" }))
+        assert st.follows.letters.len() == 0
+
+        let next = state_in(t.path())?
+        chat(mut next, "pty-a", "A", .None, "idle")?
+        start(mut next)
+        assert told(next) == ["pty-a: Ouijit: while you were busy or away:\n- one\n- two"]
+        assert letter([Held { text: "x", note: std.json.Value.Null, check: .None }], 3) == "Ouijit: while you were busy or away:\n- x\n- and 3 earlier, no longer kept"
+    }
+}

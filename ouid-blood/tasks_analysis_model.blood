@@ -1,0 +1,407 @@
+namespace ouid.analysis
+
+// Maps here stand in for JavaScript's, whose insertion order the reads lean on wherever a stable
+// sort meets a tie. So nothing is removed with `Map.remove`, which reorders: `shift_remove` keeps
+// the order, and a re-insert goes to the end, as `delete` then `set` does.
+
+pub const WINDOW_MONTHS: i64 = 12
+pub const COUPLING_MIN_SHARED: u64 = 3
+pub const COUPLING_MIN_DEGREE: f64 = 0.5
+
+/// A commit touching more files than this counts for frequency but not coupling: bulk renames and
+/// format-everything commits would otherwise couple the whole repo.
+priv const COUPLING_COMMIT_FILE_CAP: u64 = 50
+/// Backstop for pathological repos: past this, single-shared pairs are shed.
+priv const COUPLING_COMPACT_LIMIT: u64 = 500000
+
+/// A path can contain any byte but this one, so no side can hide a separator.
+priv const PAIR_SEP: str = "\u{0}"
+
+pub struct Change {
+    pub path: str,
+    pub old_path: Option<str>,
+    pub added: u64,
+    pub deleted: u64,
+}
+
+pub struct Commit {
+    pub at: i64,
+    pub email: str,
+    pub name: str,
+    pub files: Vec<Change>,
+}
+
+pub struct Activity {
+    pub commits: u64,
+    pub by_month: Map<i64, u64>,
+}
+
+pub struct FileStats {
+    pub commits: u64,
+    pub added: u64,
+    pub deleted: u64,
+    pub by_month: Map<i64, u64>,
+}
+
+pub struct Author {
+    pub email: str,
+    pub name: str,
+    pub commits: u64,
+}
+
+pub struct Model {
+    pub files: Map<str, FileStats>,
+    /// Every ancestor directory of every touched path; a commit counts once per directory.
+    pub dirs: Map<str, Activity>,
+    /// Per path, in the order each email first touched it. Email is the identity.
+    pub authors: Map<str, Vec<Author>>,
+    pub couplings: Map<str, u64>,
+    pub dir_couplings: Map<str, u64>,
+    /// path -> the coupling keys it appears in, kept in step with `couplings`.
+    pub pairs_by_path: Map<str, Vec<str>>,
+    pub commits_by_month: Map<i64, u64>,
+    pub commit_count: u64,
+}
+
+pub fn Model.new() -> Model {
+    Model {
+        files: Map.new(),
+        dirs: Map.new(),
+        authors: Map.new(),
+        couplings: Map.new(),
+        dir_couplings: Map.new(),
+        pairs_by_path: Map.new(),
+        commits_by_month: Map.new(),
+        commit_count: 0,
+    }
+}
+
+/// Calendar month as one integer (UTC), so month arithmetic is subtraction.
+pub fn month_index(at_seconds: i64) -> i64 {
+    let day = std.num.clamp(std.i64.div_floor(at_seconds, 86400), std.time.CIVIL_MIN_DAY, std.time.CIVIL_MAX_DAY)
+    let d = std.time.civil_from_days(day)
+    d.year.to_i64() * 12 + d.month.to_i64() - 1
+}
+
+pub fn now_seconds() -> i64 needs { ouid.Os } {
+    std.i64.div_floor(std.sys.Clock.wall().ns, 1000000000)
+}
+
+pub fn pair_key(a: str, b: str) -> str {
+    if a < b { "$a$PAIR_SEP$b" } else { "$b$PAIR_SEP$a" }
+}
+
+pub fn split_pair_key(key: str) -> (str, str) {
+    let cut = key.find(PAIR_SEP) ?? key.len()
+    (key[0..cut].clone(), key[cut + 1..].clone())
+}
+
+pub fn dir_of(p: str) -> str {
+    let .Some(cut) = last_index(p, "/") else { return "" }
+    p[0..cut].clone()
+}
+
+pub fn base_of(p: str) -> str {
+    let .Some(cut) = last_index(p, "/") else { return p.clone() }
+    p[cut + 1..].clone()
+}
+
+/// Every directory above a path, outermost first.
+pub fn ancestor_dirs(p: str) -> Vec<str> {
+    let dirs: Vec<str> = []
+    for i in 0..p.len() {
+        if p.byte(i) == '/' { dirs.push(p[0..i].clone()) }
+    }
+    dirs
+}
+
+pub fn depth_of(dir: str) -> u64 {
+    let depth: u64 = 1
+    for i in 0..dir.len() {
+        if dir.byte(i) == '/' { depth += 1 }
+    }
+    depth
+}
+
+priv fn last_index(s: str, needle: str) -> Option<u64> {
+    let found: Option<u64> = .None
+    let from: u64 = 0
+    while from <= s.len() {
+        let .Some(at) = (try s.find_from(needle, from)).ok() else { break }
+        found = .Some(at)
+        from = at + 1
+    }
+    found
+}
+
+/// Commits newest first, as git prints them with `LOG_FORMAT` and `--numstat`.
+pub fn parse_log(output: str) -> Vec<Commit> {
+    let commits: Vec<Commit> = []
+    for record in output.split("\u{1}") {
+        if record.trim().is_empty() {
+            continue
+        }
+        let lines = record.split("\n")
+        let head = lines[0].split("\u{2}")
+        let sha: str = head.get_cloned(0) ?? ""
+        if sha.is_empty() {
+            continue
+        }
+        let files: Vec<Change> = []
+        for i in 1..lines.len() {
+            let parts = lines[i].split("\t")
+            if parts.len() < 3 {
+                continue
+            }
+            let raw = std.text.join(parts.slice(2, parts.len()), "\t")
+            let (path, old_path) = parse_rename_path(raw)
+            files.push(Change { path, old_path, added: count(parts[0]), deleted: count(parts[1]) })
+        }
+        commits.push(Commit {
+            at: leading_int(head.get_cloned(1) ?? ""),
+            email: head.get_cloned(2) ?? "",
+            name: head.get_cloned(3) ?? "",
+            files,
+        })
+    }
+    commits
+}
+
+/// Binary files report `-`: counted, zero churn.
+priv fn count(n: str) -> u64 {
+    let v = leading_int(n)
+    if v > 0 { v.to_u64() } else { 0 }
+}
+
+/// As `parseInt(s, 10) || 0` reads it.
+priv fn leading_int(s: str) -> i64 {
+    let t = s.trim()
+    let end: u64 = 0
+    if t.len() > 0 && (t.byte(0) == '-' || t.byte(0) == '+') { end = 1 }
+    while end < t.len() && t.byte(end) >= '0' && t.byte(end) <= '9' {
+        end += 1
+    }
+    std.num.parse_i64(t[0..end]) ?? 0
+}
+
+/// numstat's rename notations: `old.ts => new.ts`, and `src/{a => b}/f.ts` for a shared prefix
+/// and suffix, either side of which may be empty and leave a doubled slash to collapse. Matched as
+/// the regex `^(.*)\{(.*) => (.*)\}(.*)$` does, every group greedy.
+pub fn parse_rename_path(raw: str) -> (str, Option<str>) {
+    let brace = last_index(raw, "{")
+    while brace is .Some(b) {
+        let rest: str = raw[b + 1..].clone()
+        let close = last_index(rest, "}")
+        let arrow: Option<u64> = if close is .Some(c) { last_index(rest[0..c], " => ") } else { .None }
+        if close is .Some(c) && arrow is .Some(a) {
+            let pre: str = raw[0..b].clone()
+            let old_mid: str = rest[0..a].clone()
+            let new_mid: str = rest[a + 4..c].clone()
+            let post: str = rest[c + 1..].clone()
+            return (collapse("$pre$new_mid$post"), .Some(collapse("$pre$old_mid$post")))
+        }
+        brace = if b == 0 { .None } else { last_index(raw[0..b], "{") }
+    }
+    let .Some(arrow) = (try raw.find(" => ")).ok() else { return (raw.clone(), .None) }
+    (raw[arrow + 4..].clone(), .Some(raw[0..arrow].clone()))
+}
+
+/// The first `//` only, as `String.replace` with a string pattern.
+priv fn collapse(p: str) -> str {
+    let .Some(at) = (try p.find("//")).ok() else { return p.clone() }
+    "${p[0..at]}${p[at + 1..]}"
+}
+
+/// Commits must arrive oldest first: a rename migrates what its old path has accumulated so far.
+pub fn fold_commits(mut model: Model, commits: Vec<Commit>) {
+    for commit in commits {
+        model.commit_count += 1
+        let month = month_index(commit.at)
+        bump_month(mut model.commits_by_month, month, 1)
+        let paths: Vec<str> = []
+        let dirs: Vec<str> = []
+        for change in commit.files {
+            if change.old_path is .Some(old) && old != change.path {
+                migrate(mut model, old, change.path)
+            }
+            bump_file(mut model, change.path, month, change.added, change.deleted)
+            credit_author(mut model.authors, change.path, commit.email, commit.name)
+            for dir in ancestor_dirs(change.path) {
+                if !dirs.contains(dir) { dirs.push(dir.clone()) }
+            }
+            paths.push(change.path.clone())
+        }
+        for dir in dirs {
+            bump_activity(mut model.dirs, dir, month)
+        }
+        if paths.len() >= 2 && paths.len() <= COUPLING_COMMIT_FILE_CAP {
+            for i in 0..paths.len() {
+                for j in i + 1..paths.len() {
+                    let key = pair_key(paths[i], paths[j])
+                    if !model.couplings.contains(key) {
+                        index(mut model.pairs_by_path, paths[i], key)
+                        index(mut model.pairs_by_path, paths[j], key)
+                    }
+                    bump_count(mut model.couplings, key, 1)
+                }
+            }
+            if model.couplings.len() > COUPLING_COMPACT_LIMIT {
+                compact(mut model)
+            }
+            let file_dirs: Vec<str> = []
+            for p in paths {
+                let d = dir_of(p)
+                if d != "" && !file_dirs.contains(d) { file_dirs.push(d) }
+            }
+            for i in 0..file_dirs.len() {
+                for j in i + 1..file_dirs.len() {
+                    bump_count(mut model.dir_couplings, pair_key(file_dirs[i], file_dirs[j]), 1)
+                }
+            }
+        }
+    }
+}
+
+pub fn bump_month(mut by: Map<i64, u64>, month: i64, n: u64) {
+    let _ = by.update_or_insert(month, { => n }) { v => v += n }
+}
+
+priv fn bump_count(mut into: Map<str, u64>, key: str, n: u64) {
+    let _ = into.update_or_insert(key.clone(), { => n }) { v => v += n }
+}
+
+priv fn bump_activity(mut into: Map<str, Activity>, key: str, month: i64) {
+    let .Some(i) = into.index_of_opt(key) else {
+        let by: Map<i64, u64> = Map.new()
+        by.insert(month, 1)
+        into.insert(key.clone(), Activity { commits: 1, by_month: by })
+        return
+    }
+    let vs = into.values_view_mut()
+    vs[i].commits += 1
+    bump_month(mut vs[i].by_month, month, 1)
+}
+
+priv fn bump_file(mut model: Model, key: str, month: i64, added: u64, deleted: u64) {
+    let .Some(i) = model.files.index_of_opt(key) else {
+        let by: Map<i64, u64> = Map.new()
+        by.insert(month, 1)
+        model.files.insert(key.clone(), FileStats { commits: 1, added, deleted, by_month: by })
+        return
+    }
+    let vs = model.files.values_view_mut()
+    vs[i].commits += 1
+    vs[i].added += added
+    vs[i].deleted += deleted
+    bump_month(mut vs[i].by_month, month, 1)
+}
+
+priv fn credit_author(mut authors: Map<str, Vec<Author>>, p: str, email: str, name: str) {
+    let .Some(i) = authors.index_of_opt(p) else {
+        authors.insert(p.clone(), [Author { email: email.clone(), name: name.clone(), commits: 1 }])
+        return
+    }
+    let vs = authors.values_view_mut()
+    for k in 0..vs[i].len() {
+        if vs[i][k].email == email {
+            vs[i][k].commits += 1
+            vs[i][k].name = name.clone()
+            return
+        }
+    }
+    vs[i].push(Author { email: email.clone(), name: name.clone(), commits: 1 })
+}
+
+priv fn index(mut pairs_by_path: Map<str, Vec<str>>, p: str, key: str) {
+    let .Some(i) = pairs_by_path.index_of_opt(p) else {
+        pairs_by_path.insert(p.clone(), [key.clone()])
+        return
+    }
+    let lists = pairs_by_path.values_view_mut()
+    lists[i].push(key.clone())
+}
+
+priv fn unindex(mut pairs_by_path: Map<str, Vec<str>>, p: str, key: str) {
+    let .Some(keys) = pairs_by_path.get_cloned(p) else { return }
+    let kept: Vec<str> = []
+    for k in keys {
+        if k != key { kept.push(k.clone()) }
+    }
+    if kept.is_empty() {
+        let _ = pairs_by_path.shift_remove(p)
+    } else {
+        let i = pairs_by_path.index_of_opt(p) ?? 0
+        let lists = pairs_by_path.values_view_mut()
+        lists[i] = kept
+    }
+}
+
+/// Carries a renamed file's history to its new path. Directory stats are left alone: they record
+/// where the file lived when each commit landed.
+priv fn migrate(mut model: Model, old_path: str, new_path: str) {
+    let .Some(prev) = model.files.shift_remove(old_path) else { return }
+    if model.files.index_of_opt(new_path) is .Some(i) {
+        let vs = model.files.values_view_mut()
+        vs[i].commits += prev.commits
+        vs[i].added += prev.added
+        vs[i].deleted += prev.deleted
+        let months = prev.by_month.keys_view()
+        let counts = prev.by_month.values_view()
+        for k in 0..months.len() {
+            bump_month(mut vs[i].by_month, months[k], counts[k])
+        }
+    } else {
+        model.files.insert(new_path.clone(), move prev)
+    }
+
+    if model.authors.shift_remove(old_path) is .Some(prev_authors) {
+        if model.authors.index_of_opt(new_path) is .Some(i) {
+            let vs = model.authors.values_view_mut()
+            for a in prev_authors {
+                let merged = for k in 0..vs[i].len() {
+                    if vs[i][k].email == a.email {
+                        vs[i][k].commits += a.commits
+                        break true
+                    }
+                } else {
+                    false
+                }
+                if !merged { vs[i].push(Author { email: a.email.clone(), name: a.name.clone(), commits: a.commits }) }
+            }
+        } else {
+            model.authors.insert(new_path.clone(), move prev_authors)
+        }
+    }
+
+    let .Some(keys) = model.pairs_by_path.shift_remove(old_path) else { return }
+    for key in keys {
+        let .Some(shared) = model.couplings.shift_remove(key) else { continue }
+        let (a, b) = split_pair_key(key)
+        let other: str = if a == old_path { b } else { a }
+        unindex(mut model.pairs_by_path, other, key)
+        if other == new_path {
+            continue
+        }
+        let moved = pair_key(new_path, other)
+        if !model.couplings.contains(moved) {
+            index(mut model.pairs_by_path, new_path, moved)
+            index(mut model.pairs_by_path, other, moved)
+        }
+        bump_count(mut model.couplings, moved, shared)
+    }
+}
+
+priv fn compact(mut model: Model) {
+    let thin: Vec<str> = []
+    let keys = model.couplings.keys_view()
+    let counts = model.couplings.values_view()
+    for i in 0..keys.len() {
+        if counts[i] < COUPLING_MIN_SHARED { thin.push(keys[i].clone()) }
+    }
+    model.couplings.retain { _, shared => shared >= COUPLING_MIN_SHARED }
+    for key in thin {
+        let (a, b) = split_pair_key(key)
+        unindex(mut model.pairs_by_path, a, key)
+        unindex(mut model.pairs_by_path, b, key)
+    }
+}

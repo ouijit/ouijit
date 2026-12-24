@@ -1,0 +1,74 @@
+namespace ouid.db.scripts
+
+pub struct ScriptRow {
+    pub id: str
+    pub project_path: str
+    pub name: str
+    pub command: str
+    pub sort_order: i64
+    pub restart_if_running: bool
+}
+
+/// The `Script` the app and CLI see.
+pub fn ScriptRow.to_json(r: ScriptRow) -> std.json.Value {
+    let o = std.json.object()
+    o.push("id", ouid.text(r.id))
+    o.push("name", ouid.text(r.name))
+    o.push("command", ouid.text(r.command))
+    o.push("sortOrder", ouid.int(r.sort_order))
+    o.push("restartIfRunning", ouid.flag(r.restart_if_running))
+    o.finish()
+}
+
+priv fn from_row(r: ouid.db.Row) -> ScriptRow {
+    ScriptRow {
+        id: r.text("id") ?? ""
+        project_path: r.text("project_path") ?? ""
+        name: r.text("name") ?? ""
+        command: r.text("command") ?? ""
+        sort_order: r.int("sort_order") ?? 0
+        restart_if_running: r.int("restart_if_running") == .Some(1)
+    }
+}
+
+pub fn for_project(db: ouid.db.Db, project_path: str) -> Vec<ScriptRow> needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    let rows: Vec<ScriptRow> = []
+    for r in db.query("SELECT * FROM scripts WHERE project_path = ? ORDER BY sort_order", [.Text(project_path.clone())])? {
+        rows.push(from_row(r))
+    }
+    rows
+}
+
+/// Saves a script, new ones after the project's last, and adds the project if it is not yet known.
+pub fn save(db: ouid.db.Db, project_path: str, name: str, command: str, id: Option<str>, restart_if_running: bool) -> ScriptRow needs { ouid.db.Sqlite, std.sys.Random } fails { ouid.db.DbError, std.os.Errno } {
+    ouid.db.projects.ensure(db, project_path)?
+    let script_id = if id is .Some(given) { given.clone() } else { std.Uuid.v4()?.text() }
+    let max = db.get("SELECT MAX(sort_order) as max_order FROM scripts WHERE project_path = ?", [.Text(project_path.clone())])?
+    let next: i64 = if max is .Some(row) && row.int("max_order") is .Some(n) { n + 1 } else { 0 }
+    let _ = db.run(
+        "INSERT INTO scripts (id, project_path, name, command, sort_order, restart_if_running) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET name = excluded.name, command = excluded.command, restart_if_running = excluded.restart_if_running",
+        [
+            .Text(script_id.clone()),
+            .Text(project_path.clone()),
+            .Text(name.clone()),
+            .Text(command.clone()),
+            .Int(next),
+            .Int(if restart_if_running { 1 } else { 0 }),
+        ],
+    )?
+    let saved = db.get("SELECT * FROM scripts WHERE id = ?", [.Text(script_id)])?
+    let .Some(row) = saved else { fail ouid.db.DbError { code: 0, message: "script vanished after saving" } }
+    from_row(row)
+}
+
+pub fn delete(db: ouid.db.Db, project_path: str, id: str) needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    let _ = db.run("DELETE FROM scripts WHERE id = ? AND project_path = ?", [.Text(id.clone()), .Text(project_path.clone())])?
+}
+
+pub fn reorder(db: ouid.db.Db, project_path: str, ids: Vec<str>) needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    db.transaction() {
+        for i in 0..ids.len() {
+            let _ = db.run("UPDATE scripts SET sort_order = ? WHERE id = ? AND project_path = ?", [.Int(i.to_i64()), .Text(ids[i].clone()), .Text(project_path.clone())])?
+        }
+    }?
+}

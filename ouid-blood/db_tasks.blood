@@ -1,0 +1,401 @@
+namespace ouid.db.tasks
+
+/// A trashed task keeps its row, with `trashed_at` set; everything but the
+/// trash reads only the live ones.
+priv const LIVE: str = "trashed_at IS NULL"
+
+/// `new Date().toISOString()` as today's ouid writes it, in UTC to the millisecond.
+priv const NOW_ISO: str = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')"
+
+pub struct TaskRow {
+    pub id: i64
+    pub project_path: str
+    pub task_number: i64
+    pub name: str
+    pub status: str
+    pub prompt: Option<str>
+    pub branch: Option<str>
+    pub worktree_path: Option<str>
+    pub merge_target: Option<str>
+    pub sort_order: i64
+    pub created_at: str
+    pub closed_at: Option<str>
+    pub parent_task_number: Option<i64>
+    pub github_pr_number: Option<i64>
+    pub github_issue_number: Option<i64>
+    pub linear_issue_id: Option<str>
+    pub linear_issue_identifier: Option<str>
+    pub suggested_branch: Option<str>
+    pub surface: Option<str>
+    /// JSON: ref name to the SHA it held.
+    pub protected_refs: Option<str>
+    pub trashed_at: Option<str>
+    pub trashed_changes: Option<str>
+    pub created_by_run: Option<str>
+    pub started_by_run: Option<str>
+}
+
+pub struct NewTask {
+    pub status: str = "in_progress"
+    pub branch: Option<str> = .None
+    pub merge_target: Option<str> = .None
+    pub prompt: Option<str> = .None
+    pub worktree_path: Option<str> = .None
+    pub created_at: Option<str> = .None
+    pub parent_task_number: Option<i64> = .None
+    pub github_pr_number: Option<i64> = .None
+    pub github_issue_number: Option<i64> = .None
+    pub linear_issue_id: Option<str> = .None
+    pub linear_issue_identifier: Option<str> = .None
+    pub suggested_branch: Option<str> = .None
+}
+
+priv fn from_row(r: ouid.db.Row) -> TaskRow {
+    TaskRow {
+        id: r.int("id") ?? 0
+        project_path: r.text("project_path") ?? ""
+        task_number: r.int("task_number") ?? 0
+        name: r.text("name") ?? ""
+        status: r.text("status") ?? ""
+        prompt: r.text("prompt")
+        branch: r.text("branch")
+        worktree_path: r.text("worktree_path")
+        merge_target: r.text("merge_target")
+        sort_order: r.int("sort_order") ?? 0
+        created_at: r.text("created_at") ?? ""
+        closed_at: r.text("closed_at")
+        parent_task_number: r.int("parent_task_number")
+        github_pr_number: r.int("github_pr_number")
+        github_issue_number: r.int("github_issue_number")
+        linear_issue_id: r.text("linear_issue_id")
+        linear_issue_identifier: r.text("linear_issue_identifier")
+        suggested_branch: r.text("suggested_branch")
+        surface: r.text("surface")
+        protected_refs: r.text("protected_refs")
+        trashed_at: r.text("trashed_at")
+        trashed_changes: r.text("trashed_changes")
+        created_by_run: r.text("created_by_run")
+        started_by_run: r.text("started_by_run")
+    }
+}
+
+priv fn rows(db: ouid.db.Db, sql: str, params: [ouid.db.Sql]) -> Vec<TaskRow> needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    let found: Vec<TaskRow> = []
+    for r in db.query(sql, params)? {
+        found.push(from_row(r))
+    }
+    found
+}
+
+priv fn one(db: ouid.db.Db, sql: str, params: [ouid.db.Sql]) -> Option<TaskRow> needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    let r = db.get(sql, params)?
+    if r is .Some(row) { .Some(from_row(row)) } else { .None }
+}
+
+priv fn int_or_null(n: Option<i64>) -> ouid.db.Sql {
+    if n is .Some(v) { .Int(v) } else { .Null }
+}
+
+/// A project's live tasks in board order: by column, then place in it, then age.
+pub fn board(db: ouid.db.Db, project_path: str) -> Vec<TaskRow> needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    rows(
+        db,
+        "SELECT * FROM tasks WHERE project_path = ? AND $LIVE ORDER BY CASE status WHEN 'todo' THEN 0 WHEN 'in_progress' THEN 1 WHEN 'in_review' THEN 2 ELSE 3 END, sort_order, created_at, id",
+        [.Text(project_path.clone())],
+    )?
+}
+
+pub fn all_for_project(db: ouid.db.Db, project_path: str) -> Vec<TaskRow> needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    rows(db, "SELECT * FROM tasks WHERE project_path = ? AND $LIVE ORDER BY sort_order, id", [.Text(project_path.clone())])?
+}
+
+pub fn trashed(db: ouid.db.Db) -> Vec<TaskRow> needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    rows(db, "SELECT * FROM tasks WHERE trashed_at IS NOT NULL ORDER BY trashed_at DESC", [])?
+}
+
+/// Every task's description in a project, trashed ones included: a trashed task still holds its attachments.
+pub fn all_prompts(db: ouid.db.Db, project_path: str) -> Vec<Option<str>> needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    let prompts: Vec<Option<str>> = []
+    for r in db.query("SELECT prompt FROM tasks WHERE project_path = ?", [.Text(project_path.clone())])? {
+        prompts.push(r.text("prompt"))
+    }
+    prompts
+}
+
+pub fn by_branch(db: ouid.db.Db, project_path: str, branch: str) -> Option<TaskRow> needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    one(db, "SELECT * FROM tasks WHERE project_path = ? AND branch = ? AND $LIVE", [.Text(project_path.clone()), .Text(branch.clone())])?
+}
+
+/// The task whose worktree is `dir` or holds it.
+pub fn by_worktree_dir(db: ouid.db.Db, dir: str) -> Option<TaskRow> needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    one(
+        db,
+        "SELECT * FROM tasks WHERE $LIVE AND (worktree_path = ? OR substr(?, 1, length(worktree_path) + 1) = worktree_path || '/')",
+        [.Text(dir.clone()), .Text(dir.clone())],
+    )?
+}
+
+pub fn by_number(db: ouid.db.Db, project_path: str, task_number: i64) -> Option<TaskRow> needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    one(db, "SELECT * FROM tasks WHERE project_path = ? AND task_number = ? AND $LIVE", [.Text(project_path.clone()), .Int(task_number)])?
+}
+
+/// Live or trashed.
+pub fn any_by_number(db: ouid.db.Db, project_path: str, task_number: i64) -> Option<TaskRow> needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    one(db, "SELECT * FROM tasks WHERE project_path = ? AND task_number = ?", [.Text(project_path.clone()), .Int(task_number)])?
+}
+
+pub fn trash(db: ouid.db.Db, project_path: str, task_number: i64, at: str, changes: Option<str>) needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    let _ = db.run(
+        "UPDATE tasks SET trashed_at = ?, trashed_changes = ? WHERE project_path = ? AND task_number = ?",
+        [.Text(at.clone()), ouid.db.Sql.text_or_null(changes), .Text(project_path.clone()), .Int(task_number)],
+    )?
+}
+
+/// Back at the end of the column it left.
+pub fn restore(db: ouid.db.Db, project_path: str, task_number: i64) needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    db.transaction() {
+        if any_by_number(db, project_path, task_number)? is .Some(row) {
+            let next = next_place(db, "project_path = ? AND status = ? AND $LIVE", [.Text(project_path.clone()), .Text(row.status.clone())])?
+            let _ = db.run("UPDATE tasks SET trashed_at = NULL, trashed_changes = NULL, sort_order = ? WHERE id = ?", [.Int(next), .Int(row.id)])?
+        }
+    }?
+}
+
+priv fn next_place(db: ouid.db.Db, filter: str, params: [ouid.db.Sql]) -> i64 needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    let r = db.get("SELECT MAX(sort_order) AS max_order FROM tasks WHERE $filter", params)?
+    if r is .Some(row) && row.int("max_order") is .Some(m) { m + 1 } else { 0 }
+}
+
+pub fn next_task_number(db: ouid.db.Db, project_path: str) -> i64 needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    let r = db.get("SELECT next_task_number FROM project_counters WHERE project_path = ?", [.Text(project_path.clone())])?
+    if r is .Some(row) { row.int("next_task_number") ?? 1 } else { 1 }
+}
+
+/// Creates the task at the end of its column, adding the project if it is not
+/// yet known. A task already holding the number, live or trashed, is returned
+/// rather than replaced.
+pub fn create(db: ouid.db.Db, project_path: str, task_number: i64, name: str, task: NewTask) -> TaskRow needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    ouid.db.projects.ensure(db, project_path)?
+    if any_by_number(db, project_path, task_number)? is .Some(existing) { return existing }
+    db.transaction() {
+        let place = next_place(db, "project_path = ? AND status = ?", [.Text(project_path.clone()), .Text(task.status.clone())])?
+        let _ = db.run(
+            "INSERT INTO tasks (project_path, task_number, name, status, prompt, branch, worktree_path, merge_target, sort_order, created_at, parent_task_number, github_pr_number, github_issue_number, linear_issue_id, linear_issue_identifier, suggested_branch) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, $NOW_ISO), ?, ?, ?, ?, ?, ?)",
+            [
+                .Text(project_path.clone()),
+                .Int(task_number),
+                .Text(name.clone()),
+                .Text(task.status.clone()),
+                ouid.db.Sql.text_or_null(task.prompt),
+                ouid.db.Sql.text_or_null(task.branch),
+                ouid.db.Sql.text_or_null(task.worktree_path),
+                ouid.db.Sql.text_or_null(task.merge_target),
+                .Int(place),
+                ouid.db.Sql.text_or_null(task.created_at),
+                int_or_null(task.parent_task_number),
+                int_or_null(task.github_pr_number),
+                int_or_null(task.github_issue_number),
+                ouid.db.Sql.text_or_null(task.linear_issue_id),
+                ouid.db.Sql.text_or_null(task.linear_issue_identifier),
+                ouid.db.Sql.text_or_null(task.suggested_branch),
+            ],
+        )?
+        let _ = db.run(
+            "UPDATE project_counters SET next_task_number = MAX(next_task_number, ? + 1) WHERE project_path = ?",
+            [.Int(task_number), .Text(project_path.clone())],
+        )?
+    }?
+    let created = by_number(db, project_path, task_number)?
+    let .Some(row) = created else { fail ouid.db.DbError { code: 0, message: "task vanished after creating it" } }
+    row
+}
+
+/// Renumbers a column's tasks from zero, leaving `task_number` out of it.
+priv fn close_up(db: ouid.db.Db, project_path: str, status: str, task_number: i64) needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    let column = db.query(
+        "SELECT id FROM tasks WHERE project_path = ? AND status = ? AND task_number != ? ORDER BY sort_order, id",
+        [.Text(project_path.clone()), .Text(status.clone()), .Int(task_number)],
+    )?
+    for i in 0..column.len() {
+        let _ = db.run("UPDATE tasks SET sort_order = ? WHERE id = ?", [.Int(i.to_i64()), .Int(column[i].int("id") ?? 0)])?
+    }
+}
+
+/// Moves the task to the end of `status`'s column and closes up the one it
+/// left. A task moved to done records when.
+pub fn update_status(db: ouid.db.Db, project_path: str, task_number: i64, status: str) needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    db.transaction() {
+        let found = by_number(db, project_path, task_number)?
+        let .Some(task) = found else { return }
+        let closed_at = if status == "done" { "$NOW_ISO" } else { "NULL" }
+        if task.status != status {
+            let place = next_place(
+                db,
+                "project_path = ? AND status = ? AND task_number != ?",
+                [.Text(project_path.clone()), .Text(status.clone()), .Int(task_number)],
+            )?
+            let _ = db.run("UPDATE tasks SET status = ?, closed_at = $closed_at, sort_order = ? WHERE id = ?", [.Text(status.clone()), .Int(place), .Int(task.id)])?
+            close_up(db, project_path, task.status, task_number)?
+        } else {
+            let _ = db.run("UPDATE tasks SET status = ?, closed_at = $closed_at WHERE id = ?", [.Text(status.clone()), .Int(task.id)])?
+        }
+    }?
+}
+
+/// Puts the task at `target_index` in `status`'s column, renumbering the
+/// column, and closes up the one it left.
+pub fn reorder(db: ouid.db.Db, project_path: str, task_number: i64, status: str, target_index: i64) needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    db.transaction() {
+        let found = by_number(db, project_path, task_number)?
+        let .Some(task) = found else { return }
+        let closed_at = if status == "done" { "$NOW_ISO" } else if task.status == "done" { "NULL" } else { "closed_at" }
+        let column = db.query(
+            "SELECT id FROM tasks WHERE project_path = ? AND status = ? AND task_number != ? ORDER BY sort_order, id",
+            [.Text(project_path.clone()), .Text(status.clone()), .Int(task_number)],
+        )?
+        let at = std.num.clamp(target_index, 0, column.len().to_i64()).to_u64()
+        let ids: Vec<i64> = []
+        for i in 0..column.len() {
+            if i == at { ids.push(task.id) }
+            ids.push(column[i].int("id") ?? 0)
+        }
+        if at == column.len() { ids.push(task.id) }
+        for i in 0..ids.len() {
+            let _ = db.run("UPDATE tasks SET sort_order = ? WHERE id = ?", [.Int(i.to_i64()), .Int(ids[i])])?
+        }
+        let _ = db.run("UPDATE tasks SET status = ?, closed_at = $closed_at WHERE id = ?", [.Text(status.clone()), .Int(task.id)])?
+        if task.status != status {
+            close_up(db, project_path, task.status, task_number)?
+        }
+    }?
+}
+
+priv fn set_column(db: ouid.db.Db, project_path: str, task_number: i64, column: str, move value: ouid.db.Sql) needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    let _ = db.run("UPDATE tasks SET $column = ? WHERE project_path = ? AND task_number = ?", [value, .Text(project_path.clone()), .Int(task_number)])?
+}
+
+pub fn update_branch(db: ouid.db.Db, project_path: str, task_number: i64, branch: str) needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    set_column(db, project_path, task_number, "branch", .Text(branch.clone()))?
+}
+
+pub fn update_worktree_path(db: ouid.db.Db, project_path: str, task_number: i64, worktree_path: str) needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    set_column(db, project_path, task_number, "worktree_path", .Text(worktree_path.clone()))?
+}
+
+pub fn update_protected_refs(db: ouid.db.Db, project_path: str, task_number: i64, refs_json: str) needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    set_column(db, project_path, task_number, "protected_refs", .Text(refs_json.clone()))?
+}
+
+/// Records the automation run that created (`created`) or started (`started`) the task.
+pub fn set_run(db: ouid.db.Db, project_path: str, task_number: i64, how: str, run_id: str) needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    let column = if how == "created" { "created_by_run" } else { "started_by_run" }
+    set_column(db, project_path, task_number, column, .Text(run_id.clone()))?
+}
+
+pub fn update_surface(db: ouid.db.Db, project_path: str, task_number: i64, surface: str) needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    set_column(db, project_path, task_number, "surface", .Text(surface.clone()))?
+}
+
+pub fn update_merge_target(db: ouid.db.Db, project_path: str, task_number: i64, merge_target: Option<str>) needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    set_column(db, project_path, task_number, "merge_target", ouid.db.Sql.text_or_null(merge_target))?
+}
+
+pub fn update_parent_task_number(db: ouid.db.Db, project_path: str, task_number: i64, parent: Option<i64>) needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    set_column(db, project_path, task_number, "parent_task_number", int_or_null(parent))?
+}
+
+pub fn update_github_pr_number(db: ouid.db.Db, project_path: str, task_number: i64, pr_number: i64) needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    set_column(db, project_path, task_number, "github_pr_number", .Int(pr_number))?
+}
+
+/// Links the pull request only if the task has none and no live task in the
+/// project has this one, in one statement, so a caller that decided to claim
+/// after a slow network read cannot overwrite a link made in the meantime.
+pub fn claim_github_pr_number(db: ouid.db.Db, project_path: str, task_number: i64, pr_number: i64) -> bool needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    let result = db.run(
+        "UPDATE tasks SET github_pr_number = ? WHERE project_path = ? AND task_number = ? AND github_pr_number IS NULL AND NOT EXISTS (SELECT 1 FROM tasks WHERE project_path = ? AND github_pr_number = ? AND $LIVE)",
+        [.Int(pr_number), .Text(project_path.clone()), .Int(task_number), .Text(project_path.clone()), .Int(pr_number)],
+    )?
+    result.changes > 0
+}
+
+pub fn update_github_issue_number(db: ouid.db.Db, project_path: str, task_number: i64, issue_number: Option<i64>) needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    set_column(db, project_path, task_number, "github_issue_number", int_or_null(issue_number))?
+}
+
+pub struct LinearIssue {
+    pub id: str
+    pub identifier: str
+    pub suggested_branch: Option<str> = .None
+}
+
+/// All three move together: an identifier without its id names nothing.
+pub fn update_linear_issue(db: ouid.db.Db, project_path: str, task_number: i64, issue: Option<LinearIssue>) needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    let values: [ouid.db.Sql; 3] = match issue {
+        .Some(i) => [.Text(i.id.clone()), .Text(i.identifier.clone()), ouid.db.Sql.text_or_null(i.suggested_branch)],
+        .None => [.Null, .Null, .Null],
+    }
+    let _ = db.run(
+        "UPDATE tasks SET linear_issue_id = ?, linear_issue_identifier = ?, suggested_branch = ? WHERE project_path = ? AND task_number = ?",
+        [values[0].clone(), values[1].clone(), values[2].clone(), .Text(project_path.clone()), .Int(task_number)],
+    )?
+}
+
+pub fn update_name(db: ouid.db.Db, project_path: str, task_number: i64, name: str) needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    set_column(db, project_path, task_number, "name", .Text(name.clone()))?
+}
+
+pub fn update_prompt(db: ouid.db.Db, project_path: str, task_number: i64, prompt: Option<str>) needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    set_column(db, project_path, task_number, "prompt", ouid.db.Sql.text_or_null(prompt))?
+}
+
+pub fn clear_parent_references(db: ouid.db.Db, project_path: str, parent: i64) needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    let _ = db.run(
+        "UPDATE tasks SET parent_task_number = NULL, merge_target = NULL WHERE project_path = ? AND parent_task_number = ?",
+        [.Text(project_path.clone()), .Int(parent)],
+    )?
+}
+
+pub fn delete(db: ouid.db.Db, project_path: str, task_number: i64) needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    let _ = db.run("DELETE FROM tasks WHERE project_path = ? AND task_number = ?", [.Text(project_path.clone()), .Int(task_number)])?
+}
+
+priv fn put(mut keys: buf<str>, mut values: buf<std.json.Value>, key: str, move value: std.json.Value) {
+    keys.push(key.clone())
+    values.push(value)
+}
+
+priv fn put_text(mut keys: buf<str>, mut values: buf<std.json.Value>, key: str, value: Option<str>) {
+    if value is .Some(s) && !s.is_empty() { put(mut keys, mut values, key, .Str { value: s.clone() }) }
+}
+
+priv fn put_int(mut keys: buf<str>, mut values: buf<std.json.Value>, key: str, value: Option<i64>) {
+    if value is .Some(n) { put(mut keys, mut values, key, std.json.Value.from_i64(n)) }
+}
+
+/// The task as clients see it (`TaskMetadata` in `src/taskTypes.ts`): empty
+/// text and absent links are left out rather than sent as null.
+pub fn TaskRow.to_json(t: TaskRow) -> std.json.Value {
+    let keys: buf<str> = std.buf.new()
+    let values: buf<std.json.Value> = std.buf.new()
+    put(mut keys, mut values, "taskNumber", std.json.Value.from_i64(t.task_number))
+    put(mut keys, mut values, "name", .Str { value: t.name.clone() })
+    put(mut keys, mut values, "status", .Str { value: t.status.clone() })
+    put(mut keys, mut values, "createdAt", .Str { value: t.created_at.clone() })
+    put(mut keys, mut values, "order", std.json.Value.from_i64(t.sort_order))
+    put_text(mut keys, mut values, "branch", t.branch)
+    put_text(mut keys, mut values, "closedAt", t.closed_at)
+    put_text(mut keys, mut values, "worktreePath", t.worktree_path)
+    put_text(mut keys, mut values, "mergeTarget", t.merge_target)
+    put_text(mut keys, mut values, "prompt", t.prompt)
+    put_int(mut keys, mut values, "parentTaskNumber", t.parent_task_number)
+    put_int(mut keys, mut values, "githubPrNumber", t.github_pr_number)
+    put_int(mut keys, mut values, "githubIssueNumber", t.github_issue_number)
+    put_text(mut keys, mut values, "linearIssueId", t.linear_issue_id)
+    put_text(mut keys, mut values, "linearIssueIdentifier", t.linear_issue_identifier)
+    put_text(mut keys, mut values, "suggestedBranch", t.suggested_branch)
+    put_text(mut keys, mut values, "surface", t.surface)
+    put_text(mut keys, mut values, "createdByRun", t.created_by_run)
+    put_text(mut keys, mut values, "startedByRun", t.started_by_run)
+    .Object { keys: move keys, values: move values }
+}

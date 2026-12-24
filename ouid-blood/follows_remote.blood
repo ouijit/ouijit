@@ -1,0 +1,271 @@
+namespace ouid.follows
+
+// Tasks and chats on a machine this one is connected to, as `findTask` and `findChat` in
+// `src/chat/lookup.ts` read them: a GET forwarded to that machine's ouid, answered later. What
+// came back is kept, so news about the subject can name it without asking again.
+
+/// What a machine answered for a task or chat: a task's row, or a chat's `info`.
+pub enum Found {
+    Here { value: std.json.Value },
+    Missing,
+    Unreachable,
+}
+
+/// What to do once a machine has answered.
+pub enum Then {
+    Following { gather: u64 },
+    FollowTask { call: ouid.HttpCall, caller: str, subject: str, number: i64 },
+    FollowChat { call: ouid.HttpCall, caller: str, id: str },
+    SetGoing { caller: str, id: str, forward: Option<ForwardLater> },
+}
+
+/// A call to a chat on a machine, held until that chat is followed.
+pub struct ForwardLater {
+    pub host: str,
+    pub req: ouid.Request,
+}
+
+/// `chat following` while what it lists on machines is being asked for.
+pub struct Gather {
+    pub call: ouid.HttpCall,
+    pub conversation: str,
+    pub waiting: u64,
+    pub found: Map<str, Found>,
+}
+
+pub struct Elsewhere {
+    pub known: Map<str, std.json.Value>,
+    pub asked: Map<u64, Then>,
+    pub gathers: Map<u64, Gather>,
+    pub next: u64,
+}
+
+pub fn Elsewhere.new() -> Elsewhere {
+    Elsewhere { known: Map.new(), asked: Map.new(), gathers: Map.new(), next: 1 }
+}
+
+/// The machine a task key's project or a chat id is on.
+pub fn machine_of(st: ouid.State, subject: str) -> Option<str> {
+    let named = match task_of_key(subject) {
+        .Some(t) => t.project_path,
+        .None => subject.clone(),
+    }
+    ouid.machines.machine_named(st, [ouid.text(named)])
+}
+
+/// What was last heard of a task or chat on a machine.
+pub fn known_elsewhere(st: ouid.State, subject: str) -> Option<std.json.Value> {
+    st.follows.elsewhere.known.get_view(subject.clone()).map { move v => v.to_owned() }
+}
+
+/// Asks the machine about `subject`; false when it cannot be asked.
+priv fn ask(mut st: ouid.State, host: str, subject: str, move then: Then) -> bool needs { ouid.Os } {
+    let call = std.json.object()
+    call.push("method", ouid.text("GET"))
+    match task_of_key(subject) {
+        .Some(t) => {
+            call.push("segments", ouid.texts(["tasks", "${t.task_number}"]))
+            call.push("query", ouid.list([ouid.texts(["project", t.project_path])]))
+        },
+        .None => {
+            call.push("segments", ouid.texts(["chats", subject.clone()]))
+            call.push("query", ouid.list([]))
+        },
+    }
+    call.push("body", std.json.object().finish())
+    let n = st.follows.elsewhere.next
+    st.follows.elsewhere.next += 1
+    let args = ouid.list([ouid.machines.to_remote(host, call.finish())])
+    if !ouid.machines.remote_call(mut st, host, "ouid:api", args, ouid.machines.Purpose.Follows { what: "lookup\t$n\t$subject" }) {
+        return false
+    }
+    st.follows.elsewhere.asked.insert(n, move then)
+    true
+}
+
+/// A machine's answer to `ask`, its paths already made local.
+pub fn looked_up(mut st: ouid.State, what: str, ok: bool, value: std.json.Value) needs { ouid.Os } {
+    let parts = what.split("\t")
+    if parts.len() < 3 {
+        return
+    }
+    let n = std.num.parse_u64(parts[1]) ?? 0
+    let subject = parts[2].clone()
+    let .Some(then) = st.follows.elsewhere.asked.remove(n) else { return }
+    let status = ouid.field_u64(value, "status") ?? 0
+    let data = ouid.field(ouid.field(value, "data"), "data")
+    let found = if !ok || (status != 200 && status != 404) {
+        Found.Unreachable
+    } else if status == 404 || data.is_null() {
+        Found.Missing
+    } else if task_of_key(subject).is_some() {
+        Found.Here { value: data }
+    } else {
+        Found.Here { value: ouid.field(data, "info") }
+    }
+    match found {
+        .Here { value } => st.follows.elsewhere.known.insert(subject.clone(), value.clone()),
+        .Missing => { st.follows.elsewhere.known.remove(subject.clone()); () },
+        .Unreachable => (),
+    }
+    then_do(mut st, then, subject, found)
+}
+
+priv fn then_do(mut st: ouid.State, move then: Then, subject: str, move found: Found) needs { ouid.Os } {
+    match move then {
+        .Following { gather } => {
+            let .Some(g) = st.follows.elsewhere.gathers.remove(gather) else { return }
+            g.found.insert(subject.clone(), move found)
+            g.waiting -= 1
+            if g.waiting > 0 {
+                st.follows.elsewhere.gathers.insert(gather, move g)
+                return
+            }
+            let listed = following_with(mut st, g.conversation, g.found)
+            st.respond(g.call, 200, ouid.object1("data", listed))
+        },
+        .FollowTask { call, caller, subject, number } => match found {
+            .Here { .. } => {
+                follow(mut st, .Some(caller), subject, .None)
+                st.respond(call, 200, ouid.object1("data", ouid.object1("success", ouid.flag(true))))
+            },
+            .Missing => st.respond(call, 404, ouid.object1("error", ouid.text("Task $number not found"))),
+            .Unreachable => st.respond(call, 500, ouid.object1("error", ouid.text("${machine_of(st, subject) ?? "The machine"} is not connected"))),
+        },
+        .FollowChat { call, caller, id } => match found {
+            .Here { value } => {
+                let to = if task_of_info(value) is .Some(t) { task_key(t.project_path, t.task_number) } else { id.clone() }
+                follow(mut st, .Some(caller), to, .None)
+                st.respond(call, 200, ouid.object1("data", ouid.object1("success", ouid.flag(true))))
+            },
+            .Missing => st.respond(call, 404, ouid.object1("error", ouid.text("No chat or automation $id"))),
+            .Unreachable => st.respond(call, 500, ouid.object1("error", ouid.text("${machine_of(st, id) ?? "The machine"} is not connected"))),
+        },
+        .SetGoing { caller, id, forward } => {
+            if found is .Here { value } {
+                let to = if task_of_info(value) is .Some(t) { task_key(t.project_path, t.task_number) } else { id.clone() }
+                follow(mut st, .Some(caller), to, .None)
+            }
+            if forward is .Some(f) {
+                ouid.machines.forward_api(mut st, f.host, f.req)
+            }
+        },
+    }
+}
+
+/// `chat following`, answered now when nothing it follows is on a machine.
+pub fn following_reply(mut st: ouid.State, req: ouid.Request, conversation: str) -> ouid.HttpReply needs { ouid.Os } {
+    let gather = st.follows.elsewhere.next
+    st.follows.elsewhere.next += 1
+    let g = Gather { call: req.call, conversation: conversation.clone(), waiting: 0, found: Map.new() }
+    let subjects = ouid.db.chat_subscriptions.following(st.db, conversation) ?? []
+    let elsewhere: Vec<(str, str)> = []
+    for subject in subjects {
+        if automation_of_key(subject).is_none() && machine_of(st, subject) is .Some(host) {
+            elsewhere.push((subject.clone(), host))
+        }
+    }
+    if elsewhere.len() == 0 {
+        return ouid.data(following_with(mut st, conversation, Map.new()))
+    }
+    g.waiting = elsewhere.len()
+    st.follows.elsewhere.gathers.insert(gather, move g)
+    for (subject, host) in elsewhere {
+        if !ask(mut st, host, subject, Then.Following { gather }) {
+            then_do(mut st, Then.Following { gather }, subject, Found.Unreachable)
+        }
+    }
+    .Later
+}
+
+/// `PUT following/tasks/:number` for a task on a machine.
+pub fn follow_task_elsewhere(mut st: ouid.State, req: ouid.Request, caller: str, host: str, subject: str, number: i64) -> ouid.HttpReply needs { ouid.Os } {
+    if ask(mut st, host, subject, Then.FollowTask { call: req.call, caller: caller.clone(), subject: subject.clone(), number }) {
+        return .Later
+    }
+    ouid.http_error(500, "$host is not connected")
+}
+
+/// `PUT following/chats/:id` for a chat on a machine.
+pub fn follow_chat_elsewhere(mut st: ouid.State, req: ouid.Request, caller: str, host: str, id: str) -> ouid.HttpReply needs { ouid.Os } {
+    if ask(mut st, host, id, Then.FollowChat { call: req.call, caller: caller.clone(), id: id.clone() }) {
+        return .Later
+    }
+    ouid.http_error(500, "$host is not connected")
+}
+
+/// Before a call goes to the machine it names: Chat's own move of a task there is quiet, and a chat
+/// messaged there is followed before the message goes, since its agent can answer before the call
+/// returns. True when the call is held until that chat has been looked up.
+pub fn before_elsewhere(mut st: ouid.State, host: str, req: ouid.Request) -> bool needs { ouid.Os } {
+    let caller = req.auth.session.clone()
+    if quiet_task(st, req) is .Some(t) {
+        begin_quiet_move(mut st, t.project_path, t.task_number)
+    }
+    let s = req.segments.clone()
+    if !req.auth.host || caller.len() == 0 || req.method != "POST" || s.len() != 3 || s[0] != "chats" || s[2] != "messages" {
+        return false
+    }
+    if reports_to(st, caller, s[1]) {
+        return false
+    }
+    if chat_subject(st, s[1]) is .Some(subject) {
+        follow(mut st, .Some(caller), subject, .None)
+        return false
+    }
+    ask(mut st, host, s[1], Then.SetGoing { caller, id: s[1].clone(), forward: .Some(ForwardLater { host: host.clone(), req: req.clone() }) })
+}
+
+/// After a machine has answered a call this one sent on: what it set going is followed, and a
+/// chat it messaged there shows in the Overview as a message from the caller.
+pub fn after_elsewhere(mut st: ouid.State, host: str, req: ouid.Request, status: u64, data: std.json.Value) needs { ouid.Os } {
+    if quiet_task(st, req) is .Some(t) {
+        end_quiet_move(mut st, t.project_path, t.task_number)
+    }
+    let caller = req.auth.session.clone()
+    if status != 200 || caller.len() == 0 {
+        return
+    }
+    let s = req.segments.clone()
+    if req.method == "POST" && s.len() >= 2 && s[0] == "tasks" && (s[1] == "start" || (s.len() == 3 && s[2] == "start")) {
+        let task = ouid.field(data, "task")
+        if ouid.field_bool(data, "success") == .Some(true) && ouid.field(task, "taskNumber").as_i64() is .Some(n) {
+            let subject = task_key(req.query_value("project") ?? "", n)
+            st.follows.elsewhere.known.insert(subject.clone(), task.clone())
+            follow(mut st, .Some(caller), subject, .None)
+        }
+        return
+    }
+    if req.method != "POST" || s.len() == 0 || s[0] != "chats" {
+        return
+    }
+    let opened = if s.len() == 1 { ouid.field_str(data, "sessionId") ?? "" } else { "" }
+    let messaged = if s.len() == 3 && s[2] == "messages" { s[1].clone() } else { "" }
+    let id = if opened.len() > 0 { opened.clone() } else { messaged.clone() }
+    if id.len() > 0 && !(messaged.len() > 0 && reports_to(st, caller, messaged)) {
+        match chat_subject(st, id) {
+            .Some(subject) => follow(mut st, .Some(caller.clone()), subject, .None),
+            .None => { let _ = ask(mut st, host, id, Then.SetGoing { caller: caller.clone(), id: id.clone(), forward: .None }) },
+        }
+    }
+    let prompted = s.len() == 1 && (ouid.field_str(req.body, "prompt") ?? "").trim().len() > 0
+    let reached = if messaged.len() > 0 { messaged } else if prompted { opened } else { "" }
+    if reached.len() > 0 {
+        let at = now_ms()
+        let m = std.json.object()
+        m.push("id", ouid.text("$at:$caller:$reached"))
+        m.push("from", ouid.text(caller))
+        m.push("to", ouid.text(reached))
+        m.push("at", ouid.number(at))
+        st.push("orchestration:message", [m.finish()])
+    }
+}
+
+priv fn quiet_task(st: ouid.State, req: ouid.Request) -> Option<TaskRef> needs { ouid.Os } {
+    let s = req.segments
+    if s.len() < 2 || s[0] != "tasks" || role_of(st, req.auth.session) != .Some("home") {
+        return .None
+    }
+    let .Some(n) = (try std.num.parse_i64(s[1])).ok() else { return .None }
+    .Some(TaskRef { project_path: req.query_value("project") ?? "", task_number: n })
+}
