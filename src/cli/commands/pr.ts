@@ -1,6 +1,6 @@
 /**
- * CLI pull request commands — read the inbox, read one PR, and link one to a
- * task, via the REST API.
+ * CLI pull request commands — read the inbox, read one PR, and link them to
+ * tasks, via the REST API.
  *
  * These are deliberately a small set. `gh` is already the tool for acting on
  * GitHub from a terminal; what it can't do is tell you which of your Ouijit
@@ -21,7 +21,8 @@ export function registerPrCommands(parent: Command, requireProject: () => Promis
 Examples:
   ouijit pr list
   ouijit pr view 42
-  ouijit pr link 42 --task 7`,
+  ouijit pr link 42 --task 7
+  ouijit pr unlink 42 --task 7`,
     );
 
   pr.command('list')
@@ -181,7 +182,7 @@ Examples:
     });
 
   pr.command('link')
-    .description('Link a pull request to a task')
+    .description('Link a pull request to a task, beside any it already has')
     .argument('<number>', 'pull request number')
     .requiredOption('--task <number>', 'task number to link it to')
     .action(async (number: string, options: { task: string }) => {
@@ -191,6 +192,19 @@ Examples:
         await post(`/api/pulls/${encodeURIComponent(number)}/link?project=${encodeURIComponent(project)}`, {
           taskNumber,
         }),
+      );
+    });
+
+  pr.command('unlink')
+    .description('Take a pull request off a task')
+    .argument('<number>', 'pull request number')
+    .requiredOption('--task <number>', 'task number to take it off')
+    .action(async (number: string, options: { task: string }) => {
+      const project = await requireProject();
+      printJson(
+        await del(
+          `/api/pulls/${encodeURIComponent(number)}/link/${encodeURIComponent(options.task)}?project=${encodeURIComponent(project)}`,
+        ),
       );
     });
 }

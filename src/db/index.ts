@@ -123,7 +123,10 @@ function rowToTask(row: TaskRow): TaskMetadata {
     ...(row.parent_task_number != null && { parentTaskNumber: row.parent_task_number }),
     // `!= null` rather than truthiness: the conditional-spread style above
     // drops a 0, and nothing guarantees these numbers stay 1-based.
-    ...(row.github_pr_number != null && { githubPrNumber: row.github_pr_number }),
+    ...(row.github_pr_number != null && {
+      githubPrNumber: row.github_pr_number,
+      githubPrNumbers: JSON.parse(row.pull_requests) as number[],
+    }),
     ...(row.github_issue_number != null && { githubIssueNumber: row.github_issue_number }),
     ...(row.linear_issue_id && { linearIssueId: row.linear_issue_id }),
     ...(row.linear_issue_identifier && { linearIssueIdentifier: row.linear_issue_identifier }),
@@ -440,7 +443,8 @@ export async function setTaskDescription(
  * task's life — the issue when the task is created from one, the PR when one is
  * opened or detected.
  */
-export async function setTaskGithubPr(
+/** Adds to the pull requests the task already has. */
+export async function addTaskGithubPr(
   projectPath: string,
   taskNumber: number,
   prNumber: number,
@@ -448,7 +452,24 @@ export async function setTaskGithubPr(
   try {
     const { taskRepo: tr } = repos();
     if (!tr.getByTaskNumber(projectPath, taskNumber)) return { success: false, error: 'Task not found' };
-    tr.updateGithubPrNumber(projectPath, taskNumber, prNumber);
+    tr.addPullRequest(projectPath, taskNumber, prNumber);
+    return { success: true };
+  } catch (error) {
+    return { success: false, error: error instanceof Error ? error.message : 'Unknown error' };
+  }
+}
+
+export async function removeTaskGithubPr(
+  projectPath: string,
+  taskNumber: number,
+  prNumber: number,
+): Promise<{ success: boolean; error?: string }> {
+  try {
+    const { taskRepo: tr } = repos();
+    if (!tr.getByTaskNumber(projectPath, taskNumber)) return { success: false, error: 'Task not found' };
+    if (!tr.removePullRequest(projectPath, taskNumber, prNumber)) {
+      return { success: false, error: `Pull request #${prNumber} is not linked to task #${taskNumber}` };
+    }
     return { success: true };
   } catch (error) {
     return { success: false, error: error instanceof Error ? error.message : 'Unknown error' };

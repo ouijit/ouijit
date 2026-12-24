@@ -12,7 +12,10 @@ export interface TaskMetadata {
   prompt?: string;
   order?: number;
   parentTaskNumber?: number;
+  /** The first of `githubPrNumbers`. */
   githubPrNumber?: number;
+  /** Every linked pull request, in the order they were linked. */
+  githubPrNumbers?: number[];
   githubIssueNumber?: number;
   linearIssueId?: string;
   /** `ENG-123`. Stored so a badge can render it without asking Linear. */

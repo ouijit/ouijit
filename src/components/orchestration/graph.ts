@@ -60,6 +60,12 @@ export interface GNode {
   was: GNode[];
 }
 
+/** Every pull request a task is linked to, or else the one found for its branch. */
+export function linkedPrs(task: OrchTask): number[] {
+  if (task.prs?.length) return task.prs;
+  return task.pr == null ? [] : [task.pr];
+}
+
 export interface Tree {
   root: GNode;
   nodes: Map<string, GNode>;
@@ -297,8 +303,8 @@ export function hierarchy(snapshot: OrchestrationSnapshot, now: number): Tree {
       );
       subjects.set(n.id, [task.key]);
       for (const chat of list) subsOf(n, chat);
-      if (task.pr != null) {
-        const key = `${task.projectPath}#${task.pr}`;
+      for (const number of linkedPrs(task)) {
+        const key = `${task.projectPath}#${number}`;
         owners.set(key, [...(owners.get(key) ?? []), { node: n, task }]);
       }
     }
