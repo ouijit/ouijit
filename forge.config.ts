@@ -32,11 +32,12 @@ const UPDATE_CHECK_ROOT = '/private/tmp/ouijit-update-check';
 // by are in src/appIdentity.ts; the nightly ones here have to match those.
 const REPO = { owner: 'ouijit', name: 'ouijit' };
 const slug = nightly ? 'ouijit-nightly' : 'ouijit';
-const appName = nightly ? 'Ouijit Nightly' : testHome ? 'ouijit-test' : 'ouijit';
+const appName = nightly ? slug : testHome ? 'ouijit-test' : 'ouijit';
 const appBundleId = nightly ? 'com.ouijit.nightly' : testHome ? 'com.electron.ouijit.test' : 'com.electron.ouijit';
 // The holder in Ouijit Server.app is signed with this identifier too, so macOS takes it for the same app.
 const ouidBundleId = nightly ? 'com.ouijit.nightly.ouid' : testHome ? 'com.ouijit.ouid.test' : 'com.ouijit.ouid';
-const bundleName = !nightly && process.platform === 'darwin' && (!testHome || updateCheck) ? 'Ouijit' : appName;
+const macBundleName = nightly ? 'Ouijit Nightly' : 'Ouijit';
+const bundleName = process.platform === 'darwin' && (nightly || !testHome || updateCheck) ? macBundleName : appName;
 const tagPrefix = nightly ? 'nightly-' : 'v';
 const icons = nightly ? './src/assets/icons-nightly' : './src/assets/icons';
 
@@ -210,7 +211,7 @@ const config: ForgeConfig = {
     },
   },
   makers: [
-    new MakerSquirrel(nightly ? { name: 'OuijitNightly', title: appName, setupIcon: `${icons}/icon.ico` } : {}),
+    new MakerSquirrel(nightly ? { name: slug, title: appName, setupIcon: `${icons}/icon.ico` } : {}),
     // macOS ZIP is required for Squirrel.Mac auto-updates; the DMG below is the first-install download.
     new MakerZIP({}, ['darwin', 'linux']),
     new MakerDeb(

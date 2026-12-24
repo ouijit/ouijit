@@ -14,7 +14,7 @@ const buildSha = typeof __OUIJIT_BUILD_SHA__ !== 'undefined' ? __OUIJIT_BUILD_SH
 export const PRODUCT_NAME = isNightly ? 'Ouijit Nightly' : 'Ouijit';
 
 /** Electron's `app.name`: the packaged productName, which names the default userData dir and the keychain item. */
-export const APP_NAME = isNightly ? 'Ouijit Nightly' : 'ouijit';
+export const APP_NAME = isNightly ? 'ouijit-nightly' : 'ouijit';
 
 /** Names things in namespaces both apps share: git refs, sandbox profiles, agent plugins, link URLs. */
 export const APP_SLUG = isNightly ? 'ouijit-nightly' : 'ouijit';

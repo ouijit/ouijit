@@ -73,6 +73,12 @@ describe('Ouijit Nightly beside Ouijit', () => {
       expect(nightly.shared[what as keyof typeof nightly.shared], what).not.toBe(where);
     }
 
+    const asNightly = (dir: string) => dir.replace(/([Oo]uijit)(?=\/|$)/, '$1-nightly');
+    for (const what of ['userData', 'wrappers', 'projects', 'shellIntegration'] as const) {
+      expect(nightly.shared[what], what).toBe(asNightly(stable.shared[what]));
+    }
+    expect(nightly.identity.APP_NAME).toBe(`${stable.identity.APP_NAME}-nightly`);
+
     const inShell = (dir: string) => dir.replace(os.homedir(), '$HOME') + '/';
     expect(stable.scripts).toContain(inShell(stable.ouijitDir));
     expect(nightly.scripts).toContain(inShell(nightly.ouijitDir));
