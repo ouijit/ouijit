@@ -84,7 +84,7 @@ export function reach(
     const parent = m.parent ? tree.nodes.get(m.parent) : undefined;
     const from = [parent, ...(m.also ?? []).map((id) => resolve(tree, id))];
     for (const src of from) {
-      if (!src || src.kind === 'you' || src.kind === 'group') continue;
+      if (!src || src.kind === 'you' || src.kind === 'group' || src === n) continue;
       const a = place.get(src.id);
       if (a && spans(a.y, b.y)) cross(curve(a, b, radius(src) + 5, radius(m) + 5, columns));
     }

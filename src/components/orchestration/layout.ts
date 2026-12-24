@@ -109,8 +109,6 @@ export function columnWidths(t: Tree, colOf: (n: GNode) => number, deepest: numb
   return { xs, width };
 }
 
-const isSubagents = (n: GNode) => n.kind === 'sub' || (n.kind === 'group' && n.as === 'sub');
-
 export function layout(t: Tree, panelWidth: number, panelHeight: number, measure: Measure): Layout {
   const memo = new Map<string, number>();
   const colOf = (n: GNode) => columnOf(t, n, memo);
@@ -150,10 +148,9 @@ export function layout(t: Tree, panelWidth: number, panelHeight: number, measure
   const railTo = new Set([...t.nodes.values()].flatMap((m) => (m.loops ? [m.loops] : [])));
   // A stack among a node's rows is one block, its pull requests by distance from main, nearest at the bottom, and a row
   // standing for its pull request whether that is shown or folded inside it. Each pull request's own branch keeps
-  // together, the shortest next to its base. Blocks go stacks first, then single pull requests, then rows with none,
-  // then subagents, which stay below their owner's row; one built on something already placed above goes first, and one
-  // built on or built on by something still to come below goes last, so the bracket between them has nothing of this
-  // node's to cross.
+  // together, the shortest next to its base. Blocks go stacks first, then single pull requests, then rows with none;
+  // one built on something already placed above goes first, and one built on or built on by something still to come
+  // below goes last, so the bracket between them has nothing of this node's to cross.
   const stacked = (rows: GNode[]): GNode[] => {
     const own = (list: GNode[]) =>
       list.find((g) => g.kind === 'pr' && g.ref.kind === 'pr' && g.ref.owned) ?? list.find((g) => g.kind === 'pr');
@@ -191,7 +188,7 @@ export function layout(t: Tree, panelWidth: number, panelHeight: number, measure
       if (prs.some((k) => k.stackOn && !rowOf.has(k.stackOn) && t.nodes.has(k.stackOn))) return 1;
       return Math.max(0, ...block.map(toward));
     };
-    const kind = (block: GNode[]) => (block.length > 1 ? 0 : prOf(block[0]) ? 1 : isSubagents(block[0]) ? 3 : 2);
+    const kind = (block: GNode[]) => (block.length > 1 ? 0 : prOf(block[0]) ? 1 : 2);
     // A group is as tall as all it holds, so a block with one goes after the rest, ahead of any other order: the rows
     // below are not pushed past it in the next column.
     const tall = (k: GNode): boolean => (k.kind === 'group' && !k.tray) || k.children.some(tall);
@@ -240,13 +237,12 @@ export function layout(t: Tree, panelWidth: number, panelHeight: number, measure
     const level = right.filter((k) => !crosses.get(k.id)?.includes(c));
     if (level.length) {
       // Level with its own pull request, so that line runs straight however its stack is ordered; else in the middle of
-      // its children, though never below a subagent.
-      const at = (k: GNode) => spot.get(k.id) ?? 0;
+      // its children.
       const own = level.find((k) => k.kind === 'pr' && k.ref.kind === 'pr' && k.ref.owned);
-      const middle = level.reduce((sum, k) => sum + at(k), 0) / level.length;
-      const row = own ? at(own) : Math.min(middle, ...level.filter(isSubagents).map(at));
-      if (row >= least) y = row;
-      else for (const id of mine) take(t.nodes.get(id) as GNode, (spot.get(id) ?? 0) + (least - row));
+      const beside = own ? [own] : level;
+      const mid = beside.reduce((s, k) => s + (spot.get(k.id) ?? 0), 0) / beside.length;
+      if (mid >= least) y = mid;
+      else for (const id of mine) take(t.nodes.get(id) as GNode, (spot.get(id) ?? 0) + (least - mid));
     }
     take(n, y);
     if (railTo.has(n.id)) {
@@ -275,7 +271,7 @@ export function layout(t: Tree, panelWidth: number, panelHeight: number, measure
       y >= TOP_Y && others.every((o) => (y < o.y ? o.y - y >= ROW_H + (o.up ? 30 : 0) : y - o.y >= ROW_H));
     let best: number | null = null;
     for (let k = 0; k < 60 && best == null; k++) {
-      for (const y of [par + (k * ROW_H) / 4]) {
+      for (const y of [par - (k * ROW_H) / 4, par + (k * ROW_H) / 4]) {
         if (free(y)) {
           best = y;
           break;
