@@ -29,6 +29,7 @@ import type { PtyExit, RegisteredTerminal } from './terminalTypes';
 import type { TerminalPanel } from './panelTypes';
 import { generateId } from '../../utils/ids';
 import { oscReader } from './osc133';
+import { spawnListening } from './ptyListener';
 import { buildEditorCommand } from './editorCommand';
 import { byRecency } from './cardState';
 import { descriptionToHookPrompt } from '../../utils/descriptionAttachments';
@@ -721,13 +722,14 @@ export async function spawnRunnerPty(
   };
 
   try {
-    const result = await window.api.pty.spawn(spawnOptions);
+    const { result, listener } = await spawnListening(spawnOptions);
     if (!result.success || !result.ptyId) {
       actionsLog.warn('runner did not start', { parent: instance.ptyId, error: result.error });
       return null;
     }
     terminalInstances.set(result.ptyId, runner);
-    runner.bind(result.ptyId, { skipSideEffects: true, onData: handlers.onData, onExit: handlers.onExit });
+    const { onData, onExit } = handlers;
+    runner.bind(result.ptyId, { skipSideEffects: true, onData, onExit, listener });
     return runner;
   } catch (error) {
     actionsLog.warn('runner did not start', { parent: instance.ptyId, error: String(error) });
