@@ -20,7 +20,7 @@ const execFileAsync = promisify(execFile);
 const recording = process.env.RECORD_E2E_CHAT === '1';
 const TIMEOUT = recording ? 300_000 : 60_000;
 /** How many times faster than life the recording and the window's clock run. */
-const SPEED = Number(process.env.SP ?? 20);
+const SPEED = 20;
 
 type Fixtures = {
   electronApp: ElectronApplication;
@@ -37,10 +37,15 @@ const test = base.extend<Fixtures>({
   electronApp: async ({}, use, info) => {
     const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-e2e-userdata-'));
     const name = `chat-${info.title.split(':')[0].trim().replace(/\W+/g, '-').toLowerCase()}`;
-    const app = await launchApp(userData, {
-      OUIJIT_E2E_CHAT: path.join(__dirname, 'cassettes', name),
-      ...(recording ? { OUIJIT_E2E_CHAT_RECORD: '1' } : { OUIJIT_E2E_SPEED: String(SPEED) }),
-    });
+    const app = await launchApp(
+      userData,
+      {
+        OUIJIT_E2E_CHAT: path.join(__dirname, 'cassettes', name),
+        ...(recording ? { OUIJIT_E2E_CHAT_RECORD: '1' } : { OUIJIT_E2E_SPEED: String(SPEED) }),
+      },
+      // At 120 frames a second, a clock running this fast would step 160ms between one frame and the next.
+      recording ? [] : ['--disable-frame-rate-limit'],
+    );
     await use(app);
     await app.close().catch(() => {});
     fs.rmSync(userData, { recursive: true, force: true });

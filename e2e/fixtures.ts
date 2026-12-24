@@ -197,7 +197,11 @@ function ownDisplay(): Promise<string> {
   });
 }
 
-export async function launchApp(userDataDir: string, env: Record<string, string> = {}): Promise<ElectronApplication> {
+export async function launchApp(
+  userDataDir: string,
+  env: Record<string, string> = {},
+  args: string[] = [],
+): Promise<ElectronApplication> {
   agentEnv ??= stubAgentEnv();
   if (process.env.OUIJIT_E2E_XVFB === '1') display ??= ownDisplay();
   // A relaunch into the same userData would otherwise find the last run's token.
@@ -208,7 +212,7 @@ export async function launchApp(userDataDir: string, env: Record<string, string>
       path.resolve(__dirname, '..', '.vite-e2e', 'build', 'main.cjs'),
       '--no-sandbox',
       '--use-mock-keychain',
-      '--disable-frame-rate-limit',
+      ...args,
     ],
     env: {
       ...process.env,
