@@ -13,7 +13,7 @@ import { execFile, spawn, spawnSync } from 'node:child_process';
 import { promisify } from 'node:util';
 import { connectSocket } from '../src/ouid/wire';
 import { getOuidSocketPath, setUserDataPath } from '../src/paths';
-import { MAIN, launchableElectron } from './launchable';
+import { MAIN, launchableElectron } from './launchable.mjs';
 import { TEMPLATE_REPO } from './templateRepo';
 
 const execFileAsync = promisify(execFile);
@@ -225,7 +225,7 @@ export async function launchApp(
   fs.rmSync(apiCredentialsPath(userDataDir), { force: true });
   const recording = recordingFile();
   const app = await _electron.launch({
-    executablePath: launchableElectron() ?? undefined,
+    executablePath: launchableElectron(),
     args: [
       ...(process.env.OUIJIT_E2E_HEADFUL === '1' ? [] : ['-r', path.join(__dirname, 'silent.cjs')]),
       ...(recording ? ['-r', path.join(__dirname, 'affected', 'recorder.cjs')] : []),

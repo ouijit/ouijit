@@ -31,6 +31,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { parseArgs } from 'node:util';
+import { MAIN, holdBuild, launchableElectron } from '../e2e/launchable.mjs';
 
 const { values: opts } = parseArgs({
   options: {
@@ -52,7 +53,6 @@ const chatCount = Number(opts.chats);
 const taskCount = Number(opts.tasks ?? (chatCount ? 0 : 90));
 const timeoutMs = Number(opts.timeout) * 1000;
 const repoRoot = path.resolve(import.meta.dirname, '..');
-const mainEntry = path.join(repoRoot, '.vite-e2e', 'build', 'main.cjs');
 
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-bench-resume-')));
 const home = path.join(root, 'home');
@@ -60,6 +60,8 @@ const userData = path.join(root, 'userdata');
 const repoPath = path.join(root, 'bench-project');
 const outDir = path.join(root, 'out');
 for (const dir of [home, userData, repoPath, outDir]) fs.mkdirSync(dir, { recursive: true });
+
+process.once('exit', holdBuild());
 
 let cleaned = false;
 function cleanup() {
@@ -221,7 +223,12 @@ async function replaceOuid() {
 
 async function launch() {
   fs.rmSync(path.join(userData, 'e2e-api.json'), { force: true });
-  const app = await _electron.launch({ args: [mainEntry, '--no-sandbox'], env, timeout: 60_000 });
+  const app = await _electron.launch({
+    executablePath: launchableElectron(),
+    args: ['-r', path.join(repoRoot, 'e2e', 'silent.cjs'), MAIN, '--no-sandbox'],
+    env,
+    timeout: 60_000,
+  });
   running = app;
   app.on('close', () => {
     if (running === app) running = null;
