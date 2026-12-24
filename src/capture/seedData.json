@@ -117,7 +117,7 @@
       "name": "Fix resume.test.ts on main",
       "status": "todo",
       "prompt": "resume.test.ts fails on main since 9e07b1.",
-      "createdByRun": "run-seed-fix-red-main-3"
+      "createdByRun": "run-seed-fix-ci-4"
     }
   ],
   "hooks": [
@@ -238,8 +238,8 @@
   ],
   "automations": [
     {
-      "id": "watch-ci-on-main",
-      "name": "Watch CI on main",
+      "id": "fix-ci",
+      "name": "Fix CI",
       "inProject": true,
       "triggers": [
         {
@@ -249,8 +249,8 @@
       ],
       "agent": "opencode",
       "sandbox": "default",
-      "instructions": "Look at the latest CI run on main. If it failed and the failure is new, find the commit that broke it and make a to-do card naming the failing test and the likely cause. If you've already made one for it, leave it.",
-      "notes": "main green since 10:20. e2e chat-follow is flaky on macOS runners; only make a card if it fails twice in a row.",
+      "instructions": "Look at the latest CI run on main. If it failed and the failure is new, find the commit that broke it and start a task to fix it, naming the failing test and the likely cause. If you've already started one for it, leave it.",
+      "notes": "main green since 10:20. e2e chat-follow is flaky on macOS runners; only start a task if it fails twice in a row.",
       "runs": [
         {
           "minutesAgo": 3,
@@ -285,7 +285,7 @@
         {
           "minutesAgo": 44,
           "outcome": "done",
-          "summary": "main is red: resume.test.ts, since 9e07b1; called Fix red main",
+          "summary": "Started a task: resume.test.ts fails since 9e07b1",
           "seconds": 154,
           "woke": {
             "source": "schedule",
@@ -323,39 +323,9 @@
       ]
     },
     {
-      "id": "review-handoff",
-      "name": "Review handoff",
+      "id": "fix-dependabot-alerts",
+      "name": "Fix Dependabot alerts",
       "inProject": true,
-      "triggers": [
-        {
-          "kind": "event",
-          "on": "task-moved",
-          "to": "in_review",
-          "inProject": true
-        }
-      ],
-      "agent": "codex",
-      "sandbox": "default",
-      "instructions": "A task moved to In review. Read its diff against its description and leave me a short note in Chat with ouijit chat send: what changed, what to look at first, and anything the description asked for that the diff doesn't do.",
-      "notes": "T-4 has no test for the empty state; said so.",
-      "runs": [
-        {
-          "minutesAgo": 52,
-          "outcome": "done",
-          "summary": "T-4: the description asks for an empty state the diff doesn't add",
-          "seconds": 96,
-          "woke": {
-            "source": "event",
-            "key": "T-4:in_review",
-            "words": "T-4 moved to In review"
-          }
-        }
-      ]
-    },
-    {
-      "id": "morning-brief",
-      "name": "Morning brief",
-      "inProject": false,
       "triggers": [
         {
           "kind": "schedule",
@@ -363,15 +333,42 @@
           "days": "weekdays"
         }
       ],
-      "agent": "claude",
+      "agent": "codex",
       "sandbox": "default",
-      "instructions": "Look over every project's board and what changed since yesterday's brief: tasks moved, pull requests opened or merged, chats left waiting. Send Chat six lines or fewer on what needs me today, most pressing first.",
-      "notes": "Yesterday's brief flagged T-4; still open.",
+      "instructions": "Read the open Dependabot alerts, most severe first. For each one with a fixed version, update the package, run the tests and open a draft pull request.",
+      "notes": "No alerts left with a fixed version.",
       "runs": [
         {
           "minutesAgo": 180,
           "outcome": "done",
-          "summary": "Brief sent to Chat: 4 lines, T-4 first",
+          "summary": "Opened a draft pull request for 2 alerts",
+          "seconds": 96,
+          "woke": {
+            "source": "schedule",
+            "words": "Schedule"
+          }
+        }
+      ]
+    },
+    {
+      "id": "turn-new-issues-into-tasks",
+      "name": "Turn new issues into tasks",
+      "inProject": true,
+      "triggers": [
+        {
+          "kind": "schedule",
+          "every": 60
+        }
+      ],
+      "agent": "claude",
+      "sandbox": "default",
+      "instructions": "Read the issues opened since your last run. For each one that is clear enough to work on, start a task with what to change and how to check it, and link the issue. Skip duplicates.",
+      "notes": "Read up to issue 1196.",
+      "runs": [
+        {
+          "minutesAgo": 38,
+          "outcome": "done",
+          "summary": "Started 2 tasks from 3 new issues; 1 was a duplicate",
           "seconds": 118,
           "woke": {
             "source": "schedule",
@@ -423,20 +420,27 @@
       ]
     },
     {
-      "id": "fix-red-main",
-      "name": "Fix red main",
+      "id": "fix-failing-pull-requests",
+      "name": "Fix failing pull requests",
       "inProject": true,
       "triggers": [
         {
           "kind": "schedule",
-          "every": 5
+          "every": 15
+        },
+        {
+          "kind": "event",
+          "on": "pr-changed",
+          "change": "checks",
+          "mine": true,
+          "inProject": true
         }
       ],
       "agent": "codex",
       "sandbox": "default",
-      "command": "gh run list --branch main --status failure --limit 1 --json databaseId,headSha,displayTitle --jq '.[]'",
-      "instructions": "The command printed main's latest failed CI run. Find the commit that broke it, and make a to-do card naming the failing test and the likely cause. If there's a card for it already, leave it.",
-      "notes": "Card made for resume.test.ts.",
+      "command": "gh pr list --author @me --search status:failure --json number,title,headRefName --jq '.[]'",
+      "instructions": "The command printed my open pull requests with failing checks. For each one, find why it fails, fix it on its branch and push. If the fix isn't clear, say what you found in its task's chat.",
+      "notes": "1208: the reconnect test needed a longer wait. Fixed and pushed.",
       "runs": [
         {
           "minutesAgo": 2,
@@ -451,7 +455,7 @@
           "exitCode": 0
         },
         {
-          "minutesAgo": 7,
+          "minutesAgo": 17,
           "outcome": "done",
           "summary": "Nothing to do",
           "seconds": 1,
@@ -463,19 +467,15 @@
           "exitCode": 0
         },
         {
-          "minutesAgo": 42,
+          "minutesAgo": 32,
           "outcome": "done",
-          "summary": "Made a card: resume.test.ts fails since 9e07b1",
+          "summary": "Fixed the reconnect test on #1208",
           "seconds": 95,
           "woke": {
-            "source": "cli",
-            "words": "CLI",
-            "caller": {
-              "run": "run-seed-watch-ci-on-main-4",
-              "automation": "watch-ci-on-main"
-            }
+            "source": "schedule",
+            "words": "Schedule"
           },
-          "output": "{\"databaseId\":4471,\"displayTitle\":\"Resume tasks in parallel\",\"headSha\":\"9e07b1c\"}\n",
+          "output": "{\"headRefName\":\"reconnect-after-sleep-129\",\"number\":1208,\"title\":\"Reconnect after sleep\"}\n",
           "exitCode": 0
         }
       ]

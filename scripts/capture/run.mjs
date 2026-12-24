@@ -713,26 +713,6 @@ const RELEASE_CHATS = [
         review: true,
         pr: 1208,
       },
-      {
-        number: 18,
-        name: 'Show free space on a machine',
-        branch: 'machine-free-space-130',
-        step: 'Adding it to the sheet',
-      },
-    ],
-  },
-  {
-    id: 'capture-project-docs',
-    label: 'Docs',
-    status: 'idle',
-    minutes: 6,
-    tasks: [
-      {
-        number: 19,
-        name: 'Document copying notes',
-        branch: 'document-copying-notes-131',
-        step: 'Writing the diff guide',
-      },
     ],
   },
 ];
@@ -746,9 +726,9 @@ function buildReleaseChat() {
     });
   const wake = (id, seconds, text) => user(id, seconds, text, { wake: true, notes: [{ kind: 'event', text }] });
   const nodes = [
-    user('u1', 0, 'Get the next release ready: diff notes, hooks, machines and the docs.'),
+    user('u1', 0, 'Get the next release ready: diff notes, hooks and machines.'),
     ...RELEASE_CHATS.map((chat, i) => open(chat, 4 + i * 3)),
-    say('a1', 16, 'Each part has its own chat now. I’ll follow all three.'),
+    say('a1', 16, 'Each part has its own chat now. I’ll follow both.'),
     wake('w1', 1080, 'Diff notes and hooks finished its turn'),
     tool('t1', 1084, 'command', 'Read pull request 1214', {
       command: 'gh pr view 1214',
@@ -765,14 +745,10 @@ function buildReleaseChat() {
     ),
     user('u2', 1290, 'Anything from last night?'),
     tool('t3', 1294, 'command', 'Read last night’s automation runs', {
-      command: 'ouijit automation logs watch-ci-on-main',
+      command: 'ouijit automation logs fix-ci',
       exitCode: 0,
     }),
-    say(
-      'a3',
-      1302,
-      'A test failed on main at 2:10. **Fix red main** made a card for it, and main has been green since.',
-    ),
+    say('a3', 1302, 'A test failed on main at 2:10. **Fix CI** started a task for it, and main has been green since.'),
   ];
   return {
     info: chatInfo(RELEASE_CHAT, {
@@ -832,8 +808,18 @@ function releaseChatSeeds() {
 function buildOverviewSeed() {
   const now = Date.now();
   const minutesAgo = (minutes) => now - minutes * 60_000;
-  // Far enough off that no scene is drawn with the run already due.
-  const nextRun = now + 4.5 * 60_000;
+  // As the schedules in seedData.json land, less any so close that a scene could be drawn with it already due.
+  const nextEvery = (minutes) => {
+    const every = minutes * 60_000;
+    const next = Math.ceil(now / every) * every;
+    return next - now < 90_000 ? now + every * 0.9 : next;
+  };
+  const nextWeekdayAt8 = () => {
+    const at = new Date(now);
+    at.setHours(8, 0, 0, 0);
+    while (at <= now || at.getDay() % 6 === 0) at.setDate(at.getDate() + 1);
+    return at.getTime();
+  };
   const chat = (fields) => ({
     kind: 'chat',
     role: 'card',
@@ -936,19 +922,22 @@ function buildOverviewSeed() {
       })),
     ),
     automations: [
-      automation('fix-red-main', 'Fix red main', true, {
-        next: nextRun,
-      }),
-      automation('morning-brief', 'Morning brief', false, {
-        next: now + 14 * 3_600_000,
-      }),
-      automation('review-handoff', 'Review handoff', true, {
-        triggers: ['A task in ouijit moves to In review'],
-      }),
-      automation('watch-ci-on-main', 'Watch CI on main', true, {
-        next: nextRun,
+      automation('fix-ci', 'Fix CI', true, {
+        next: nextEvery(5),
         triggers: ['Every 5 minutes'],
         lastSummary: 'main is green: 412 tests pass',
+      }),
+      automation('fix-dependabot-alerts', 'Fix Dependabot alerts', true, {
+        next: nextWeekdayAt8(),
+        triggers: ['Weekdays at 8:00'],
+      }),
+      automation('fix-failing-pull-requests', 'Fix failing pull requests', true, {
+        next: nextEvery(15),
+        triggers: ['Every 15 minutes'],
+      }),
+      automation('turn-new-issues-into-tasks', 'Turn new issues into tasks', true, {
+        next: nextEvery(60),
+        triggers: ['Every hour'],
       }),
     ],
     prs: [
@@ -1088,7 +1077,7 @@ const SCENES = [
     scene: 'automation',
     file: 'automation',
     needsProject: true,
-    automation: 'Watch CI on main',
+    automation: 'Fix CI',
   },
   {
     scene: 'kanban',
