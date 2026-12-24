@@ -433,12 +433,16 @@ export async function firstPage(app: ElectronApplication): Promise<Page> {
   return page;
 }
 
+/** A process still ending may write there meanwhile. rmSync's own retries do not look for what it wrote. */
+export const removeWrittenTo = (dir: string) =>
+  fs.promises.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
+
 export const test = base.extend<OuijitFixtures>({
   /** A test's repos and user data, removed only once its app and ouid are gone: until then they work in it. */
   scratch: async ({}, use) => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-e2e-'));
     await use(dir);
-    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
+    await removeWrittenTo(dir);
   },
 
   testRepo: async ({ scratch }, use) => {

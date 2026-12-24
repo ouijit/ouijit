@@ -3,7 +3,16 @@ import Database from 'better-sqlite3';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { QUITTING_MS, createTestRepo, endOuid, expect, launchApp, skipOuidWait, standinMachine } from './fixtures';
+import {
+  QUITTING_MS,
+  createTestRepo,
+  endOuid,
+  expect,
+  launchApp,
+  skipOuidWait,
+  standinMachine,
+  removeWrittenTo,
+} from './fixtures';
 
 const shownOrder = (page: Page, paths: string[]) =>
   page.evaluate(
@@ -77,6 +86,6 @@ test('project order: a drag in the sidebar holds across a server restart and a r
     // The machine's ouid and its terminals' holders outlive the app's, as they would on a real machine.
     await machine.end();
     for (const repo of repos) repo.cleanup();
-    fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
+    await removeWrittenTo(root);
   }
 });

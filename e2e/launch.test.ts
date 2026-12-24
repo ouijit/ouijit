@@ -10,7 +10,16 @@ import { test, type Page } from '@playwright/test';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { QUITTING_MS, cliFor, createTestRepo, endOuid, expect, launchApp, standinMachine } from './fixtures';
+import {
+  QUITTING_MS,
+  cliFor,
+  createTestRepo,
+  endOuid,
+  expect,
+  launchApp,
+  standinMachine,
+  removeWrittenTo,
+} from './fixtures';
 
 /** How long the page may take to show the app, from when it has loaded and ouid has answered. */
 const SHOWN_WITHIN_MS = 1000;
@@ -142,6 +151,6 @@ test('launch: the app is shown as soon as ouid answers, its terminals, chats and
     // The machine's ouid and its terminals' holders outlive the app's, as they would on a real machine.
     await machine.end();
     for (const repo of repos) repo.cleanup();
-    fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
+    await removeWrittenTo(root);
   }
 });

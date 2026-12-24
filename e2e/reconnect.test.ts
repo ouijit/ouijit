@@ -20,6 +20,7 @@ import {
   launchApp,
   ouidPid,
   skipOuidWait,
+  removeWrittenTo,
 } from './fixtures';
 import { setUserDataPath, getOuidSocketPath } from '../src/paths';
 import { connectSocket } from '../src/ouid/wire';
@@ -231,6 +232,6 @@ test('reconnect: after ouid is killed, replaced for an update, or dropped mid-la
     const log = path.join(userData, 'ouid', 'ouid.log');
     if (fs.existsSync(log)) await test.info().attach('ouid.log', { path: log });
     repo.cleanup();
-    fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
+    await removeWrittenTo(root);
   }
 });
