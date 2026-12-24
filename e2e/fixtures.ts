@@ -203,6 +203,7 @@ export async function launchApp(userDataDir: string, env: Record<string, string>
   // A relaunch into the same userData would otherwise find the last run's token.
   fs.rmSync(apiCredentialsPath(userDataDir), { force: true });
   const app = await _electron.launch({
+    executablePath: process.env.OUIJIT_E2E_ELECTRON,
     args: [
       path.resolve(__dirname, '..', '.vite-e2e', 'build', 'main.cjs'),
       '--no-sandbox',

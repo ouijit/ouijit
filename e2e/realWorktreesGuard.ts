@@ -1,6 +1,7 @@
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { hiddenElectron } from './hiddenElectron';
 import { makeTemplateRepo } from './templateRepo';
 
 const realRoot = path.join(os.homedir(), 'Ouijit', 'worktrees');
@@ -33,6 +34,9 @@ export default function globalSetup(): () => void {
   const runDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-e2e-run-')));
   process.env.OUIJIT_E2E_RUN_DIR = runDir;
   makeTemplateRepo(runDir);
+  if (process.platform === 'darwin' && process.env.OUIJIT_E2E_HEADFUL !== '1') {
+    process.env.OUIJIT_E2E_ELECTRON = hiddenElectron();
+  }
   const before = worktreeDirs();
   return () => {
     const leaked = [...worktreeDirs()].filter(

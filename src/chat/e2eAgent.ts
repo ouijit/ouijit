@@ -30,5 +30,7 @@ export async function useRecordedAgents(spec: string, record: boolean): Promise<
   });
   process.env.PATH = `${bin}${path.delimiter}${process.env.PATH ?? ''}`;
   process.env.CLAUDE_CONFIG_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-e2e-claude-'));
-  chatHost._setOptionsForTesting({ spawnProcess: replayingSpawn(cassettes, { paced: { speed: Number(process.env.OUIJIT_E2E_SPEED ?? 1) } }) });
+  chatHost._setOptionsForTesting({
+    spawnProcess: replayingSpawn(cassettes, { paced: { speed: Number(process.env.OUIJIT_E2E_SPEED ?? 1) } }),
+  });
 }
