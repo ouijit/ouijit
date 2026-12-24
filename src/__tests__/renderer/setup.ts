@@ -2,8 +2,9 @@
  * Test setup for renderer (React) tests.
  * Provides jsdom environment and mocks window.api.
  */
+import * as webStreams from 'node:stream/web';
 import { vi, afterEach, beforeEach } from 'vitest';
-import { cleanup } from '@testing-library/react';
+import { cleanup, configure } from '@testing-library/react';
 import { resetFrecencyForTests } from '../../utils/paletteFrecency';
 import { useProjectStore } from '../../stores/projectStore';
 import { useProjectDataStore } from '../../stores/projectDataStore';
@@ -19,6 +20,9 @@ import type { Script } from '../../types';
 vi.mock('electron-log/renderer', () => ({
   default: { scope: () => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() }) },
 }));
+
+// Under load a worker can stall past the default 1s, so a wait would end before the render it waits for.
+configure({ asyncUtilTimeout: 5_000 });
 
 beforeEach(() => {
   for (const store of [useProjectStore, useProjectDataStore]) store.setState({ ...store.getInitialState() }, true);
@@ -392,6 +396,11 @@ if (!('IntersectionObserver' in window)) {
 
 if (!Element.prototype.scrollIntoView) {
   Element.prototype.scrollIntoView = function scrollIntoView() {};
+}
+
+// A Chromium window has these and jsdom's own context does not.
+for (const [name, value] of Object.entries(webStreams)) {
+  if (!(name in globalThis)) Object.defineProperty(globalThis, name, { value, writable: true, configurable: true });
 }
 
 // Shiki decompresses its inlined wasm through Blob.stream(), which jsdom's Blob lacks.

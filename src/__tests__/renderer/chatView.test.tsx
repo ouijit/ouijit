@@ -856,7 +856,8 @@ describe('a fold opened while the agent works', () => {
         resized();
         return scroller.scrollTop - at;
       };
-      const last = () => screen.getByRole('button', { name: /^Step 30\b/ });
+      // The line itself names the step too, once it has held the one before long enough to read.
+      const last = () => within(box()).getByRole('button', { name: /^Step 30\b/ });
       const toBottom = () => {
         scroller.scrollTop = chatHeight - 500;
         fireEvent.scroll(scroller);

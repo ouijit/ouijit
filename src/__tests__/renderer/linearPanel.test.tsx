@@ -342,7 +342,9 @@ describe('changing the answer afterwards', () => {
       });
     });
 
-    fireEvent.click(screen.getByText('Disconnect'));
+    const disconnect = screen.getByRole<HTMLButtonElement>('button', { name: 'Disconnect' });
+    await waitFor(() => expect(disconnect.disabled).toBe(false));
+    fireEvent.click(disconnect);
     await waitFor(() => {
       expect(window.api.linear.setScope).toHaveBeenLastCalledWith(PROJECT, null);
     });
