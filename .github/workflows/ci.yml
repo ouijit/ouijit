@@ -32,6 +32,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/install
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/electron
+          key: electron-${{ runner.os }}-${{ hashFiles('node_modules/electron/package.json') }}
       # electron fetches its binary on first launch, which would otherwise come
       # out of the first test's budget. Xvfb and the libraries Electron needs are
       # on the runner image.
