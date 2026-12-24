@@ -301,10 +301,6 @@ function buildTerminalSeeds() {
       worktreeBranch: 'dashboard-activity-feed-120',
       worktreePath: path.join(worktreesPath, 'T-2'),
       content: FEED_SCREEN,
-      // The lens scene reads this terminal, and its half of the split carries
-      // the parts rail and the document both. The transcript beside it is the
-      // same few lines whatever it is given.
-      panelSplitRatio: 0.64,
     },
     {
       ptyId: 'capture-pty-3',
@@ -795,6 +791,7 @@ const SCENES = [
     file: 'lens',
     needsProject: true,
     diffPtyId: 'capture-pty-2',
+    panelSplit: 0.64,
     diffLens: {
       name: 'Lead with what could break',
       instruction: 'Lead with what could break in production, then the code that only shapes what it looks like.',
@@ -1015,6 +1012,7 @@ async function main() {
       if (scene.seeds) payload.terminalSeeds = scene.seeds;
       if (scene.diffPtyId) payload.diffPtyId = scene.diffPtyId;
       if (scene.diffLens) payload.diffLens = scene.diffLens;
+      if (scene.panelSplit) payload.panelSplit = scene.panelSplit;
       if (scene.diffNote) payload.diffNote = scene.diffNote;
       if (scene.issues) payload.issues = scene.issues;
       if (scene.chatSeeds) payload.chatSeeds = scene.chatSeeds;

@@ -43,7 +43,6 @@ vi.mock('../../components/terminal/terminalReact', () => {
     panels: { id: string; kind: string }[] = [];
     activePanelId: string | null = null;
     panelFullWidth = true;
-    panelSplitRatio = 0.5;
     diffPanelOpen = false;
     runnerChildren = new Map();
     isRunner = false;

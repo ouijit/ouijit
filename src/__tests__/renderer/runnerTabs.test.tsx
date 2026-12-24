@@ -39,7 +39,6 @@ function cardWith(panels: TerminalPanel[], activePanelId: string | null = null) 
     panels,
     activePanelId,
     panelFullWidth: false,
-    panelSplitRatio: 0.5,
     diffPanelOpen: false,
     tags: [],
     runnerChildren: new Map(),
