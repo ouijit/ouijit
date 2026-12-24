@@ -1,5 +1,6 @@
 import * as fs from 'node:fs/promises';
-import { getOuijitDir } from '../../paths';
+import * as path from 'node:path';
+import { getCliCommandPath, getOuijitDir } from '../../paths';
 import { getLogger } from '../../logger';
 import type { SandboxProvider } from '../provider';
 import type { SandboxLaunch, SandboxProviderStatus, SandboxSpawnContext } from '../types';
@@ -7,7 +8,7 @@ import { sandboxGitGrants } from '../gitDir';
 import { sandboxCacheDir } from '../cacheDir';
 import { getCustomSandboxConfig } from './config';
 import { buildCustomLaunch } from './argv';
-import { SANDBOX_PORT_VARIABLE } from '../contract';
+import { SANDBOX_COMMAND_DIR_VARIABLE, SANDBOX_PORT_VARIABLE } from '../contract';
 
 const customLog = getLogger().scope('customSandbox');
 
@@ -50,6 +51,7 @@ export const customProvider: SandboxProvider = {
       [SANDBOX_PORT_VARIABLE]: String(ctx.apiPort),
       OUIJIT_SANDBOX_CACHE_DIR: cacheDir,
       OUIJIT_SANDBOX_WRAPPER_DIR: getOuijitDir(),
+      [SANDBOX_COMMAND_DIR_VARIABLE]: path.dirname(getCliCommandPath()),
     };
     return { cwd: ctx.cwd, env };
   },

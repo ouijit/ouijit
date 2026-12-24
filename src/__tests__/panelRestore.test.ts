@@ -33,6 +33,7 @@ describe('applyInitialUiState', () => {
         { kind: 'runner', scriptName: 'dev', scriptCommand: 'npm run dev' },
         { kind: 'plan', planPath: '/plan.md' },
         { kind: 'runner', scriptName: 'test', scriptCommand: 'npm test', sandboxProvider: 'nono' },
+        { kind: 'overview' },
       ],
       activePanelIndex: 1,
       panelFullWidth: false,
@@ -40,7 +41,7 @@ describe('applyInitialUiState', () => {
 
     await applyInitialUiState(term, ui);
 
-    expect(term.panels.map((p) => p.kind)).toEqual(['runner', 'plan', 'runner']);
+    expect(term.panels.map((p) => p.kind)).toEqual(['runner', 'plan', 'runner', 'overview']);
     // Runners are restored idle (never auto-respawned), each in the sandbox it was started in.
     expect(term.panels[0]).toMatchObject({ kind: 'runner', status: 'idle', scriptCommand: 'npm run dev' });
     expect(term.panels[0]).not.toHaveProperty('sandbox');

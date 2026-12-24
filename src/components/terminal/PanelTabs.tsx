@@ -111,7 +111,7 @@ function tailOfPath(dir: string, keep = 40): string {
 
 /** Where a tab points, under its title in its tip. */
 function panelDetail(panel: TerminalPanel): string | undefined {
-  if (panel.kind === 'newTab') return undefined;
+  if (panel.kind === 'newTab' || panel.kind === 'overview') return undefined;
   if (panel.kind === 'browser') return panel.url?.replace(/^https?:\/\//, '') ?? undefined;
   if (panel.kind === 'plan') return tailOfPath(panel.planPath.replace(/\/[^/]+$/, '').replace(/^\/Users\/[^/]+/, '~'));
   const sandbox = placementProvider(panel.sandbox);

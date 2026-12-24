@@ -30,8 +30,9 @@ const CARD_FIELD = 'Run a script, open a file, or enter a URL';
 const card = {
   projectPath: PROJECT,
   worktreePath: PROJECT,
-  panels: [] as { id: string; kind: 'newTab' }[],
+  panels: [] as { id: string; kind: 'newTab' | 'overview' }[],
   addPlanPanel: vi.fn(),
+  addOverviewPanel: vi.fn(),
   addBrowserPanel: vi.fn(),
   addNewTabPanel: vi.fn(),
   activatePanel: vi.fn(),
@@ -122,6 +123,8 @@ describe('a new tab', () => {
     press('ArrowDown');
     expect(marked().map((o) => o.textContent)).toEqual(['Configure run command…']);
     press('ArrowDown');
+    press('ArrowDown');
+    expect(marked().map((o) => o.textContent)).toEqual(['Overview']);
     press('ArrowDown');
     expect(marked().map((o) => o.textContent)).toEqual(['week.mdnotes/']);
 
@@ -226,7 +229,7 @@ describe('a new tab', () => {
     expect(screen.queryByText('Configure run command…')).toBeNull();
   });
 
-  test("in one of Chat's conversations, offers a shell where Chat runs, its folder's files and pages, and no scripts", async () => {
+  test("in one of Chat's conversations, offers a shell where Chat runs, its folder's files and pages, an overview, and no scripts", async () => {
     useHomeChatStore.setState({ currentId: PTY });
     vi.mocked(window.api.plan.listFiles).mockResolvedValue([{ path: `${PROJECT}/calendar.md`, modifiedAt: 1 }]);
     openNewTab();
@@ -242,5 +245,14 @@ describe('a new tab', () => {
     type('', chatField);
     fireEvent.click(within(list).getByText('Shell'));
     expect(startShell).toHaveBeenCalledWith(PTY, undefined, { replacing: TAB });
+
+    fireEvent.click(within(list).getByText('Overview'));
+    expect(card.addOverviewPanel).toHaveBeenCalledWith(true, TAB);
+    // One overview to a card: picking it again brings that one forward.
+    card.panels = [{ id: 'panel-overview', kind: 'overview' }, ...card.panels];
+    type('overv', chatField);
+    press('Enter', chatField);
+    expect(card.activatePanel).toHaveBeenCalledWith('panel-overview');
+    expect(card.addOverviewPanel).toHaveBeenCalledTimes(1);
   });
 });

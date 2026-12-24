@@ -655,9 +655,10 @@ ouijit panel open browser <url> [session-id] [-m "<why>"]   # a browser tab (htt
 ouijit panel open script <script> [session-id] [--sandbox host|nono|custom] [-m "<why>"]
                                               # a project script by id or name from script list, in the project's default sandbox
 ouijit panel open shell [session-id] [--sandbox host|nono|custom] [-m "<why>"]   # a shell to type in, in this terminal's worktree
+ouijit panel open overview [session-id]       # a live map of every chat, task, automation and pull request across the user's machines, and what follows what
 ouijit panel list [session-id]                # → {sessionId, panels: [{id, kind, label, active, path|url|script}], diffOpen}
-                                              # kind: markdown | browser | script | shell
-ouijit panel read <id> [session-id] [--lines <n>] # a script or shell → {kind, text, status, exitCode}; markdown → {path}; browser → {url}
+                                              # kind: markdown | browser | script | shell | overview
+ouijit panel read <id> [session-id] [--lines <n>] # a script or shell → {kind, text, status, exitCode}; markdown → {path}; browser → {url}; overview → {kind}
 ouijit panel focus <id> [session-id]          # bring one forward
 ouijit panel hide [session-id]                # put them away, so the terminal or chat itself is in front
 ouijit panel close <id> [session-id]          # close it, stopping what runs in it
@@ -701,7 +702,7 @@ A sandboxed terminal reaches Ouijit in its own project, at that project's CLI ac
   link, ask, pr list and view, pr and linear drafts, pr lenses, linear list
   and view. On this session: session read, tags, diff open and close,
   panel list, read, focus, hide and close, markdown panels for files in
-  its worktree, and script, shell and browser panels as above. A chat also follows, unfollows and lists what it
+  its worktree, an overview, and script, shell and browser panels as above. A chat also follows, unfollows and lists what it
   follows, for tasks and chats in its own project. Automations: list, get, logs and trigger.
 - Own task: also task set-status, set-name and set-description on its own
   task, pr link and issue link to it, and task create for a to-do card.

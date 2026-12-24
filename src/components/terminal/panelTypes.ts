@@ -1,6 +1,6 @@
 /**
  * Terminal panel model. A terminal owns an ordered list of user-managed panels
- * (runner, browser, plan, or a new tab yet to be one) shown as tabs, displaying one at a time as the
+ * (runner, browser, plan, overview, or a new tab yet to be one) shown as tabs, displaying one at a time as the
  * active panel. Each type can have multiple instances.
  *
  * The diff view is intentionally NOT a panel here — it's an automatic,
@@ -13,7 +13,7 @@
 
 import type { SandboxPlacement } from '../../sandbox/types';
 
-export type PanelKind = 'runner' | 'browser' | 'plan' | 'newTab';
+export type PanelKind = 'runner' | 'browser' | 'plan' | 'overview' | 'newTab';
 
 export type RunnerStatus = 'running' | 'success' | 'error' | 'idle';
 
@@ -67,13 +67,18 @@ export interface PlanPanel {
   planPath: string;
 }
 
+export interface OverviewPanel {
+  id: string;
+  kind: 'overview';
+}
+
 /** A tab not yet anything: it becomes the script, file or page picked in it, and is not saved. */
 export interface NewTabPanel {
   id: string;
   kind: 'newTab';
 }
 
-export type TerminalPanel = RunnerPanel | BrowserPanel | PlanPanel | NewTabPanel;
+export type TerminalPanel = RunnerPanel | BrowserPanel | PlanPanel | OverviewPanel | NewTabPanel;
 
 export function panelIcon(panel: TerminalPanel): string {
   switch (panel.kind) {
@@ -83,6 +88,8 @@ export function panelIcon(panel: TerminalPanel): string {
       return 'globe-simple';
     case 'plan':
       return 'file-text';
+    case 'overview':
+      return 'tree-structure';
     case 'newTab':
       return 'magnifying-glass';
   }
@@ -110,6 +117,8 @@ export function panelLabel(panel: TerminalPanel): string {
       return panel.title || (panel.url ? hostLabel(panel.url) : 'Browser');
     case 'plan':
       return panel.planPath.split('/').pop() ?? 'Markdown File';
+    case 'overview':
+      return 'Overview';
     case 'newTab':
       return 'New tab';
   }

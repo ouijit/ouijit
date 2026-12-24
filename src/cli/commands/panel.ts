@@ -25,6 +25,7 @@ Examples:
   ouijit panel open browser http://localhost:3000
   ouijit panel open script "Dev server"
   ouijit panel open shell
+  ouijit panel open overview
   ouijit panel list
   ouijit panel read panel-3fa9 --lines 40
   ouijit panel hide
@@ -33,7 +34,7 @@ Examples:
 
   panel
     .command('list')
-    .description("List a session's panels: markdown, browser, script and shell")
+    .description("List a session's panels: markdown, browser, script, shell and overview")
     .argument('[session-id]', 'session id (defaults to OUIJIT_SESSION_ID)')
     .action(async (explicitSessionId?: string) => {
       printJson(await get(panelsUrl(resolveSessionId(explicitSessionId))));
@@ -42,7 +43,7 @@ Examples:
   panel
     .command('read')
     .description(
-      "Show a script or shell panel's screen as text, with its status and exit code; a markdown or browser panel's path or url",
+      "Show a script or shell panel's screen as text, with its status and exit code; a markdown or browser panel's path or url; nothing for an overview",
     )
     .argument('<id>', 'a panel id from `panel list`')
     .argument('[session-id]', 'session id (defaults to OUIJIT_SESSION_ID)')
@@ -149,5 +150,15 @@ Examples:
           ...(opts.message && { message: opts.message }),
         }),
       );
+    });
+
+  open
+    .command('overview')
+    .description(
+      'A live map of every chat, task, automation and pull request across your machines, and what is following what',
+    )
+    .argument('[session-id]', 'session id (defaults to OUIJIT_SESSION_ID)')
+    .action(async (explicitSessionId?: string) => {
+      printJson(await post(`${panelsUrl(resolveSessionId(explicitSessionId))}/overview`, {}));
     });
 }

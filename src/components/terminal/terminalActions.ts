@@ -103,6 +103,9 @@ export async function applyInitialUiState(term: OuijitTerminal, ui: CardLayout):
       case 'plan':
         if (sp.planPath) panels.push({ id, kind: 'plan', planPath: sp.planPath });
         break;
+      case 'overview':
+        panels.push({ id, kind: 'overview' });
+        break;
     }
   }
   const ai = ui.activePanelIndex;

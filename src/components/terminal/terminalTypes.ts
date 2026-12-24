@@ -88,6 +88,7 @@ export interface RegisteredTerminal {
   addRunnerPanel(script?: RunnerPanelScript | null, activate?: boolean, replacing?: string): string;
   addBrowserPanel(url?: string | null, opts?: { activate?: boolean; replacing?: string }): string;
   addPlanPanel(planPath: string, activate?: boolean, replacing?: string): string;
+  addOverviewPanel(activate?: boolean, replacing?: string): string;
   addNewTabPanel(): string;
   setDiffPanelOpen(open: boolean): void;
   revealInDiff(path: string, line: number | null): void;

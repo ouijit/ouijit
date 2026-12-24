@@ -42,5 +42,15 @@ test('an ouid from before chat:list-cards still gives back every open card chat,
   ]);
 
   const current = { ...older.hello, invoke: [...older.hello.invoke, 'chat:list-cards'] };
+  expect(standInsFor(current, older.call)).not.toHaveProperty('chat:list-cards');
+});
+
+test('an ouid from before the Overview answers that it has none, so the panel says so rather than showing nothing', async () => {
+  const older = olderOuid();
+  const standIns = standInsFor(older.hello, older.call);
+  expect(await standIns['orchestration:watch']()).toBeNull();
+  expect(await standIns['orchestration:renew']()).toBe(false);
+
+  const current = { ...older.hello, invoke: [...older.hello.invoke, 'chat:list-cards', 'orchestration:watch'] };
   expect(standInsFor(current, older.call)).toEqual({});
 });
