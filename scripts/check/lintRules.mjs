@@ -197,15 +197,18 @@ const noTypeOnlyValues = rule(
   },
   (context) => ({
     'Program:exit'() {
-      for (const { variables } of context.sourceCode.scopeManager.scopes)
+      for (const { type, block, variables } of context.sourceCode.scopeManager.scopes) {
+        // Without an `export =`, everything in an ambient module is exported.
+        if (type === 'tsModule' && !block.body.body.some((node) => node.type === 'TSExportAssignment')) continue;
         for (const { name, defs, references } of variables) {
           const values = defs.filter(({ node }) => !TYPE.test(node.type));
-          const hidden = values.length < defs.length || values.every(({ node }) => node.type === 'TSDeclareFunction');
+          const hidden = values.length < defs.length || values.every((def) => def.type === 'FunctionName' && def.node.type === 'TSDeclareFunction');
           const exported = values.some(({ node }) => /^Export/.test((node.parent.kind ? node.parent : node).parent.type));
           if (!values.length || !hidden || exported || /^_/.test(name)) continue;
           if (!references.some((reference) => reference.isValueReference && isRead(reference) && !isTypeof(reference.identifier)))
             context.report({ node: values[0].node, message: `'${name}' is only used as a type` });
         }
+      }
     },
   }),
 );
