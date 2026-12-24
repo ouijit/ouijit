@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { OverviewPanel } from '../../../components/orchestration/OverviewPanel';
 import { useOrchestrationStore } from '../../../stores/orchestrationStore';
@@ -224,14 +224,18 @@ describe('the Overview panel', () => {
       ['Check nono release notes', /Subagent of Amulet/],
       ['Tasks', /6 tasks in Ouijit/],
     ];
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+    onTestFinished(() => void vi.useRealTimers());
     for (const [name, what] of kinds) {
       fireEvent.pointerMove(mark('cards', name));
-      await new Promise((resolve) => setTimeout(resolve, 100));
+      act(() => vi.advanceTimersByTime(100));
       expect(screen.queryByRole('dialog', { name })).toBeNull();
-      const card = await screen.findByRole('dialog', { name }, { timeout: 1500 });
+      act(() => vi.advanceTimersByTime(500));
+      const card = screen.getByRole('dialog', { name });
       expect(card.textContent).toMatch(what);
       expect(within(card).getByRole('button', { name: 'Open' })).toBeTruthy();
     }
+    vi.useRealTimers();
     await waitFor(() => expect(orchestration.taskGit).toHaveBeenCalledWith('/mock/amulet', 706));
 
     fireEvent.pointerDown(mark('cards', 'Amulet'));
