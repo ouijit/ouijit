@@ -1,5 +1,5 @@
 import { defineConfig } from 'vite';
-import { identityDefines } from './buildIdentity.mts';
+import { identityDefines } from './buildIdentity.mjs';
 
 // https://vitejs.dev/config
 export default defineConfig({

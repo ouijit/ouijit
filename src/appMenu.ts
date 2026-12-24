@@ -3,6 +3,7 @@ import { folderName } from './utils/folderName';
 import { DOCS_URL, ISSUES_URL } from './constants/links';
 import { zoomFocused } from './windowZoom';
 import type { ZoomDirection } from './types';
+import { PRODUCT_NAME } from './appIdentity';
 
 interface AppMenuOptions {
   /** Vite dev-server URL — truthy only in dev (`npm start`), undefined in packaged builds. */
@@ -65,7 +66,7 @@ function zoomItems(): MenuItemConstructorOptions[] {
  */
 export function buildAppMenu(options: AppMenuOptions): Menu {
   const isMac = process.platform === 'darwin';
-  const aboutItem: MenuItemConstructorOptions = { label: 'About Ouijit', click: options.onShowAbout };
+  const aboutItem: MenuItemConstructorOptions = { label: `About ${PRODUCT_NAME}`, click: options.onShowAbout };
   const stopAllItem: MenuItemConstructorOptions = {
     label: 'Stop All Sessions…',
     enabled: options.sessionsRunning,
@@ -76,7 +77,7 @@ export function buildAppMenu(options: AppMenuOptions): Menu {
     ...(isMac
       ? [
           {
-            label: 'Ouijit',
+            label: PRODUCT_NAME,
             submenu: [
               aboutItem,
               { type: 'separator' },
@@ -87,11 +88,11 @@ export function buildAppMenu(options: AppMenuOptions): Menu {
               { type: 'separator' },
               { role: 'services' },
               { type: 'separator' },
-              { role: 'hide', label: 'Hide Ouijit' },
+              { role: 'hide', label: `Hide ${PRODUCT_NAME}` },
               { role: 'hideOthers' },
               { role: 'unhide' },
               { type: 'separator' },
-              { role: 'quit', label: 'Quit Ouijit' },
+              { role: 'quit', label: `Quit ${PRODUCT_NAME}` },
             ],
           } as MenuItemConstructorOptions,
         ]

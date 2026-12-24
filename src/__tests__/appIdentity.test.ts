@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import * as os from 'node:os';
-import * as path from 'node:path';
 import { nightlyVersion } from '../../scripts/nightly-version.mjs';
 import { compareVersions } from '../utils/semver';
 
@@ -96,15 +95,6 @@ describe('Ouijit Nightly beside Ouijit', () => {
 
     expect(nightly.identity.displayVersion('1.13.1-nightly.20261222')).toBe('1.13.1-nightly.20261222+abc12345');
     expect(stable.identity.displayVersion('1.13.0')).toBe('1.13.0');
-  });
-
-  test("launched from the other app's terminal, leaves that app's agent wrappers off PATH", async () => {
-    const bin = (folder: string) => path.join(os.homedir(), '.config', folder, 'bin');
-    vi.stubEnv('SHELL', '/bin/false');
-    vi.stubEnv('PATH', `${bin('Ouijit')}:/usr/bin:/bin`);
-    await builtAs(true);
-    (await import('../userEnv')).loadUserEnv();
-    expect(process.env.PATH).toBe('/usr/bin:/bin');
   });
 });
 

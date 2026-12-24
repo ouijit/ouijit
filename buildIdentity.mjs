@@ -1,11 +1,11 @@
 // Which app a build is: Ouijit, or Ouijit Nightly with OUIJIT_NIGHTLY=1.
 import { execFileSync } from 'node:child_process';
-import { identityFor } from './src/appIdentities.ts';
+import { identityFor } from './src/appIdentities.mjs';
 
 export const nightly = process.env.OUIJIT_NIGHTLY === '1';
 export const identity = identityFor(nightly);
 
-function buildSha(): string {
+function buildSha() {
   try {
     return execFileSync('git', ['rev-parse', '--short=8', 'HEAD'], { encoding: 'utf8' }).trim();
   } catch {

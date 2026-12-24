@@ -92,7 +92,7 @@ export function startSessionMenus(options: SessionMenuOptions): { latest(): Mach
     }
     template.push(
       { type: 'separator' },
-      { label: 'Open Ouijit', click: options.openWindow },
+      { label: `Open ${PRODUCT_NAME}`, click: options.openWindow },
       {
         label: 'Keep This Mac Awake',
         type: 'checkbox',

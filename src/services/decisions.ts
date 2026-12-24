@@ -7,6 +7,7 @@ import { machineHostOf, useMachineStore } from '../stores/machineStore';
 import { machineNameOf } from '../components/machines/machineState';
 import { askVerb, type Decision, type DecisionChoice } from '../types';
 import { onResync } from './serverResync';
+import { PRODUCT_NAME } from '../appIdentity';
 
 /** Each decision the main process holds, by the waiting item that shows it. */
 const shown = new Map<string, number>();
@@ -19,7 +20,7 @@ function notify(decision: Decision): void {
   const display = useTerminalStore.getState().displayStates[decision.from];
   if (!display) return;
   const project = useAppStore.getState().projects.find((p) => p.path === display.projectPath);
-  const name = project?.name ?? 'Ouijit';
+  const name = project?.name ?? PRODUCT_NAME;
   notifyUnfocused(
     machineHostOf(display.projectPath)
       ? `${machineNameOf(display.projectPath, useMachineStore.getState().machines)} / ${name}`

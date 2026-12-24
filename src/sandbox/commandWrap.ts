@@ -5,6 +5,7 @@ import { getSessionSpawnContext } from '../sessions';
 import { getSandboxProvider } from './registry';
 import { resolveSandbox } from './resolve';
 import type { SandboxBackendId, SandboxLaunch } from './types';
+import { PRODUCT_NAME } from '../appIdentity';
 
 export interface WrappedCommand extends SandboxLaunch {
   cwd: string;
@@ -24,7 +25,7 @@ export async function wrapCommand(
   cwd: string,
 ): Promise<WrappedCommand> {
   const context = getSessionSpawnContext(ptyId);
-  if (!context) throw new Error('This terminal is not one Ouijit is running');
+  if (!context) throw new Error(`This terminal is not one ${PRODUCT_NAME} is running`);
   const provider = getSandboxProvider(backend);
   if (!provider) throw new Error(`No sandbox called ${backend}`);
   const sandbox = (await resolveSandbox({ projectPath: context.projectPath, placement: backend }))!;

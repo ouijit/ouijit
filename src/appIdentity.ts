@@ -1,7 +1,7 @@
-import { identityFor } from './appIdentities';
+import { identityFor } from './appIdentities.mjs';
 
 /**
- * Set when the app is built, by buildIdentity.mts; undefined wherever that
+ * Set when the app is built, by buildIdentity.mjs; undefined wherever that
  * build step is not in play (tests, the website), which reads as stable.
  */
 declare const __OUIJIT_NIGHTLY__: boolean | undefined;

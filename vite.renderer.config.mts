@@ -1,7 +1,7 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react-swc';
 import { deriveDevServerPort } from './devServerPort.mts';
-import { identityDefines } from './buildIdentity.mts';
+import { identityDefines } from './buildIdentity.mjs';
 
 export default defineConfig(() => ({
   plugins: [react()],

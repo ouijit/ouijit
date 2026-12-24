@@ -7,7 +7,7 @@
  */
 
 import { build } from 'esbuild';
-import { identityDefines } from '../buildIdentity.mts';
+import { identityDefines } from '../buildIdentity.mjs';
 
 await build({
   entryPoints: ['src/cli/index.ts'],

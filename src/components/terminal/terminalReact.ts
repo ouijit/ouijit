@@ -36,6 +36,7 @@ import { onResync } from '../../services/serverResync';
 import type { AskRunChild, RegisteredTerminal, RunnerPanelScript } from './terminalTypes';
 import { machineHostOf, reachable, useMachineStore } from '../../stores/machineStore';
 import { machineNameOf } from '../machines/machineState';
+import { PRODUCT_NAME } from '../../appIdentity';
 
 // ── Idle fallback timer constants ────────────────────────────────────
 const IDLE_FALLBACK_MS = 3000;
@@ -613,7 +614,7 @@ export class OuijitTerminal implements RegisteredTerminal {
 
   /** The sound and notification for a turn that just ended. */
   announceReady(): void {
-    const project = this.getProjectName?.() ?? 'Ouijit';
+    const project = this.getProjectName?.() ?? PRODUCT_NAME;
     const remote = machineHostOf(this.projectPath)
       ? `${machineNameOf(this.projectPath, useMachineStore.getState().machines)} / ${project} / ${this.label}`
       : null;

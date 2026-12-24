@@ -46,6 +46,7 @@ import log from 'electron-log/renderer';
 import logomarkUrl from './assets/ouijit-logomark.svg?url';
 import { launched, useLaunchStore, type LaunchState } from './stores/launchStore';
 import type { OuidFailure } from './types';
+import { PRODUCT_NAME } from './appIdentity';
 
 const appLog = log.scope('app');
 
@@ -114,7 +115,7 @@ export function Launching() {
   return (
     <div className="h-screen flex items-center justify-center [-webkit-app-region:drag]">
       {shown && (
-        <div role="status" aria-label="Starting Ouijit" className="launch-loader">
+        <div role="status" aria-label={`Starting ${PRODUCT_NAME}`} className="launch-loader">
           <div className="launch-mark" style={{ maskImage: LOGOMARK_MASK, WebkitMaskImage: LOGOMARK_MASK }} />
           <div className="launch-dots">
             {[0, 1, 2, 3, 4].map((i) => (
@@ -137,13 +138,13 @@ function OuidFailed({ failure }: { failure: OuidFailure }) {
         {failure.reason === 'newer' ? (
           <>
             <p className="text-sm text-text-primary">
-              Ouijit's background service is newer than this app ({failure.version.split('+')[0]})
+              {PRODUCT_NAME}'s background service is newer than this app ({failure.version.split('+')[0]})
             </p>
-            <p className="text-xs text-text-secondary">Update Ouijit to use it.</p>
+            <p className="text-xs text-text-secondary">Update {PRODUCT_NAME} to use it.</p>
           </>
         ) : (
           <>
-            <p className="text-sm text-text-primary">Ouijit's background service isn't answering</p>
+            <p className="text-sm text-text-primary">{PRODUCT_NAME}'s background service isn't answering</p>
             <p className="text-xs text-error break-all">Its log is at {failure.logPath}</p>
           </>
         )}

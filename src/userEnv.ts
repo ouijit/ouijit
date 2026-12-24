@@ -5,7 +5,7 @@ import * as path from 'node:path';
 import { promisify } from 'node:util';
 import { OTHER_APP_FOLDER } from './appIdentity';
 import { getLogger } from './logger';
-import { getWrapperBinDir } from './ouijitDir';
+import { getOuijitDir, getWrapperBinDir } from './ouijitDir';
 import { protectedLast, withoutWrapperDir } from './protectedPaths';
 
 const execFileAsync = promisify(execFile);
@@ -129,7 +129,10 @@ function apply(shell: Record<string, string>, loginPath: string | undefined): vo
   // a directory only .zshrc adds, such as a version manager's shims, can shadow the real tool for a
   // process that runs outside that setup, as a sandbox's credential helper does. What the launch was
   // given stays reachable after both.
-  process.env.PATH = protectedLast(joinPath(loginPath, shell.PATH, launchEnv.PATH, bundled.join(path.delimiter)));
+  process.env.PATH = withoutWrapperDir(
+    protectedLast(joinPath(loginPath, shell.PATH, launchEnv.PATH, bundled.join(path.delimiter))),
+    getWrapperBinDir(OTHER_APP_FOLDER),
+  );
 }
 
 /**
@@ -159,19 +162,47 @@ function keepsLaunchEnv(): boolean {
   return process.platform === 'win32' || process.env.OUIJIT_E2E_STUB_AGENTS === '1';
 }
 
+/** What a terminal of either app exports for its session, under the same names in both. */
+const SESSION_KEYS = [
+  'OUIJIT_SESSION_ID',
+  'OUIJIT_API_URL',
+  'OUIJIT_API_TOKEN',
+  'OUIJIT_WRAPPER_DIR',
+  'OUIJIT_SHELL_INTEGRATION_DIR',
+  'OUIJIT_USER_DATA',
+  'OUIJIT_ZSH_ZDOTDIR',
+];
+
+function setLaunchEnv(key: string, value: string | undefined): void {
+  for (const env of [process.env, launchEnv]) {
+    if (value) env[key] = value;
+    else delete env[key];
+  }
+}
+
+/**
+ * Launched from a terminal of the other app (Ouijit, or Ouijit Nightly), this
+ * one inherits that app's session: its agent wrappers first on PATH, and the
+ * variables its shell integration and wrappers read. Each app's wrapper skips
+ * only its own dir, so between them the two would exec each other without end.
+ */
+function leaveOtherAppsSession(): void {
+  const otherDir = getOuijitDir(OTHER_APP_FOLDER);
+  if (launchEnv.PATH) setLaunchEnv('PATH', withoutWrapperDir(launchEnv.PATH, getWrapperBinDir(OTHER_APP_FOLDER)));
+  const inOtherApp = (dir: string | undefined) => !!dir && !path.relative(otherDir, path.resolve(dir)).startsWith('..');
+  if (![launchEnv.OUIJIT_WRAPPER_DIR, launchEnv.OUIJIT_SHELL_INTEGRATION_DIR, launchEnv.ZDOTDIR].some(inOtherApp))
+    return;
+  if (inOtherApp(launchEnv.ZDOTDIR)) setLaunchEnv('ZDOTDIR', launchEnv.OUIJIT_ZSH_ZDOTDIR);
+  for (const key of SESSION_KEYS) setLaunchEnv(key, undefined);
+}
+
 /**
  * At startup. Anything that starts a process or looks for a binary waits for
  * it, through `hostEnv` or ouid holding its calls back; reading it takes as
  * long as the user's interactive shell takes to start, a second or more.
  */
 export function loadUserEnv(): Promise<void> {
-  // Launched from a terminal of the other app (Ouijit, or Ouijit Nightly), this
-  // one inherits a PATH that starts with that app's agent wrappers. Each app's
-  // wrapper skips only its own dir, so between them the two would exec each
-  // other without end.
-  if (process.env.PATH) {
-    process.env.PATH = launchEnv.PATH = withoutWrapperDir(process.env.PATH, getWrapperBinDir(OTHER_APP_FOLDER));
-  }
+  leaveOtherAppsSession();
   if (keepsLaunchEnv()) return Promise.resolve();
   const [shell, args] = shellCommand();
   readAt = Date.now();

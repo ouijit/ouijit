@@ -6,7 +6,7 @@
 
 import * as fs from 'node:fs';
 import { pathToFileURL } from 'node:url';
-import { identityFor } from '../src/appIdentities.ts';
+import { identityFor } from '../src/appIdentities.mjs';
 import { compareVersions } from '../src/utils/semver.ts';
 
 /** What `version` leads up to: a prerelease its own release, a release the next patch. */

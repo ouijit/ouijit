@@ -1,10 +1,11 @@
 import { createDrivers, type AgentDriver, type DriverProbe } from '../agents';
 import type { ChatAgentId } from './model';
 import { getOuijitDir, getWrapperBinDir } from '../paths';
+import { PRODUCT_NAME } from '../appIdentity';
 
 const DRIVERS = createDrivers({
   name: 'ouijit',
-  title: 'Ouijit',
+  title: PRODUCT_NAME,
   instructionsTag: 'ouijit-cli-reference',
   wrapperBinDir: getWrapperBinDir,
   dataDir: getOuijitDir,

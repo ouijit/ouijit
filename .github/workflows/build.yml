@@ -70,7 +70,7 @@ jobs:
           cache: npm
 
       - name: Name the build
-        run: node --input-type=module -e "import { identity } from './buildIdentity.mts'; console.log('SLUG=' + identity.slug)" >>"$GITHUB_ENV"
+        run: node --input-type=module -e "import { identity } from './buildIdentity.mjs'; console.log('SLUG=' + identity.slug)" >>"$GITHUB_ENV"
 
       - name: Install dependencies
         run: npm ci

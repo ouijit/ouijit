@@ -12,6 +12,7 @@ import { askHeadline, moveTitle, useTaskName, useWaitingNote, waitingActions } f
 import { askLineText, askPhase, endedPhase, type AskPhase } from '../../askLine';
 import { ASK_OUTPUT_LINES } from '../../askOutput';
 import type { AskNode } from '../../chat/model';
+import { PRODUCT_NAME } from '../../appIdentity';
 
 export const STRIP_SUCCESS_MS = 3000;
 /** Shorter than this, a run never reads as Running: its line goes from asked to ended in one change. */
@@ -211,7 +212,7 @@ export function AskLine({
       if (node && !node.url && !node.shell) expanded = <CommandBlock command={node.command} />;
       break;
     case 'unfinished':
-      label = 'Ouijit closed';
+      label = `${PRODUCT_NAME} closed`;
       break;
     case 'running':
       label = formatSpan(now - startedAt) || null;

@@ -7,7 +7,7 @@
 import { build } from 'esbuild';
 import { copyFileSync } from 'node:fs';
 import path from 'node:path';
-import { identityDefines } from '../buildIdentity.mts';
+import { identityDefines } from '../buildIdentity.mjs';
 
 export async function buildOuid(outfile = 'dist-ouid/ouid.cjs') {
   await build({

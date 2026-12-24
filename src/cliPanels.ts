@@ -29,6 +29,7 @@ import {
   type CliAskResponse,
 } from './types';
 import type { CaptureShot, CaptureShotRequest } from './capture/types';
+import { PRODUCT_NAME } from './appIdentity';
 
 const cliPanelsLog = getLogger().scope('cliPanels');
 
@@ -74,7 +75,7 @@ function request<R extends { ok: boolean; error?: string }>(
   timeout: { ms: number; response?: R } = { ms: REQUEST_TIMEOUT_MS },
 ): Promise<R> {
   if (!hasPushListeners()) {
-    return Promise.resolve({ ok: false, error: 'Ouijit window is not available' } as R);
+    return Promise.resolve({ ok: false, error: `${PRODUCT_NAME} window is not available` } as R);
   }
 
   const requestId = nextRequestId++;
@@ -86,7 +87,7 @@ function request<R extends { ok: boolean; error?: string }>(
         return;
       }
       cliPanelsLog.warn('cli op timed out', { requestId, ...logContext });
-      resolve({ ok: false, error: 'Ouijit window did not respond — try again in a moment' } as R);
+      resolve({ ok: false, error: `${PRODUCT_NAME} window did not respond — try again in a moment` } as R);
     }, timeout.ms);
 
     pending.set(requestId, { resolve, timer });

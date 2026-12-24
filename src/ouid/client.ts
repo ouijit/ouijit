@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { getLogger } from '../logger';
 import { ConnectionLost, connectSocket, type Connection, type Hello } from './wire';
+import { PRODUCT_NAME } from '../appIdentity';
 
 const clientLog = getLogger().scope('ouid:client');
 
@@ -70,7 +71,7 @@ export class OuidClient {
           return;
         }
         this.waiting = this.waiting.filter((w) => w !== waiter);
-        reject(new Error('Ouijit’s background service is not answering'));
+        reject(new Error(`${PRODUCT_NAME}’s background service is not answering`));
       };
       let timer = setTimeout(giveUp, deadline - Date.now());
       const waiter = {
@@ -88,7 +89,7 @@ export class OuidClient {
   }
 
   private refusal(): Error {
-    return new Error(`Ouijit’s background service is another version (${this.refused?.version})`);
+    return new Error(`${PRODUCT_NAME}’s background service is another version (${this.refused?.version})`);
   }
 
   /** Retried on the next connection if this one drops, until ouid has been gone for the call's wait. */

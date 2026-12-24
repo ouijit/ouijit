@@ -49,6 +49,7 @@ import {
   type ResumeState,
 } from './resume';
 import { forgetTerminal, loadScreen, type TerminalRecord } from './terminalRecords';
+import { PRODUCT_NAME } from '../appIdentity';
 
 const recoveryLog = getLogger().scope('ouid:recovery');
 
@@ -203,7 +204,7 @@ async function dropEndedPrograms(): Promise<void> {
 
 // ── Terminals whose holder is gone ──────────────────────────────────────
 
-const DIVIDER = '\r\n\x1b[2m── Ouijit restarted this terminal ──\x1b[0m\r\n';
+const DIVIDER = `\r\n\x1b[2m── ${PRODUCT_NAME} restarted this terminal ──\x1b[0m\r\n`;
 
 async function forget(record: TerminalRecord, why: string): Promise<void> {
   recoveryLog.info('not restarting a terminal', { ptyId: record.ptyId, why });
@@ -338,7 +339,7 @@ async function resumeChats(chats: LiveChat[]): Promise<void> {
     const who = await describeSession(info);
     await wakeFollower(
       null,
-      `${who} was cut off mid-turn when Ouijit restarted. Its conversation is back, but the turn was not carried on; message it to continue.`,
+      `${who} was cut off mid-turn when ${PRODUCT_NAME} restarted. Its conversation is back, but the turn was not carried on; message it to continue.`,
       eventNote(info.label ?? 'A chat', 'was interrupted by a restart'),
       sessionSubject(id),
     );

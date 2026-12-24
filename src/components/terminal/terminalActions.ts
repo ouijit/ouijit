@@ -36,6 +36,7 @@ import { detectPullRequestForTask } from '../../services/githubTaskActions';
 import { hookSandbox } from '../../services/hookRun';
 import { projectDefaultSandbox } from '../../stores/projectDataStore';
 import log from 'electron-log/renderer';
+import { PRODUCT_NAME } from '../../appIdentity';
 
 const actionsLog = log.scope('terminalActions');
 
@@ -136,7 +137,7 @@ export function registerTerminal(
   terminalInstances.set(ptyId, term);
 
   term.setProjectNameGetter(
-    () => useAppStore.getState().projects.find((p) => p.path === term.projectPath)?.name ?? 'Ouijit',
+    () => useAppStore.getState().projects.find((p) => p.path === term.projectPath)?.name ?? PRODUCT_NAME,
   );
 
   if (replaceLoadingId) {
@@ -158,7 +159,7 @@ export function registerTerminals(terms: OuijitTerminal[], background?: boolean)
   for (const term of terms) {
     terminalInstances.set(term.ptyId, term);
     term.setProjectNameGetter(
-      () => useAppStore.getState().projects.find((p) => p.path === term.projectPath)?.name ?? 'Ouijit',
+      () => useAppStore.getState().projects.find((p) => p.path === term.projectPath)?.name ?? PRODUCT_NAME,
     );
   }
   useTerminalStore.getState().addTerminals(

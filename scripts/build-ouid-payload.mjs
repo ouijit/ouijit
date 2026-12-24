@@ -13,7 +13,7 @@ import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { identity } from '../buildIdentity.mts';
+import { identity } from '../buildIdentity.mjs';
 import { buildHolder } from './build-holder.mjs';
 import { buildOuid } from './build-ouid.mjs';
 import { makeCliBlob, makeCliExecutable } from '../src/ouid/cliExecutable.mjs';
