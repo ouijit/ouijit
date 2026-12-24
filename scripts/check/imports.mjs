@@ -36,11 +36,14 @@ function resolved(from, name, files) {
   return candidates.find((candidate) => files.has(candidate)) ?? null;
 }
 
-/** Each file's imports that are files under src. */
-export function graphOf(imports, files) {
+/** Each file's imports that are files under src. `known` keeps the answers for as long as `files` has the same names. */
+export function graphOf(imports, files, known) {
   const graph = new Map();
   for (const [file, names] of imports) {
-    graph.set(file, [...new Set(names.map((name) => resolved(file, name, files)).filter(Boolean))]);
+    if (!known.has(names)) {
+      known.set(names, [...new Set(names.map((name) => resolved(file, name, files)).filter(Boolean))]);
+    }
+    graph.set(file, known.get(names));
   }
   return graph;
 }

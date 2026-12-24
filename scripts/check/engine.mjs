@@ -138,7 +138,7 @@ export class Engine {
     const started = performance.now();
     const files = this.#sources.scan();
     this.#forgetMoved(files);
-    const graph = graphOf(this.#imports(), files);
+    const graph = this.#graph(files);
     const took = {};
     const timed = async (name, work) => {
       const result = await work;
@@ -150,7 +150,7 @@ export class Engine {
       ...FILE_TOOLS.map((tool) => timed(tool, this.#checkFiles(tool, files))),
     ]);
     const cruised = [...files.keys()].some((file) => UNREAD.test(file)) && (await cruise());
-    const loops = cycles(graphOf(this.#imports(), files)).map((loop) => loop.join(' → '));
+    const loops = cycles(this.#graph(files)).map((loop) => loop.join(' → '));
     const verdicts = (tool) => [...files.keys()].map((file) => this.#state[tool][file]).filter(Boolean);
     const sections = [
       { name: 'types', failed: types.failed, lines: types.output ? [types.output] : [] },
@@ -186,8 +186,10 @@ export class Engine {
     };
   }
 
-  #imports() {
-    return Object.entries(this.#state.eslint).map(([file, verdict]) => [file, verdict.imports]);
+  #resolved = new WeakMap();
+  #graph(files) {
+    const imports = Object.entries(this.#state.eslint).map(([file, verdict]) => [file, verdict.imports]);
+    return graphOf(imports, files, this.#resolved);
   }
 
   /** A file that came or went can change what another file's import resolves to, and so its lint. */
@@ -197,6 +199,7 @@ export class Engine {
     const moved = [...files.keys()].filter((file) => !known.has(file));
     for (const file of known) if (!files.has(file)) moved.push(file);
     if (moved.length === 0) return;
+    this.#resolved = new WeakMap();
     const stems = new Set(moved.map(stem));
     for (const [file, { imports }] of Object.entries(this.#state.eslint)) {
       if (!files.has(file) || imports.some((name) => stems.has(stem(name)) || name.endsWith('.'))) {

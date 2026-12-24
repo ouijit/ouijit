@@ -60,8 +60,8 @@ export class Sources {
     const seen = new Map();
     for (const entry of fs.readdirSync(path.join(ROOT, 'src'), { recursive: true, withFileTypes: true })) {
       if (!entry.isFile()) continue;
-      const full = path.join(entry.parentPath, entry.name);
-      const file = path.relative(ROOT, full).split(path.sep).join('/');
+      const full = `${entry.parentPath}${path.sep}${entry.name}`;
+      const file = full.slice(ROOT.length + 1).replaceAll(path.sep, '/');
       // Stamped before it is read, so a write in between shows up on the next scan.
       const now = stamp(full);
       const before = this.files.get(file);
