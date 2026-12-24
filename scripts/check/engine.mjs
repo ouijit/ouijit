@@ -246,6 +246,8 @@ export class Engine {
   }
 
   async #affectedTypes(files, graph) {
+    // Sooner done than a full check, which would slow it down as well.
+    await this.#loading?.catch(() => {});
     const known = this.#typesKnow;
     if (!known || [...files.keys()].some((file) => UNREAD.test(file))) return null;
     const changed = [...files].filter(([file, { hash }]) => known.get(file) !== hash).map(([file]) => file);
@@ -278,10 +280,10 @@ export class Engine {
   }
 
   #loading = null;
-  /** Again while files are being written, as what was read has to be what was scanned. */
+  /** Again if files were written meanwhile, as what was read has to be what was scanned. */
   async #load() {
     this.#types ??= new Asked('typesWorker.mjs');
-    for (;;) {
+    for (let tries = 0; tries < 3; tries++) {
       const files = this.#sources.scan();
       await this.#types.ask({ load: this.#typesLoaded(files) });
       if (!unwritten(files, this.#sources.scan())) continue;
