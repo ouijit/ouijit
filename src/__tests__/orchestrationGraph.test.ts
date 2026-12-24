@@ -1346,69 +1346,6 @@ describe('the Overview graph', () => {
     for (let i = 1; i < column.length; i++) expect(column[i] - column[i - 1]).toBeLessThanOrEqual(2 * ROW_H);
   });
 
-  test('the chat a panel belongs to sits on a faint plate behind its node and words, or behind the folded group holding it', () => {
-    const snapshot = busySnapshot(NOW);
-    const t = tree(snapshot, {}, 900 * 0.75);
-    const L = layout(t, 1400, 900, measure);
-    const HERE = 'rgba(1,2,3,0.35)';
-    const draw = (here: string | null) => {
-      const plates: { x: number; y: number; w: number; h: number }[] = [];
-      let rect: { x: number; y: number; w: number; h: number } | null = null;
-      const ctx = blindContext();
-      Object.assign(ctx, {
-        beginPath: () => (rect = null),
-        roundRect: (x: number, y: number, w: number, h: number) => (rect = { x, y, w, h }),
-        fill: () => ctx.fillStyle === HERE && rect && plates.push(rect),
-      });
-      const { hits } = drawFrame(
-        {
-          ctx,
-          tree: t,
-          layout: L,
-          place: L.spots,
-          colors: { here: HERE, ground: '#000' } as Colors,
-          t: 0,
-          now: NOW,
-          view: { x: 0, y: 0, w: L.width, h: 100_000 },
-          packets: [],
-          still: true,
-          mouse: null,
-          unreachable: new Set(),
-          here,
-        },
-        null,
-        L,
-        false,
-      );
-      return { plates, hits };
-    };
-    expect(draw(null).plates).toEqual([]);
-
-    const chats = snapshot.parts.flatMap((p) => p.chats);
-    const folded = chats.map((c) => resolve(t, c.id)).find((n) => n?.kind === 'group' && n.tray) as GNode;
-    const own = [...t.nodes.values()].find(
-      (n) => n.kind !== 'group' && n.children.length && chats.some((c) => c.id === n.id),
-    ) as GNode;
-    const loose = [...t.nodes.values()].find(
-      (n) => n.kind !== 'group' && !n.children.length && chats.some((c) => c.id === n.id),
-    ) as GNode;
-    for (const n of [own, loose, folded]) {
-      const { plates, hits } = draw(n.id);
-      const p = L.spots.get(n.id) as { x: number; y: number };
-      const big = plates.find((q) => q.x < p.x && q.x + q.w > p.x && q.y < p.y && q.y + q.h > p.y);
-      expect(big).toBeDefined();
-      for (const h of hits.filter((h) => h.own && h.node === n)) {
-        expect(h.x >= big!.x - 1 && h.x + h.w <= big!.x + big!.w + 1).toBe(true);
-        expect(h.y >= big!.y - 1 && h.y + h.h <= big!.y + big!.h + 1).toBe(true);
-      }
-      const others = hits.filter((h) => h.own && h.node && h.node !== n);
-      for (const q of plates)
-        expect(others.some((h) => h.x < q.x + q.w && h.x + h.w > q.x && h.y < q.y + q.h && h.y + h.h > q.y)).toBe(
-          false,
-        );
-    }
-  });
-
   test('a stack stays one readable column wherever its tasks sit: a task nobody follows joins its project, and a bracket never runs past another row', () => {
     const project = '/mock/ouijit';
     const chat = (id: string, taskNumber: number | null, role: OrchChat['role'] = 'card'): OrchChat => ({

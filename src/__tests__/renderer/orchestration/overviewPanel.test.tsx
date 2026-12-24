@@ -192,34 +192,6 @@ describe('the Overview panel', () => {
     stop();
   });
 
-  test('opens scrolled to the chat it belongs to', async () => {
-    await showing('all');
-    const marks = (id: string) => [
-      ...document.querySelectorAll<HTMLElement>(`[data-overview-panel="${id}"] [data-node]`),
-    ];
-    const y = (el: HTMLElement) => Number(el.style.transform.match(/-?[\d.]+/g)![1]);
-    await waitFor(() => expect(marks('all').length).toBeGreaterThan(20));
-    const chats = new Set(useOrchestrationStore.getState().snapshot!.parts.flatMap((p) => p.chats.map((c) => c.id)));
-    const low = marks('all')
-      .filter((el) => chats.has(el.dataset.node!))
-      .sort((a, b) => y(b) - y(a))[0];
-    expect(y(low)).toBeGreaterThan(900);
-
-    render(
-      <div style={{ height: 900 }}>
-        <OverviewPanel panelId="here" sessionId={low.dataset.node} />
-      </div>,
-    );
-    sight('here', true);
-    const scroller = document.querySelector('[data-overview-panel="here"] .overflow-auto') as HTMLElement;
-    await waitFor(() => expect(scroller.scrollTop).toBeGreaterThan(0));
-    await waitFor(() => {
-      const mark = marks('here').find((el) => el.dataset.node === low.dataset.node)!;
-      expect(y(mark)).toBeGreaterThan(60);
-      expect(y(mark)).toBeLessThan(810);
-    });
-  });
-
   test("says in one line why pull requests can't be read", async () => {
     const snapshot = busySnapshot(Date.now());
     snapshot.parts[0].prTrouble = "Pull requests can't be read: the GitHub CLI isn't installed";

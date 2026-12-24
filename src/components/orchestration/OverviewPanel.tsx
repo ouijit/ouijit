@@ -12,7 +12,7 @@ import {
 } from '../../stores/orchestrationStore';
 import { readToken, subscribeTheme } from '../../theme/themeManager';
 import type { OrchestrationSnapshot } from '../../orchestration/types';
-import { buildTree, resolve, type GNode, type Tree } from './graph';
+import { buildTree, type GNode, type Tree } from './graph';
 import { layout as computeLayout, type Layout } from './layout';
 import {
   animates,
@@ -147,7 +147,6 @@ interface Scene extends Motion {
   colors: Colors | null;
   mouse: Point | null;
   unreachable: Set<string>;
-  here: string | null;
   marks: Map<string, HTMLElement>;
   zoom: number;
   ctx: CanvasRenderingContext2D | null | undefined;
@@ -157,7 +156,7 @@ function unreachableHosts(snapshot: OrchestrationSnapshot | null): Set<string> {
   return new Set((snapshot?.parts ?? []).filter((p) => p.state === 'unreachable').map((p) => p.host));
 }
 
-export function OverviewPanel({ panelId, sessionId }: { panelId: string; sessionId?: string }) {
+export function OverviewPanel({ panelId }: { panelId: string }) {
   const outer = useRef<HTMLDivElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const ground = useRef<HTMLDivElement>(null);
@@ -211,7 +210,6 @@ export function OverviewPanel({ panelId, sessionId }: { panelId: string; session
     colors: null,
     mouse: null,
     unreachable: new Set(),
-    here: null,
     marks: new Map(),
     zoom: 1,
     ctx: undefined,
@@ -221,9 +219,6 @@ export function OverviewPanel({ panelId, sessionId }: { panelId: string; session
   scene.layout = lay;
   scene.zoom = view.zoom;
   scene.unreachable = unreachableHosts(snapshot);
-  const hereNode = tree && sessionId ? resolve(tree, sessionId) : undefined;
-  const here = hereNode && hereNode.kind !== 'you' ? hereNode.id : null;
-  scene.here = here;
 
   useLayoutEffect(() => {
     scene.dirty = true;
@@ -276,7 +271,6 @@ export function OverviewPanel({ panelId, sessionId }: { panelId: string; session
         still: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false,
         mouse: s.mouse,
         unreachable: s.unreachable,
-        here: s.here,
       },
       s.cache,
       ly,
@@ -313,21 +307,6 @@ export function OverviewPanel({ panelId, sessionId }: { panelId: string; session
     box.scrollLeft = saved.x;
     box.scrollTop = saved.y;
   }, [panelId, laidOut]);
-
-  const found = useRef(false);
-  const herePoint = here ? lay?.spots.get(here) : undefined;
-  useLayoutEffect(() => {
-    const box = scroller.current;
-    if (found.current || !box || !herePoint) return;
-    found.current = true;
-    const z = view.zoom;
-    const x = herePoint.x * z;
-    const y = herePoint.y * z;
-    if (y < box.scrollTop + 60 || y > box.scrollTop + box.clientHeight - 90)
-      box.scrollTop = Math.max(0, y - box.clientHeight * 0.45);
-    if (x < box.scrollLeft + 40 || x > box.scrollLeft + box.clientWidth - 200)
-      box.scrollLeft = Math.max(0, x - box.clientWidth * 0.3);
-  }, [herePoint, view.zoom]);
 
   const anchor = useRef<{ world: Point; at: Point } | null>(null);
   useLayoutEffect(() => {
