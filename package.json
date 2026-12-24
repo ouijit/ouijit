@@ -15,7 +15,7 @@
     "make:linux": "./scripts/build-linux.sh",
     "smoke:packaged": "node scripts/smoke-packaged.mjs",
     "publish": "npm run build:cli && electron-forge release",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "node node_modules/typescript-7/bin/tsc --noEmit",
     "check": "node scripts/check.mjs",
     "gate": "node scripts/gate.mjs",
     "lint": "eslint src/",
