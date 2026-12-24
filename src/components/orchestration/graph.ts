@@ -52,6 +52,8 @@ export interface GNode {
   as?: 'task' | 'sub' | 'project';
   /** A group of tasks nobody follows. */
   loose?: boolean;
+  /** A task nobody follows, under the chat that follows the rest of its project's tasks. */
+  unfollowed?: boolean;
   tray?: boolean;
   ref: NodeRef;
   all: GNode[];
@@ -409,6 +411,24 @@ export function hierarchy(snapshot: OrchestrationSnapshot, now: number): Tree {
     const keys = subjects.get(n.id) ?? [];
     const lead = follows.find((f) => keys.includes(f.subject) && nodeOf.has(f.chat) && nodeOf.get(f.chat) !== n.id);
     parentOf.set(n.id, lead ? (nodeOf.get(lead.chat) as string) : root.id);
+  }
+  // A task nobody follows sits with its project's other tasks, under the chat that follows most of them.
+  const held = new Map<string, number>();
+  for (const [id, at] of parentOf) {
+    const n = nodes.get(id);
+    const key = `${at}\n${n?.host}\n${n?.projectPath}`;
+    if (n?.kind === 'task' && at !== root.id) held.set(key, (held.get(key) ?? 0) + 1);
+  }
+  for (const n of nodes.values()) {
+    if (n.kind !== 'task' || parentOf.get(n.id) !== root.id) continue;
+    const count = (k: GNode) => held.get(`${k.id}\n${n.host}\n${n.projectPath}`) ?? 0;
+    const home = [...nodes.values()]
+      .filter((k) => (k.kind === 'project' || k.kind === 'main') && count(k) > 0)
+      .sort((a, b) => count(b) - count(a))[0];
+    if (home) {
+      parentOf.set(n.id, home.id);
+      n.unfollowed = true;
+    }
   }
   // What a run started hangs off its automation, and an automation off the one that called it, ahead of any follow.
   for (const n of nodes.values()) {

@@ -265,7 +265,7 @@ function ChatCard({ node, data: r, ctx }: { node: GNode; data: Of<'chat'>; ctx: 
   const { chat } = r;
   const project = ctx.projectName(chat.projectPath);
   const kids = node.folded ? node.inside : node.children;
-  const held = kids.filter((k) => k.kind !== 'sub');
+  const held = kids.filter((k) => k.kind !== 'sub' && !k.unfollowed);
   const subs = kids.filter((k) => k.kind === 'sub');
   const kind =
     node.kind === 'main'

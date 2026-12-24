@@ -1,7 +1,7 @@
 import { iconMap } from '../../utils/icons';
 import { readToken } from '../../theme/themeManager';
 import { along, curve, curveLength, trace, type Curve, type Point } from './curve';
-import { radius, reach } from './reach';
+import { bracket, radius, reach } from './reach';
 import { resolve, waiting, wordsAbove, type GNode, type Tree } from './graph';
 import { PAD, type BigTray, type Layout, type Tray } from './layout';
 import { PACKET_LIFE, type Packet } from '../../stores/orchestrationStore';
@@ -403,11 +403,8 @@ function buildCache(f: Frame, key: unknown): PathCache | null {
 
 function stacks(f: Frame, sink: (q: Curve) => void): void {
   for (const n of f.tree.nodes.values()) {
-    if (!n.stackOn) continue;
-    const a = f.place.get(n.stackOn);
-    const b = f.place.get(n.id);
-    if (!a || !b) continue;
-    sink(curve({ x: b.x, y: a.y }, b, radius(n) + 5, radius(n) + 5));
+    const q = bracket(f.tree, f.place, n);
+    if (q) sink(q);
   }
 }
 
