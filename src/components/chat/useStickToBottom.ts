@@ -19,11 +19,11 @@ const HOME: Away = { far: false, unread: false };
  * they scroll up. Output grows between node events too, as a message is
  * revealed, so this follows the content's height rather than the nodes.
  *
- * Only the reader scrolling up lets go: a wheel, a key, a touch or a drag
- * selecting text just before the view moved. A resize, a reflow, or the card
- * being hidden moves it too, and "how far from the bottom" alone would read
- * those as the reader leaving. Sending takes hold again: what was sent, and
- * the reply, are what the reader wants next.
+ * Only the reader lets go: by opening something (`leaveBottom`), or by scrolling
+ * up with a wheel, a key, a touch or a drag selecting text just before the view
+ * moved. A resize, a reflow, or the card being hidden moves it too, and "how far
+ * from the bottom" alone would read those as the reader leaving. Sending takes
+ * hold again: what was sent, and the reply, are what the reader wants next.
  */
 /** `nearTop` is told the reader is close to the top; true if it is drawing more there. */
 export function useStickToBottom(loaded: boolean, lastSent: string | undefined, nearTop?: () => boolean) {
@@ -135,5 +135,31 @@ export function useStickToBottom(loaded: boolean, lastSent: string | undefined, 
 
   const atBottom = useCallback(() => pinned.current, []);
 
-  return { ref, content, onScroll, away, toBottom, atBottom };
+  /**
+   * For when the reader opens something further up, which following the bottom
+   * would push out of sight. What the `opened` button showed below itself is
+   * brought into view, as far as the button can go up without leaving it.
+   */
+  const leaveBottom = useCallback(
+    (opened?: Element) => {
+      pinned.current = false;
+      const before = content.current?.scrollHeight ?? 0;
+      requestAnimationFrame(() => {
+        const el = ref.current;
+        if (!el || !content.current) return;
+        if (opened) {
+          const view = el.getBoundingClientRect();
+          const button = opened.getBoundingClientRect();
+          // On the canvas a card is drawn scaled, which rects include and scroll positions do not.
+          const scale = view.height / el.offsetHeight || 1;
+          const below = (button.bottom - view.bottom) / scale + content.current.scrollHeight - before;
+          el.scrollTop += Math.max(0, Math.min(below, (button.top - view.top) / scale));
+        }
+        onScroll();
+      });
+    },
+    [onScroll],
+  );
+
+  return { ref, content, onScroll, away, toBottom, atBottom, leaveBottom };
 }

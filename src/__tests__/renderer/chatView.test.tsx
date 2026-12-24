@@ -711,6 +711,184 @@ describe('a long fold', () => {
   });
 });
 
+describe('a fold opened while the agent works', () => {
+  test('shows the newest steps and follows them until the reader scrolls up, with earlier ones a screenful at a time', async () => {
+    const steps: ChatNode[] = [];
+    const step = (n: number): ChatNode => ({
+      id: `s${n}`,
+      kind: 'tool_call',
+      parentId: null,
+      createdAt: 0,
+      tool: 'command',
+      name: 'Bash',
+      title: `Step ${n}`,
+      input: {},
+      command: `echo ${n}`,
+      output: '',
+      files: [],
+      status: 'completed',
+    });
+    const show = (status: ChatSessionInfo['status'], extra: ChatNode[] = []) =>
+      act(() =>
+        useChatStore.getState().adopt({ info: { ...INFO, status }, nodes: [NODES[0], ...steps, ...extra], seq: 0 }),
+      );
+    // jsdom has no layout: each step is as tall as this says, and the chat is far taller than its screen.
+    let stepHeight = 100;
+    let chatHeight = 5000;
+    const height = vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      return this.parentElement?.classList.contains('justify-end') ? steps.length * stepHeight : chatHeight;
+    });
+    const screenHeight = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(500);
+    const drawnHeight = vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(500);
+    // Every button sits just above the bottom of the 500px screen.
+    const rect = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      return this.tagName === 'BUTTON' ? new DOMRect(0, 420, 400, 20) : new DOMRect(0, 0, 400, 500);
+    });
+    const observers = new Set<ResizeObserverCallback>();
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(private callback: ResizeObserverCallback) {
+          observers.add(callback);
+        }
+        observe() {}
+        disconnect() {
+          observers.delete(this.callback);
+        }
+      },
+    );
+    const resized = () => act(() => observers.forEach((callback) => callback([], {} as ResizeObserver)));
+    const arrive = (count: number) => {
+      for (let n = 0; n < count; n++) steps.push(step(steps.length + 1));
+      show('running');
+      resized();
+    };
+    const nextFrame = () => act(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
+    const line = () => screen.getByRole('status', { name: 'Working' }).querySelector('button')!;
+    const box = () =>
+      screen.getByRole('button', { name: /^Step 1\b/ }).closest<HTMLElement>('.overflow-hidden.flex-col')!;
+    const hiddenAbove = () => parseFloat((box().firstElementChild as HTMLElement).style.marginTop) * -1;
+    const earlier = () => screen.queryByRole('button', { name: 'Show earlier' });
+    try {
+      arrive(15);
+      const { container } = render(<ChatView cardId={ID} />);
+      const scroller = container.querySelector<HTMLElement>('.chat-scrollable')!;
+      const scrollUp = () => {
+        fireEvent.wheel(scroller, { deltaY: -120 });
+        scroller.scrollTop = 3000;
+        fireEvent.scroll(scroller);
+      };
+
+      // Following, it stays one screenful tall with its end in view, whatever arrives.
+      fireEvent.click(line());
+      expect(earlier()).toBeTruthy();
+      expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull();
+      arrive(5);
+      expect(box().style.maxHeight).toBe('480px');
+
+      // Scrolled up, what they were reading stays where it was: 2000px less a screenful is still above it.
+      scrollUp();
+      arrive(5);
+      expect(box().style.maxHeight).toBe('');
+      expect(hiddenAbove()).toBe(2000 - 480);
+      arrive(5);
+      expect(hiddenAbove()).toBe(2000 - 480);
+
+      fireEvent.click(earlier()!);
+      expect(hiddenAbove()).toBe(2000 - 960);
+      for (let n = 0; n < 3; n++) fireEvent.click(earlier()!);
+      expect(earlier()).toBeNull();
+      expect(box().style.maskImage).toBe('');
+
+      // Steps that get shorter, as in a wider chat, leave the newest in view rather than nothing.
+      fireEvent.click(line());
+      fireEvent.click(line());
+      arrive(0);
+      expect(hiddenAbove()).toBe(3000 - 480);
+      stepHeight = 50;
+      resized();
+      expect(hiddenAbove()).toBe(1500 - 480);
+      stepHeight = 100;
+      resized();
+
+      // A little shorter, as when a command's running output goes, moves nothing.
+      scrollUp();
+      stepHeight = 97;
+      const heldBefore = hiddenAbove();
+      resized();
+      expect(hiddenAbove()).toBe(heldBefore);
+      stepHeight = 100;
+      resized();
+
+      // Opened again at the bottom it follows again, until a step in it is opened.
+      fireEvent.click(line());
+      fireEvent.click(screen.getByRole('button', { name: /^Jump to/ }));
+      fireEvent.click(line());
+      expect(box().style.maxHeight).toBe('480px');
+      // How far the chat moves as a button shows `by` more below itself and then a step arrives.
+      const opens = async (button: HTMLElement, by: number) => {
+        const at = scroller.scrollTop;
+        fireEvent.click(button);
+        chatHeight += by;
+        resized();
+        await nextFrame();
+        chatHeight += 100;
+        resized();
+        return scroller.scrollTop - at;
+      };
+      const last = () => screen.getByRole('button', { name: /^Step 30\b/ });
+      const toBottom = () => {
+        scroller.scrollTop = chatHeight - 500;
+        fireEvent.scroll(scroller);
+      };
+      // What it opened is brought up into view, and further ones too, but never past the button itself.
+      toBottom();
+      expect(await opens(last(), 300)).toBe(300 - 60);
+      expect(await opens(last(), 200)).toBe(200 - 60);
+      expect(await opens(last(), 900)).toBe(420);
+      expect(hiddenAbove()).toBe(3000 - 480);
+
+      // Asked for from the bottom, earlier steps show where the reader is rather than off the top.
+      toBottom();
+      expect(await opens(earlier()!, 480)).toBe(0);
+      expect(hiddenAbove()).toBe(3000 - 960);
+
+      // Too little opened to leave the bottom, the chat still follows what comes next.
+      toBottom();
+      expect(await opens(last(), 20)).toBeGreaterThan(0);
+
+      // The turn ending moves nothing, even on a line still following; opened after it, the fold starts at the first step.
+      const reply: ChatNode = {
+        id: 'done',
+        kind: 'assistant_message',
+        parentId: null,
+        createdAt: 0,
+        text: 'All done.',
+        status: 'completed',
+      };
+      fireEvent.click(line());
+      fireEvent.click(line());
+      show('idle', [reply]);
+      expect(box().style.maxHeight).toBe('480px');
+      const finished = () => screen.getByRole('button', { name: /^Ran 30 commands/ });
+      fireEvent.click(finished());
+      fireEvent.click(finished());
+      expect(earlier()).toBeNull();
+      expect(screen.getByRole('button', { name: 'Show more' })).toBeTruthy();
+    } finally {
+      height.mockRestore();
+      screenHeight.mockRestore();
+      drawnHeight.mockRestore();
+      rect.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
 describe('stopping a turn', () => {
   test('shows at once: what was streaming lands whole, the working line says Stopping, and the stop button goes', async () => {
     const reply = 'Here is the plan, still arriving a few characters at a time when the user pressed stop.';
