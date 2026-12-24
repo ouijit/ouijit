@@ -221,7 +221,21 @@ export async function launchApp(userDataDir: string, env: Record<string, string>
     },
   });
   app.on('window', (page) => void fastAnimations(page).catch(() => {}));
+  if (process.platform === 'darwin') await useOwnTrash(app, path.join(userDataDir, 'trash'));
   return app;
+}
+
+/**
+ * macOS has one Trash whatever HOME says, and refuses one of two folders of the
+ * same name that reach it at once, as every test's `T-1` is.
+ */
+async function useOwnTrash(app: ElectronApplication, dir: string): Promise<void> {
+  fs.mkdirSync(dir, { recursive: true });
+  await app.evaluate(({ shell }, trash) => {
+    const { rename, mkdtemp } = process.getBuiltinModule('node:fs/promises');
+    const { join, basename } = process.getBuiltinModule('node:path');
+    shell.trashItem = async (item) => rename(item, join(await mkdtemp(`${trash}/`), basename(item)));
+  }, dir);
 }
 
 /** Plays CSS transitions and animations through faster, rather than turning them off. */
