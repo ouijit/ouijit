@@ -29,7 +29,7 @@ vi.mock('@testing-library/react', async (importOriginal) => {
 });
 
 // Compiling a Shiki grammar blocks for 0.2s, and for the default 1s with several test runs at once.
-configure({ asyncUtilTimeout: 2_000 });
+configure({ asyncUtilTimeout: 5_000 });
 
 beforeEach(() => {
   for (const store of [useProjectStore, useProjectDataStore]) store.setState({ ...store.getInitialState() }, true);

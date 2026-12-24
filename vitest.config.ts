@@ -53,10 +53,10 @@ const trace = TRACING ? ['./scripts/tests/trace.mjs'] : [];
 const SHARED_PROCESS = 'vmForks';
 
 /**
- * Backstops, not waits. macOS checks each new executable one at a time across
- * the machine, so with several test runs at once any test that starts one can queue.
+ * Backstops, not waits. With several test runs at once a test gets a fraction of
+ * a core, and macOS checks each new executable one at a time across the machine.
  */
-const PROCESS_LIMITS = { testTimeout: 20_000, expect: { poll: { interval: 5, timeout: 5000 } } };
+const LIMITS = { testTimeout: 20_000, expect: { poll: { interval: 5, timeout: 5000 } } };
 
 export default defineConfig({
   test: {
@@ -66,7 +66,7 @@ export default defineConfig({
         plugins,
         test: {
           name: 'unit',
-          ...PROCESS_LIMITS,
+          ...LIMITS,
           pool: SHARED_PROCESS,
           setupFiles: [
             ...trace,
@@ -84,7 +84,7 @@ export default defineConfig({
         plugins,
         test: {
           name: 'integration',
-          ...PROCESS_LIMITS,
+          ...LIMITS,
           globalSetup: ['./src/__tests__/integration/build.ts'],
           setupFiles: [
             ...trace,
@@ -101,8 +101,7 @@ export default defineConfig({
         plugins,
         test: {
           name: 'renderer',
-          // The longest take 2s alone, and past the default 5s with several test runs at once.
-          testTimeout: 10_000,
+          ...LIMITS,
           environment: 'jsdom',
           pool: SHARED_PROCESS,
           // Mermaid reaches khroma, whose folder imports only Vite resolves.
