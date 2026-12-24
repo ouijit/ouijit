@@ -6,7 +6,7 @@
 
 import * as path from 'node:path';
 import type { Command } from 'commander';
-import { LINK_SCHEME } from '../../appIdentity';
+import { LINK_PREFIX } from '../../appIdentity';
 import { get } from '../api';
 import { printJson, printError } from '../output';
 import { resolveSessionId } from '../sessionId';
@@ -54,12 +54,12 @@ export function registerLinkCommands(parent: Command, requireProject: () => Prom
 
   const link = parent
     .command('link')
-    .description(`Print an ${LINK_SCHEME}// link that takes the user somewhere in Ouijit when clicked`)
+    .description(`Print an ${LINK_PREFIX} link that takes the user somewhere in Ouijit when clicked`)
     .addHelpText(
       'after',
       `
 Examples:
-  ouijit link diff src/auth/session.ts:88   # → {"url": "${LINK_SCHEME}//horizon/tasks/14/diff/src/auth/session.ts:88"}
+  ouijit link diff src/auth/session.ts:88   # → {"url": "${LINK_PREFIX}horizon/tasks/14/diff/src/auth/session.ts:88"}
   ouijit link task 14
   ouijit link pr 212
   ouijit link issue ENG-231

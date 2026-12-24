@@ -233,7 +233,7 @@ describe('healthCheck', () => {
     // `which codex` finds ~/.config/Ouijit/bin/codex whether or not codex is
     // installed — that file is ours. Probing through it reports four agents on
     // a machine with none, and the lens then picks one and dies at the spawn.
-    const { withoutWrapperDir } = await import('../healthCheck');
+    const { withoutWrapperDir } = await import('../protectedPaths');
     const wrapper = '/home/me/.config/Ouijit/bin';
 
     expect(withoutWrapperDir(`/usr/bin:${wrapper}:/usr/local/bin`, wrapper)).toBe('/usr/bin:/usr/local/bin');

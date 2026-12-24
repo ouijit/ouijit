@@ -1,9 +1,9 @@
-// Which app a build is: Ouijit, or Ouijit Nightly with OUIJIT_NIGHTLY=1. Read by
-// the Vite configs, the CLI build and forge.config.ts, so one variable switches
-// the packaging and the code together.
+// Which app a build is: Ouijit, or Ouijit Nightly with OUIJIT_NIGHTLY=1.
 import { execFileSync } from 'node:child_process';
+import { identityFor } from './src/appIdentities.ts';
 
 export const nightly = process.env.OUIJIT_NIGHTLY === '1';
+export const identity = identityFor(nightly);
 
 function buildSha(): string {
   try {

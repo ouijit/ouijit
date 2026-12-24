@@ -5,7 +5,7 @@
  * nothing it names may run, approve or change anything.
  */
 
-import { LINK_SCHEME } from '../appIdentity';
+import { LINK_PREFIX } from '../appIdentity';
 
 /** A file in a diff, and optionally one line of it, by its path in the worktree. */
 export interface DiffSpot {
@@ -22,9 +22,9 @@ export type LinkTarget =
   | { kind: 'issue'; project: string; id: string };
 
 /** A link in running text: ends before trailing punctuation, so a link at the end of a sentence keeps its period out. */
-export const LINK_PATTERN = new RegExp(`${LINK_SCHEME}//[^\\s"'<>\`]*[^\\s"'<>\`.,;:!?)\\]}]`);
+export const LINK_PATTERN = new RegExp(`${LINK_PREFIX}[^\\s"'<>\`]*[^\\s"'<>\`.,;:!?)\\]}]`);
 
-const LINK_PARTS = new RegExp(`^${LINK_SCHEME}//([^/?#]+)/?([^?#]*)$`);
+const LINK_PARTS = new RegExp(`^${LINK_PREFIX}([^/?#]+)/?([^?#]*)$`);
 
 const segment = encodeURIComponent;
 
@@ -33,7 +33,7 @@ function diffPart({ path, line }: DiffSpot): string {
 }
 
 export function buildLink(target: LinkTarget): string {
-  const base = `${LINK_SCHEME}//${segment(target.project)}`;
+  const base = `${LINK_PREFIX}${segment(target.project)}`;
   switch (target.kind) {
     case 'project':
       return base;

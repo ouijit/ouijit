@@ -5,7 +5,7 @@ import { isNonoInstalled } from './sandbox/nono/binary';
 import { getWrapperBinDir } from './paths';
 import { probeGh } from './github/client';
 import { getLogger } from './logger';
-import { isProtected, withoutProtected } from './protectedPaths';
+import { isProtected, withoutProtected, withoutWrapperDir } from './protectedPaths';
 import { userEnvLoaded } from './userEnv';
 
 const execFileAsync = promisify(execFile);
@@ -41,23 +41,10 @@ async function detectGit(): Promise<{ ok: boolean; version?: string }> {
   }
 }
 
-/**
- * A PATH with the Ouijit wrapper directory taken out of it.
- *
- * `which codex` finds `~/.config/Ouijit/bin/codex` whether or not codex is
- * installed: that file is ours, a shell script that goes looking for the real
- * binary and only fails once it is run. Probing through it reports all four
- * agents present on a machine that has none of them.
- */
-export function withoutWrapperDir(pathValue: string, wrapperDir: string): string {
-  return pathValue
-    .split(path.delimiter)
-    .filter((dir) => dir && path.resolve(dir) !== path.resolve(wrapperDir))
-    .join(path.delimiter);
-}
-
 /** Whether the real binary — not our wrapper for it — is on PATH, or could be in a directory macOS guards. */
 async function detectAgent(binary: string): Promise<boolean> {
+  // `which codex` finds our wrapper whether or not codex is installed: a shell
+  // script that goes looking for the real binary and only fails once it is run.
   const pathValue = withoutWrapperDir(process.env.PATH ?? '', getWrapperBinDir());
   try {
     await execFileAsync('which', [binary], { env: { ...process.env, PATH: withoutProtected(pathValue) } });

@@ -6,6 +6,7 @@
 
 import * as fs from 'node:fs';
 import { pathToFileURL } from 'node:url';
+import { identityFor } from '../src/appIdentities.ts';
 import { compareVersions } from '../src/utils/semver.ts';
 
 /** What `version` leads up to: a prerelease its own release, a release the next patch. */
@@ -33,9 +34,9 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   console.log(
     nightlyVersion({
       packageVersion: JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version,
-      latestRelease: release.replace(/^v/, ''),
+      latestRelease: release.slice(identityFor(false).releaseTagPrefix.length),
       date: new Date(),
-      published: tags.map((tag) => tag.replace(/^nightly-/, '')),
+      published: tags.map((tag) => tag.slice(identityFor(true).releaseTagPrefix.length)),
     }),
   );
 }

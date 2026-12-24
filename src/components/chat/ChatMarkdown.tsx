@@ -9,13 +9,13 @@ import {
   type RefObject,
 } from 'react';
 import { renderChatMarkdown, renderChatMarkdownHighlighted } from '../../utils/renderChatMarkdown';
-import { LINK_SCHEME } from '../../appIdentity';
+import { LINK_PREFIX } from '../../appIdentity';
 import { openLink } from '../../links/openLink';
 import { ImageViewer } from './ImageViewer';
 import { justifyImageSets } from './justifiedImages';
 
 function handleClick(event: MouseEvent<HTMLDivElement>): void {
-  const link = (event.target as HTMLElement).closest<HTMLAnchorElement>(`a[href^="${LINK_SCHEME}//"]`);
+  const link = (event.target as HTMLElement).closest<HTMLAnchorElement>(`a[href^="${LINK_PREFIX}"]`);
   if (link) {
     event.preventDefault();
     void openLink(link.getAttribute('href')!);

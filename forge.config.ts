@@ -9,7 +9,7 @@ import { FuseV1Options, FuseVersion } from '@electron/fuses';
 import { PublisherGitHub } from '@electron-forge/publisher-github';
 import path from 'path';
 import fs from 'fs';
-import { nightly } from './buildIdentity.mts';
+import { identity, nightly } from './buildIdentity.mts';
 import { resolveSigningIdentity, notarizeAllowingUnstapled, notarizeDMGs } from './forge.dmg';
 import {
   buildOuidPayload,
@@ -28,18 +28,15 @@ const updateCheck = process.env.OUIJIT_UPDATE_CHECK === '1';
 const testHome = process.env.OUIJIT_TEST_BUILD_HOME || updateCheck;
 const UPDATE_CHECK_ROOT = '/private/tmp/ouijit-update-check';
 
-// What the package and its installers are called. The names the app itself goes
-// by are in src/appIdentity.ts; the nightly ones here have to match those.
+const testBuild = !nightly && testHome;
+
 const REPO = { owner: 'ouijit', name: 'ouijit' };
-const slug = nightly ? 'ouijit-nightly' : 'ouijit';
-const appName = nightly ? slug : testHome ? 'ouijit-test' : 'ouijit';
-const appBundleId = nightly ? 'com.ouijit.nightly' : testHome ? 'com.electron.ouijit.test' : 'com.electron.ouijit';
+const { slug, icons } = identity;
+const appName = testBuild ? 'ouijit-test' : slug;
+const appBundleId = testBuild ? 'com.electron.ouijit.test' : identity.appBundleId;
 // The holder in Ouijit Server.app is signed with this identifier too, so macOS takes it for the same app.
-const ouidBundleId = nightly ? 'com.ouijit.nightly.ouid' : testHome ? 'com.ouijit.ouid.test' : 'com.ouijit.ouid';
-const macBundleName = nightly ? 'Ouijit Nightly' : 'Ouijit';
-const bundleName = process.platform === 'darwin' && (nightly || !testHome || updateCheck) ? macBundleName : appName;
-const tagPrefix = nightly ? 'nightly-' : 'v';
-const icons = nightly ? './src/assets/icons-nightly' : './src/assets/icons';
+const ouidBundleId = testBuild ? 'com.ouijit.ouid.test' : identity.ouidId;
+const bundleName = process.platform === 'darwin' && (!testBuild || updateCheck) ? identity.productName : appName;
 
 // Copy a directory tree. Does NOT preserve unix permissions (fs.copyFileSync doesn't),
 // so anything that needs +x must be chmod'd explicitly after copying.
@@ -142,10 +139,12 @@ const config: ForgeConfig = {
         if (nightly || testHome) {
           const manifest = path.join(buildPath, 'package.json');
           const pkg = JSON.parse(fs.readFileSync(manifest, 'utf8'));
-          const names = nightly
-            ? // desktopName names the window's desktop entry, which maker-deb installs as <package>.desktop.
-              { name: slug, productName: appName, desktopName: `${slug}.desktop` }
-            : { name: appName, productName: appName };
+          const names = {
+            name: appName,
+            productName: appName,
+            // desktopName names the window's desktop entry, which maker-deb installs as <package>.desktop.
+            ...(nightly && { desktopName: `${slug}.desktop` }),
+          };
           fs.writeFileSync(manifest, JSON.stringify({ ...pkg, ...names }, null, 2));
         }
 
@@ -211,18 +210,16 @@ const config: ForgeConfig = {
     },
   },
   makers: [
-    new MakerSquirrel(nightly ? { name: slug, title: appName, setupIcon: `${icons}/icon.ico` } : {}),
+    new MakerSquirrel({ name: slug, title: appName, ...(nightly && { setupIcon: `${icons}/icon.ico` }) }),
     // macOS ZIP is required for Squirrel.Mac auto-updates; the DMG below is the first-install download.
     new MakerZIP({}, ['darwin', 'linux']),
-    new MakerDeb(
-      nightly ? { options: { name: slug, productName: appName, bin: slug, icon: `${icons}/icon.png` } } : {},
-    ),
+    new MakerDeb(nightly ? { options: { icon: `${icons}/icon.png` } } : {}),
     new MakerDMG(
       {
         // Mounted volume title only. Leave `name` unset so the DMG filename is
         // renamed to a stable, arch-distinct name in the postMake hook below
         // (where targetArch is available, unlike here in the static config).
-        title: nightly ? appName : 'Ouijit',
+        title: identity.productName,
         icon: `${icons}/icon.icns`,
         background: './src/assets/dmg/background.png',
         format: 'ULFO',
@@ -246,7 +243,7 @@ const config: ForgeConfig = {
       repository: REPO,
       draft: true,
       prerelease: nightly,
-      tagPrefix,
+      tagPrefix: identity.releaseTagPrefix,
       generateReleaseNotes: true,
     }),
   ],

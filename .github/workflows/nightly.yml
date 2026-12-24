@@ -19,6 +19,10 @@ concurrency:
 env:
   GH_REPO: ${{ github.repository }}
   KEEP: 14
+  TAG_PREFIX: nightly-
+  PUBLISHED_NIGHTLIES: >-
+    [.[] | select((.tagName | startswith(env.TAG_PREFIX)) and (.isDraft | not))]
+    | sort_by(.publishedAt) | reverse | .[].tagName
 
 jobs:
   plan:
@@ -28,45 +32,56 @@ jobs:
     permissions:
       contents: write
     runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     outputs:
-      build: ${{ steps.plan.outputs.build }}
+      build: ${{ steps.moved.outputs.build }}
       version: ${{ steps.plan.outputs.version }}
       tag: ${{ steps.plan.outputs.tag }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - id: plan
-        name: Decide what to build
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - id: moved
+        name: Has main moved?
         run: |
-          nightlies=$(gh release list --limit 100 --json tagName,isDraft,publishedAt \
-            --jq '[.[] | select(.tagName | startswith("nightly-"))]')
-          published=$(jq -r 'map(select(.isDraft | not)) | sort_by(.publishedAt) | reverse | .[].tagName' <<<"$nightlies")
+          published=$(gh release list --limit 100 --json tagName,isDraft,publishedAt --jq "$PUBLISHED_NIGHTLIES")
           previous=$(head -n 1 <<<"$published")
-
           if [ "$GITHUB_EVENT_NAME" = schedule ] && [ -n "$previous" ] &&
             [ "$(gh api "repos/$GH_REPO/commits/$previous" --jq .sha)" = "$GITHUB_SHA" ]; then
             echo "main has not moved since $previous."
             echo "build=false" >>"$GITHUB_OUTPUT"
             exit 0
           fi
+          {
+            echo "build=true"
+            echo "previous=$previous"
+            echo "published=$(tr '\n' ' ' <<<"$published")"
+          } >>"$GITHUB_OUTPUT"
 
+      - uses: actions/checkout@v4
+        if: steps.moved.outputs.build == 'true'
+      - uses: actions/setup-node@v4
+        if: steps.moved.outputs.build == 'true'
+        with:
+          node-version: 22
+      - id: plan
+        if: steps.moved.outputs.build == 'true'
+        name: Decide what to build
+        env:
+          PREVIOUS: ${{ steps.moved.outputs.previous }}
+          PUBLISHED_TAGS: ${{ steps.moved.outputs.published }}
+        run: |
           release=$(gh release view --json tagName --jq .tagName)
-          version=$(node scripts/nightly-version.mjs "$release" $published)
-          echo "build=true" >>"$GITHUB_OUTPUT"
+          version=$(node scripts/nightly-version.mjs "$release" $PUBLISHED_TAGS)
           echo "version=$version" >>"$GITHUB_OUTPUT"
           if [ "$GITHUB_REF" != refs/heads/main ]; then
             echo "Dry run of $version."
             exit 0
           fi
-          tag="nightly-$version"
+          tag="$TAG_PREFIX$version"
           echo "tag=$tag" >>"$GITHUB_OUTPUT"
 
           # A run that failed leaves its draft, holding builds of another commit.
-          for draft in $(jq -r '.[] | select(.isDraft) | .tagName' <<<"$nightlies"); do
+          for draft in $(gh release list --limit 100 --json tagName,isDraft \
+            --jq '.[] | select(.isDraft and (.tagName | startswith(env.TAG_PREFIX))) | .tagName'); do
             gh release delete "$draft" --yes
           done
           gh release create "$tag" \
@@ -76,7 +91,7 @@ jobs:
             --prerelease \
             --notes "Built from [\`${GITHUB_SHA:0:8}\`]($GITHUB_SERVER_URL/$GH_REPO/commit/$GITHUB_SHA) on main. Installs beside Ouijit, with its own data." \
             --generate-notes \
-            --notes-start-tag "${previous:-$release}"
+            --notes-start-tag "${PREVIOUS:-$release}"
 
   test:
     needs: plan
@@ -84,7 +99,8 @@ jobs:
     uses: ./.github/workflows/checks.yml
 
   build:
-    needs: [plan, test]
+    needs: plan
+    if: needs.plan.outputs.build == 'true'
     permissions:
       contents: write
     uses: ./.github/workflows/build.yml
@@ -95,7 +111,7 @@ jobs:
     secrets: inherit
 
   publish:
-    needs: [plan, build]
+    needs: [plan, test, build]
     if: needs.plan.outputs.tag != ''
     permissions:
       contents: write
@@ -110,9 +126,8 @@ jobs:
 
       - name: Delete all but the newest nightlies
         run: |
-          gh release list --limit 100 --json tagName,isDraft,publishedAt --jq '
-            [.[] | select((.tagName | startswith("nightly-")) and (.isDraft | not))]
-            | sort_by(.publishedAt) | reverse | .[env.KEEP | tonumber:] | .[].tagName' |
+          gh release list --limit 100 --json tagName,isDraft,publishedAt --jq "$PUBLISHED_NIGHTLIES" |
+            tail -n +$((KEEP + 1)) |
             while read -r tag; do
               gh release delete "$tag" --cleanup-tag --yes
             done

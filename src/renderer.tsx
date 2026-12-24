@@ -3,7 +3,7 @@ import '@xterm/xterm/css/xterm.css';
 import { createRoot } from 'react-dom/client';
 import { App, Launch } from './App';
 import { connectToOuid, useLaunchStore } from './stores/launchStore';
-import { APP_NAME } from './appIdentity';
+import { APP_SLUG } from './appIdentity';
 import { initIcons } from './utils/icons';
 import { initChat } from './components/chat/chatActions';
 import { openTerminalLink } from './links/terminalLink';
@@ -42,7 +42,7 @@ setTerminalLinkOpener(openTerminalLink);
 (window as any).__homeChatStore = useHomeChatStore;
 (window as any).__chatStore = useChatStore;
 
-document.title = APP_NAME;
+document.title = APP_SLUG;
 
 const root = document.getElementById('root');
 if (root) {

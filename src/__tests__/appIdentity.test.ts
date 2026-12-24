@@ -77,7 +77,7 @@ describe('Ouijit Nightly beside Ouijit', () => {
     for (const what of ['userData', 'wrappers', 'projects', 'shellIntegration'] as const) {
       expect(nightly.shared[what], what).toBe(asNightly(stable.shared[what]));
     }
-    expect(nightly.identity.APP_NAME).toBe(`${stable.identity.APP_NAME}-nightly`);
+    expect(nightly.identity.APP_SLUG).toBe(`${stable.identity.APP_SLUG}-nightly`);
 
     const inShell = (dir: string) => dir.replace(os.homedir(), '$HOME') + '/';
     expect(stable.scripts).toContain(inShell(stable.ouijitDir));

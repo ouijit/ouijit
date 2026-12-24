@@ -1,6 +1,5 @@
 # Builds, signs, notarizes and smoke tests the app on every platform, and uploads
-# it to a draft release. Called by release.yml and nightly.yml, so a nightly is
-# built exactly as a release is.
+# it to a draft release.
 name: Build
 
 on:
@@ -61,7 +60,6 @@ jobs:
     runs-on: ${{ matrix.os }}
     env:
       OUIJIT_NIGHTLY: ${{ inputs.nightly && '1' || '' }}
-      SLUG: ${{ inputs.nightly && 'ouijit-nightly' || 'ouijit' }}
 
     steps:
       - uses: actions/checkout@v4
@@ -70,6 +68,9 @@ jobs:
         with:
           node-version: 22
           cache: npm
+
+      - name: Name the build
+        run: node --input-type=module -e "import { identity } from './buildIdentity.mts'; console.log('SLUG=' + identity.slug)" >>"$GITHUB_ENV"
 
       - name: Install dependencies
         run: npm ci

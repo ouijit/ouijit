@@ -78,7 +78,7 @@ async function fetchReleases(): Promise<Release[] | null> {
  * Squirrel.Mac re-downloads the whole ~100MB zip on every checkForUpdates and
  * keeps no record of what it already fetched, so an unguarded hourly check
  * re-fetches the same update for as long as the app stays open. Reading
- * GitHub's releases costs a few KB, so it gates the expensive call: only
+ * GitHub's releases is far cheaper, so it gates the expensive call: only
  * ask Squirrel for a version not asked for before. The cost is that a failed
  * download waits for the next launch.
  */

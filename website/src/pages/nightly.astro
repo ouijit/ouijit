@@ -61,6 +61,8 @@ const others = [
 </Site>
 
 <script>
+  import { REPO } from '../components/site/downloads';
+
   interface GitHubRelease {
     tag_name: string;
     draft: boolean;
@@ -70,7 +72,7 @@ const others = [
 
   // GitHub has a fixed address for the newest release, but none for the newest pre-release.
   async function linkNewestNightly() {
-    const response = await fetch('https://api.github.com/repos/ouijit/ouijit/releases?per_page=30');
+    const response = await fetch(`${REPO.replace('https://github.com', 'https://api.github.com/repos')}/releases?per_page=100`);
     if (!response.ok) return;
     const [newest] = ((await response.json()) as GitHubRelease[])
       .filter((release) => release.tag_name.startsWith('nightly-') && !release.draft)

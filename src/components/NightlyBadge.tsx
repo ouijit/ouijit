@@ -1,6 +1,5 @@
 import { isNightly } from '../appIdentity';
 
-/** Marks the window as Ouijit Nightly's, in its icon's colors. Nothing in stable. */
 export function NightlyBadge({ className = '' }: { className?: string }) {
   if (!isNightly) return null;
   return (

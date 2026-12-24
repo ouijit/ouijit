@@ -37,6 +37,13 @@ export function protectedLast(pathValue: string): string {
   return [...dirs.filter((dir) => !isProtected(dir)), ...dirs.filter(isProtected)].join(path.delimiter);
 }
 
+export function withoutWrapperDir(pathValue: string, wrapperDir: string): string {
+  return pathValue
+    .split(path.delimiter)
+    .filter((dir) => dir && path.resolve(dir) !== path.resolve(wrapperDir))
+    .join(path.delimiter);
+}
+
 export function withoutProtected(pathValue: string): string {
   return pathValue
     .split(path.delimiter)

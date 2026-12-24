@@ -8,7 +8,7 @@ import { promisify } from 'node:util';
 import started from 'electron-squirrel-startup';
 import log from './log';
 import { setLogger, type Logger } from './logger';
-import { APP_NAME, PRODUCT_NAME, displayVersion, isNightly } from './appIdentity';
+import { APP_SLUG, PRODUCT_NAME, displayVersion, isNightly } from './appIdentity';
 import { getOuidDir, getOuidSocketPath, setUserDataPath } from './paths';
 import { initUpdater, cleanupUpdater, checkForUpdatesNow, installTestUpdate, cancelUpdate } from './updater';
 import { chatsHoldingRestart } from './restartWait';
@@ -207,8 +207,8 @@ const APP_CHANNELS = new Set<keyof IpcInvokeContract>([
 function resolveUserData(): { userData: string; worktreesRoot?: string } {
   // Whatever the package.json beside this says: a nightly must never open stable's database.
   if (isNightly) {
-    app.setName(APP_NAME);
-    app.setPath('userData', path.join(app.getPath('appData'), APP_NAME));
+    app.setName(APP_SLUG);
+    app.setPath('userData', path.join(app.getPath('appData'), APP_SLUG));
   }
   if (process.env.OUIJIT_TEST_USER_DATA) {
     app.setPath('userData', process.env.OUIJIT_TEST_USER_DATA);

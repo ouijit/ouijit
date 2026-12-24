@@ -17,7 +17,7 @@ import { getShellIntegrationDir, installShellIntegration } from './shellIntegrat
 import { getLogger } from './logger';
 import { handleApiRequest } from './api/router';
 import { authenticateRequest, type AuthContext } from './apiAuth';
-import { APP_FOLDER, APP_SLUG, isNightly, LINK_SCHEME } from './appIdentity';
+import { APP_FOLDER, APP_SLUG, ENV_PREFIX, LINK_PREFIX } from './appIdentity';
 import { getCliCommandPath, getOuijitDir, getWrapperBinDir, resolveBundledBinary } from './paths';
 import { SANDBOX_CONTRACT } from './sandbox/contract';
 import { getVendoredNonoPath } from './sandbox/nono/binary';
@@ -341,7 +341,7 @@ ouijit link issue <id>                        # a GitHub issue number, or a Line
 ouijit link board
 ouijit link project
 
-Each prints an ${LINK_SCHEME}// url, such as ${LINK_SCHEME}//horizon/tasks/14/diff/src/auth.ts:88.
+Each prints an ${LINK_PREFIX} url, such as ${LINK_PREFIX}horizon/tasks/14/diff/src/auth.ts:88.
 Put it in your reply as is; the user clicks it in the terminal to go there.
 A link only navigates. Nothing in Ouijit moves the user's view for you.
 
@@ -1027,9 +1027,7 @@ export function getOpencodePluginPath(): string {
  * opencode loads every plugin in that dir, the other app's too, and each acts
  * when its own variables are set.
  */
-const OPENCODE_ENV = isNightly
-  ? { hookBin: 'OUIJIT_NIGHTLY_HOOK_BIN', reference: 'OUIJIT_NIGHTLY_REFERENCE_FILE' }
-  : { hookBin: 'OUIJIT_HOOK_BIN', reference: 'OUIJIT_REFERENCE_FILE' };
+const OPENCODE_ENV = { hookBin: `${ENV_PREFIX}_HOOK_BIN`, reference: `${ENV_PREFIX}_REFERENCE_FILE` };
 
 export const OPENCODE_PLUGIN = `// Ouijit opencode plugin - reports session status to the terminal and adds
 // the Ouijit CLI reference to the system prompt. Auto-installed; safe to

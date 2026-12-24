@@ -11,7 +11,7 @@ import * as fsSync from 'node:fs';
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { promisify } from 'node:util';
-import { APP_FOLDER, APP_NAME } from './appIdentity';
+import { APP_FOLDER, APP_SLUG } from './appIdentity';
 import { withoutProtected } from './protectedPaths';
 import { SANDBOX_COMMAND } from './sandbox/contract';
 import { userEnvLoaded } from './userEnv';
@@ -102,23 +102,15 @@ export async function isBundledBinaryInstalled(name: string): Promise<boolean> {
 
 function defaultUserDataPath(): string {
   if (process.platform === 'darwin') {
-    return path.join(os.homedir(), 'Library', 'Application Support', APP_NAME);
+    return path.join(os.homedir(), 'Library', 'Application Support', APP_SLUG);
   }
   // Linux / other: XDG_CONFIG_HOME or ~/.config
   const configDir = process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config');
-  return path.join(configDir, APP_NAME);
+  return path.join(configDir, APP_SLUG);
 }
 
-export function getWrapperBinDir(): string {
-  return path.join(getOuijitDir(), 'bin');
-}
+export { getOuijitDir, getWrapperBinDir } from './ouijitDir';
 
-/** The Ouijit dir holding the agent wrapper scripts (under bin/) and the CLI reference. */
-export function getOuijitDir(): string {
-  return path.join(os.homedir(), '.config', APP_FOLDER);
-}
-
-/** Where the user's own files go by default: new projects, and every task's worktree. */
 export function getOuijitHome(): string {
   return path.join(os.homedir(), APP_FOLDER);
 }

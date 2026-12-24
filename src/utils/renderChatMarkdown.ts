@@ -1,6 +1,6 @@
 import { Marked, type TokenizerAndRendererExtension, type Tokens } from 'marked';
 import DOMPurify from 'dompurify';
-import { LINK_SCHEME } from '../appIdentity';
+import { LINK_PREFIX, LINK_SCHEME } from '../appIdentity';
 import { LINK_PATTERN } from '../links/ouijitLink';
 import { localImageFile, spacedLocalImage } from '../chat/localImages';
 import { currentShikiTheme } from '../theme/shikiTheme';
@@ -31,7 +31,7 @@ const BARE_LINK = new RegExp(`^${LINK_PATTERN.source}`);
 const ouijitAutolink: TokenizerAndRendererExtension = {
   name: 'ouijitLink',
   level: 'inline',
-  start: (src) => src.indexOf(`${LINK_SCHEME}//`),
+  start: (src) => src.indexOf(LINK_PREFIX),
   tokenizer(src) {
     if (this.lexer.state.inLink) return undefined;
     const match = BARE_LINK.exec(src);
