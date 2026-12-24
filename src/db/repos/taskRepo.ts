@@ -88,7 +88,8 @@ export class TaskRepo {
   /** Live or trashed. */
   getAnyByTaskNumber(projectPath: string, taskNumber: number): TaskRow | undefined {
     return this.db.prepare(`${SELECT_TASK} WHERE project_path = ? AND task_number = ?`).get(projectPath, taskNumber) as
-      TaskRow | undefined;
+      | TaskRow
+      | undefined;
   }
 
   trash(projectPath: string, taskNumber: number, at: string, changes: string | null): void {
