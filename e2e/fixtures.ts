@@ -2,7 +2,7 @@ import { test as base, expect, _electron, type ElectronApplication, type Locator
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { execFile, execSync } from 'node:child_process';
+import { execFile, execSync, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 
 const execFileAsync = promisify(execFile);
@@ -122,8 +122,28 @@ function homeEnv(userDataDir: string): Record<string, string> {
   return env;
 }
 
-export function launchApp(userDataDir: string, env: Record<string, string> = {}): Promise<ElectronApplication> {
+let display: Promise<string> | undefined;
+
+/** A display with its own pointer: on a shared one, a window opening in another worker takes the hover from this one. */
+function ownDisplay(): Promise<string> {
+  const xvfb = spawn('Xvfb', ['-displayfd', '3', '-screen', '0', '1280x1024x24', '-nolisten', 'tcp'], {
+    stdio: ['ignore', 'ignore', 'inherit', 'pipe'],
+  });
+  process.once('exit', () => xvfb.kill());
+  return new Promise((resolve, reject) => {
+    xvfb.once('error', reject);
+    xvfb.once('exit', (code) => reject(new Error(`Xvfb exited (code ${code})`)));
+    let written = '';
+    xvfb.stdio[3]!.on('data', (chunk: Buffer) => {
+      written += chunk;
+      if (written.endsWith('\n')) resolve(`:${written.trim()}`);
+    });
+  });
+}
+
+export async function launchApp(userDataDir: string, env: Record<string, string> = {}): Promise<ElectronApplication> {
   agentEnv ??= stubAgentEnv();
+  if (process.env.OUIJIT_E2E_XVFB === '1') display ??= ownDisplay();
   // A relaunch into the same userData would otherwise find the last run's token.
   fs.rmSync(apiCredentialsPath(userDataDir), { force: true });
   return _electron.launch({
@@ -135,6 +155,7 @@ export function launchApp(userDataDir: string, env: Record<string, string> = {})
       OUIJIT_TEST_USER_DATA: userDataDir,
       OUIJIT_E2E: '1',
       OUIJIT_E2E_STUB_AGENTS: '1',
+      ...(display && { DISPLAY: await display }),
       ...env,
     },
   });
