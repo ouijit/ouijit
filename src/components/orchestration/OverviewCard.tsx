@@ -13,6 +13,8 @@ export interface CardAt {
 }
 
 const MARGIN = 8;
+/** About how much taller a task's card gets once its commit and counts load. */
+const GIT_DETAILS = 90;
 
 export function OverviewCard({
   at,
@@ -32,17 +34,21 @@ export function OverviewCard({
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
+    const { x, y, h: ah } = at.anchor;
+    const below = y + ah + 14;
+    const above = y - at.clearance;
+    const floor = innerHeight - MARGIN;
+    const fitsBelow = (h: number) => below + h < floor;
+    const fitsAbove = (h: number) => above - h >= MARGIN;
+    const full = el.offsetHeight + (at.node.kind === 'task' ? GIT_DETAILS : 0);
+    const goesBelow =
+      fitsBelow(full) || (!fitsAbove(full) && (fitsBelow(el.offsetHeight) || !fitsAbove(el.offsetHeight)));
+    // The side is settled once: a card that changed sides as it filled in would jump, and leave a pointer on it behind.
     const fit = () => {
-      const w = el.offsetWidth;
       const h = el.offsetHeight;
-      const { x, y, h: ah } = at.anchor;
-      const below = y + ah + 14;
-      const above = y - at.clearance - h;
-      const left = Math.max(MARGIN, Math.min(x, innerWidth - w - MARGIN));
-      if (below + h < innerHeight - MARGIN || above < MARGIN)
-        setPlace({ left, top: Math.max(MARGIN, Math.min(below, innerHeight - h - MARGIN)) });
-      // Held by its bottom, so what fills in grows it away from the node rather than over it.
-      else setPlace({ left, bottom: innerHeight - (y - at.clearance) });
+      const left = Math.max(MARGIN, Math.min(x, innerWidth - el.offsetWidth - MARGIN));
+      if (goesBelow) setPlace({ left, top: Math.max(MARGIN, Math.min(below, floor - h)) });
+      else setPlace({ left, bottom: innerHeight - Math.min(floor, Math.max(above, MARGIN + h)) });
     };
     fit();
     if (typeof ResizeObserver === 'undefined') return;

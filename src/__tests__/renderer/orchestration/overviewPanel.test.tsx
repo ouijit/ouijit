@@ -306,6 +306,52 @@ describe('the Overview panel', () => {
     expect(open()).toBeUndefined();
   });
 
+  test("a task's card keeps its side of the node, and a pointer on it, as its git details load", async () => {
+    let height = 0;
+    let resized = () => {};
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(() => height);
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(private callback: () => void) {}
+        observe(el: Element) {
+          if (el.classList.contains('overview-card')) resized = this.callback;
+        }
+        disconnect() {}
+      },
+    );
+    await showing('grow');
+    await act(() => new Promise((done) => requestAnimationFrame(() => done(null))));
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const task = mark('grow', 'Typing latency');
+    const y = Number(task.style.transform.match(/-?[\d.]+/g)![1]) + 8;
+    const span = () => {
+      const { top, bottom } = screen.getByRole('dialog').style;
+      const from = top ? parseFloat(top) : window.innerHeight - parseFloat(bottom) - height;
+      return { from, to: from + height };
+    };
+    const sides = new Set<string>();
+    for (let room = 40; room <= 600; room += 20) {
+      vi.stubGlobal('innerHeight', y + room);
+      height = 200;
+      fireEvent.pointerMove(task);
+      await act(() => vi.advanceTimersByTimeAsync(500));
+      const before = span();
+      height = 279;
+      act(() => resized());
+      const after = span();
+      expect(after.from).toBeLessThanOrEqual(before.from);
+      expect(after.to).toBeGreaterThanOrEqual(before.to);
+      expect([after.from === before.from, after.to === before.to]).toContain(true);
+      expect(after.to < y || after.from > y).toBe(true);
+      sides.add(after.from > y ? 'below' : 'above');
+      fireEvent.pointerDown(document.querySelector('[data-overview-panel="grow"] .overflow-auto')!);
+      await act(() => vi.advanceTimersByTimeAsync(1000));
+    }
+    expect([...sides]).toEqual(['above', 'below']);
+    vi.unstubAllGlobals();
+  });
+
   test('with nothing to draw it says why, and goes live on its own once the background server can answer', async () => {
     orchestration.watch.mockRejectedValueOnce(new Error("No handler registered for 'orchestration:watch'"));
     mount('wait');
