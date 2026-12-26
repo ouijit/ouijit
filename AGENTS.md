@@ -161,6 +161,8 @@ Where a test goes, per `vitest.config.ts`:
 
 ## Pull requests
 
+A pull request's title is `type(scope): summary`, as in `fix(github): detect PRs opened after the task terminal spawned`. The type is one of feat, fix, chore, docs, test, perf, refactor or ci. The summary is lowercase, imperative, about 60 characters, and names one change, with no "and" clauses; the detail goes in the body. The squash merge makes the title main's commit message.
+
 A pull request that changes the UI shows it in its description, with
 screenshots or a recording from the real app.
 
