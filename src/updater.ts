@@ -644,7 +644,9 @@ export async function initUpdater(
     return;
   }
 
-  if ((await settings.get('disableUpdates')) === '1') {
+  // Settings are ouid's, and an ouid that cannot start may need the update to fix it.
+  const disabled = await settings.get('disableUpdates').catch(() => undefined);
+  if (disabled === '1') {
     updaterLog.info('updates disabled by setting');
     return;
   }

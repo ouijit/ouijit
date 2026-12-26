@@ -5,7 +5,8 @@ import { Sidebar } from '../../components/SidebarReact';
 import { MainView } from '../../components/MainView';
 import { TitleBar } from '../../components/TitleBarReact';
 import { useAppStore } from '../../stores/appStore';
-import { useChatStore } from '../../stores/chatStore';
+import { listenForChatEvents, useChatStore } from '../../stores/chatStore';
+import { newHomeChat, startHomeChat } from '../../components/chat/homeChatActions';
 import { useUIStore } from '../../stores/uiStore';
 import { useProjectStore } from '../../stores/projectStore';
 import { useTerminalStore } from '../../stores/terminalStore';
@@ -25,6 +26,7 @@ import {
   type ChatSessionInfo,
   type ChatSnapshot,
   type RequestNode,
+  type SequencedChatEvent,
 } from '../../chat/model';
 
 // xterm cannot construct under jsdom. Chat's panel host is one of these, so the
@@ -107,8 +109,9 @@ function transcript(): ChatNode[] {
   ];
 }
 
+let seq = 0;
 function adopt(nodes: ChatNode[], info: Partial<ChatSessionInfo> = {}): void {
-  const snapshot: ChatSnapshot = { info: { ...INFO, ...info }, nodes, seq: nodes.length };
+  const snapshot: ChatSnapshot = { info: { ...INFO, ...info }, nodes, seq: (seq += 1) };
   act(() => useChatStore.getState().adopt(snapshot));
 }
 
@@ -852,6 +855,60 @@ describe('Chat', () => {
     );
     expect(screen.queryByText(/npm publish/)).toBeNull();
     stopListening();
+  });
+});
+
+describe('an agent that is not installed', () => {
+  const NOT_INSTALLED = 'Claude Code is not installed. Install it from claude.com/claude-code.';
+
+  /** The host's side: a start answers with the chat as it was before its launch failed, after the events saying so. */
+  function hostWithoutAgent() {
+    const push = vi.mocked(window.api.chat.onEvent).mock.calls[0][0];
+    const events: SequencedChatEvent[] = [
+      { seq: 1, event: { type: 'session', patch: { status: 'starting' } } },
+      {
+        seq: 2,
+        event: {
+          type: 'session',
+          patch: { status: 'error', statusDetail: NOT_INSTALLED },
+        },
+      },
+    ];
+    vi.mocked(window.api.chat.since).mockImplementation(async (_id, after) => events.filter((e) => e.seq > after));
+    return async (id: string): Promise<ChatSnapshot> => {
+      for (const event of events) push(id, event);
+      return { info: { ...INFO, id, status: 'starting' }, nodes: [], seq: 1 };
+    };
+  }
+
+  test('says so on the Chat page, on a first launch and in a new chat', async () => {
+    listenForChatEvents();
+    const start = hostWithoutAgent();
+    vi.mocked(window.api.homeChat.start).mockImplementation(() => start(CURRENT));
+    vi.mocked(window.api.homeChat.list).mockImplementation(async () => useHomeChatStore.getState());
+    vi.mocked(window.api.homeChat.create).mockImplementation((id) => start(id!));
+    useAppStore.getState().select({ kind: 'chat' });
+
+    await act(() => startHomeChat());
+    render(<App />);
+    expect(await screen.findByText(NOT_INSTALLED)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Restart' })).toBeTruthy();
+
+    await act(() => newHomeChat());
+    expect(useHomeChatStore.getState().currentId).not.toBe(CURRENT);
+    expect(await screen.findByText(NOT_INSTALLED)).toBeTruthy();
+  });
+
+  test('a chat whose host lost its last events to a crash shows what the host still has', async () => {
+    adopt(transcript(), { status: 'running' });
+    vi.mocked(window.api.chat.since).mockResolvedValue([]);
+    const kept: ChatSnapshot = {
+      info: { ...INFO, status: 'idle' },
+      nodes: transcript().slice(0, 1),
+      seq: 0,
+    };
+    act(() => useChatStore.getState().adopt(kept));
+    await waitFor(() => expect(useChatStore.getState().sessions[CURRENT]).toMatchObject(kept));
   });
 });
 

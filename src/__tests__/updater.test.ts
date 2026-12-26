@@ -288,6 +288,15 @@ describe('macOS update checks', () => {
     delete process.env.OUIJIT_UPDATE_FEED;
   });
 
+  it('with a background service that never answers, still finds an update and offers it', async () => {
+    const unanswered = () => Promise.reject(new Error('Ouijit’s background service is not answering'));
+    publish('v1.0.1');
+    await initUpdater(mockWindow, { get: unanswered, set: unanswered }, hooks);
+    await vi.waitFor(() => expect(downloads).toEqual([zipOf('v1.0.1')]));
+    downloadCompletes('1.0.1');
+    await vi.waitFor(() => expect(lastPrompt()?.message).toBe('Ouijit 1.0.1 is ready to install'));
+  });
+
   it('a release build never takes a beta, marked a pre-release or not', async () => {
     mockGetVersion.mockReturnValue('1.12.0');
     publish('v1.12.0');
