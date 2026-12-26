@@ -1,4 +1,5 @@
 import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest';
+import { existsSync } from 'node:fs';
 import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -212,9 +213,17 @@ describe('installUnionProfile', () => {
 
   test('without a bundled tree every missing pack is registry-pulled, and a failed pull surfaces a clear error', async () => {
     resolveBundledResourceDir.mockReturnValue(null);
+    process.env.XDG_CONFIG_HOME = path.join(configBase, 'not-made-yet');
+    // nono installs under ~/.config instead while $XDG_CONFIG_HOME does not exist.
+    const xdgExisted: boolean[] = [];
+    execFileMock.mockImplementation((_file, _args, cb) => {
+      xdgExisted.push(existsSync(process.env.XDG_CONFIG_HOME!));
+      cb(null, '');
+    });
 
     await installUnionProfile(NONO);
 
+    expect(xdgExisted).toEqual(PACKS.map(() => true));
     expect(execFileMock).toHaveBeenCalledTimes(PACKS.length);
     for (const pack of PACKS) {
       expect(execFileMock).toHaveBeenCalledWith(NONO, ['pull', pack], expect.any(Function));

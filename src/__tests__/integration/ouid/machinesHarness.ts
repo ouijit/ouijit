@@ -110,7 +110,7 @@ home="$FAKE_REMOTE_HOME"
 PATH="$root/manager-bin:$PATH"
 case "$host" in
   bare) home="$FAKE_BARE_HOME"; PATH="$FAKE_BARE_HOME/bin:$root/manager-bin:/usr/bin:/bin" ;;
-  devbox) home="$FAKE_DEV_HOME"; export SHELL=/bin/sh; unset GH_TOKEN GITHUB_TOKEN XDG_CONFIG_HOME; printf '\\033]0;devbox\\007' ;;
+  devbox) home="$FAKE_DEV_HOME"; export SHELL=/bin/sh; unset GH_TOKEN GITHUB_TOKEN; printf '\\033]0;devbox\\007' ;;
   oldlibc) home="$root/oldlibc-home"; PATH="$root/oldlibc-home/bin:$PATH" ;;
   rekeyed)
     echo "@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@" >&2
@@ -124,7 +124,7 @@ case "$host" in
     [ -e "$control" ] || { echo "$host: Permission denied (publickey)." >&2; exit 255; }
     home="$FAKE_LOCKED_HOME" ;;
 esac
-unset LINEAR_API_KEY SSH_AUTH_SOCK OUIJIT_E2E_CHAT
+unset LINEAR_API_KEY SSH_AUTH_SOCK OUIJIT_E2E_CHAT XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME XDG_CACHE_HOME
 [ "$host" = standin ] && [ -n "$FAKE_REMOTE_CHAT" ] && export OUIJIT_E2E_CHAT="$FAKE_REMOTE_CHAT"
 [ -n "$forward" ] && export SSH_AUTH_SOCK="$FAKE_AGENT"
 cd "$home" && HOME="$home" exec /bin/sh -c "$1"

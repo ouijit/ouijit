@@ -59,6 +59,8 @@ export const nonoProvider: SandboxProvider = {
     // after the user's rc runs (a plain env var loses to an rc that re-sets it).
     // The cache vars are injected the same way, so a user's rc still overrides.
     const env: Record<string, string> = { OUIJIT_SANDBOX_NO_HISTORY: '1', ...sandboxCacheEnv(cacheDir) };
+    // A sandboxed session gets none of what the user's shell exports, and nono would look for its packs elsewhere.
+    if (process.env.XDG_CONFIG_HOME) env.XDG_CONFIG_HOME = process.env.XDG_CONFIG_HOME;
     // macOS cannot poll /dev/tty, so nono spins a core for as long as its offer to install a pack goes unanswered.
     if (process.platform === 'darwin') {
       const [pack] = await missingPacks((await getNonoProfile(ctx.settings)).path);

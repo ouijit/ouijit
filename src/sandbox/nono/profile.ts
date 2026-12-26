@@ -58,7 +58,9 @@ const UNION_PROFILE = {
 /**
  * nono's config root. Mirrors nono's own resolution (`resolve_user_config_dir`
  * in nono-cli): `$XDG_CONFIG_HOME` when set to an absolute path, else
- * `~/.config`, plus `/nono`. nono does NOT read a `$NONO_CONFIG` env var for
+ * `~/.config`, plus `/nono`. nono also falls back to `~/.config` while the
+ * XDG folder does not exist, so it has to be made before nono runs, and nono
+ * has to be given the same variable. nono does NOT read a `$NONO_CONFIG` env var for
  * this (that name is only a wiring expansion variable), so Ouijit must not
  * honor one either — writing profiles under a root nono never reads makes
  * every sandboxed spawn fail profile resolution.
@@ -251,6 +253,7 @@ async function ensurePacks(nonoPath: string, root: string): Promise<void> {
   // lockfile it cannot parse, so leaving it in place would block the fallback.
   if (mergedDirty || corrupt) await writeLockfile(lockfilePath, merged);
 
+  if (toPull.length > 0) await fs.mkdir(packagesDir, { recursive: true });
   for (const pack of toPull) {
     nonoLog.info('pulling nono agent pack for the union profile', { pack });
     try {

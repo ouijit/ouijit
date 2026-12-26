@@ -73,6 +73,9 @@ describe('nonoProvider', () => {
     const result = await nonoProvider.prepare(ctx);
     expect(result.cwd).toBe('/Users/dev/wt/T-3');
     expect(result.env?.OUIJIT_SANDBOX_NO_HISTORY).toBe('1');
+    // nono has to look for its packs in the folder Ouijit put them in, which the user's shell may have named.
+    expect(process.env.XDG_CONFIG_HOME).toBeTruthy();
+    expect(result.env?.XDG_CONFIG_HOME).toBe(process.env.XDG_CONFIG_HOME);
     // Package-manager caches are redirected into the per-project sandbox cache
     // dir; only caches are relocated, never CARGO_HOME (credentials/binaries).
     expect(result.env?.npm_config_cache).toMatch(/sandbox-cache\/.+\/npm$/);
