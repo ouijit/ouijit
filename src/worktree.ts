@@ -949,7 +949,7 @@ async function recoverTaskWorktreeImpl(projectPath: string, taskNumber: number):
       return { success: true, task: updated || undefined, worktreePath: existing };
     }
     if (checkedOutAt.length > 0) {
-      const error = `${task.branch} is checked out in ${checkedOutAt[0]}. Switch that folder to another branch, then try again.`;
+      const error = `This task's branch is checked out in ${path.basename(checkedOutAt[0])}. Switch that folder to another branch first.`;
       worktreeLog.warn('branch checked out elsewhere, not recovering', { taskNumber, checkedOutAt });
       return { success: false, error };
     }

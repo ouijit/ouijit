@@ -207,7 +207,7 @@ describe('a trashed task', () => {
     fs.writeFileSync(path.join(repoDir, 'mine.txt'), 'mine\n');
     expect(await recoverTaskWorktree(repoDir, 1)).toEqual({
       success: false,
-      error: `feature is checked out in ${repoDir}. Switch that folder to another branch, then try again.`,
+      error: "This task's branch is checked out in project. Switch that folder to another branch first.",
     });
     expect((await getTaskByNumber(repoDir, 1))!.worktreePath).toBe(worktree);
 
