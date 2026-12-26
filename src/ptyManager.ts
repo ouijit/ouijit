@@ -19,6 +19,7 @@ import {
   attachHolder,
   endStartingHolders,
   exitStatus,
+  holderToken,
   spawnHolder,
   type HolderLink,
   type Welcome,
@@ -300,8 +301,10 @@ export async function spawnPty(
     const cols = options.cols || 80;
     const rows = options.rows || 24;
     const holderSocket = holderSocketFor(ptyId);
+    const heldBy = holderToken();
     const { link, welcome, tail } = await spawnHolder({
       socketPath: holderSocket,
+      token: heldBy,
       cols,
       rows,
       cwd: sandboxed.cwd,
@@ -318,6 +321,7 @@ export async function spawnPty(
       label: options.label || expandedCommand || 'Shell',
       command: expandedCommand,
       holderSocket,
+      holderToken: heldBy,
       token,
       scope,
       resumeToken,
@@ -445,7 +449,7 @@ export async function reattachPtys(): Promise<TerminalRecord[]> {
   for (const record of loadRecords()) {
     if (activePtys.has(record.ptyId)) continue;
     try {
-      const { link, welcome, tail } = await attachHolder(record.holderSocket);
+      const { link, welcome, tail } = await attachHolder(record.holderSocket, record.holderToken ?? '');
       registerStaticToken(record.token, record.ptyId, record.scope);
       const managed = manage(record, link, welcome, { watchLaunch: false });
       const replay = managed.decoder.write(tail);

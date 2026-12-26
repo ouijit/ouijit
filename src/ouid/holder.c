@@ -4,11 +4,12 @@
  *
  *   ouijit-holder <socket> <cols> <rows> <cwd> -- <file> [args...]
  *
- * The environment it is started with is the program's. It listens on
- * <socket>; the newest client to connect is the one it talks to. Frames are
- * [kind u8][len u32 LE][payload].
+ * The environment it is started with is the program's, and its stdin is its
+ * token, TOKEN_BYTES long: argv and the environment are where another process
+ * could read it. It listens on <socket>, and talks to the newest client whose
+ * first frame is a HELLO with that token. Frames are [kind u8][len u32 LE][payload].
  *
- *   client -> holder: HELLO 1, INPUT 3 (bytes), RESIZE 4 (u16 cols, u16 rows LE),
+ *   client -> holder: HELLO 1 (the token), INPUT 3 (bytes), RESIZE 4 (u16 cols, u16 rows LE),
  *                     SIGNAL 5 (i32 LE, to the program's process group), RELEASE 6 (end
  *                     the terminal: hang up, then after HANGUP_MS kill)
  *   holder -> client: WELCOME 101 (JSON), TAIL 102 (the last TAIL_BYTES of output),
@@ -56,6 +57,9 @@
 /* An exited terminal nobody comes back for is given up on after this long. */
 #define ORPHAN_MS (24LL * 60 * 60 * 1000)
 #define SOCKET_CHECK_MS 1000
+#define TOKEN_BYTES 64
+#define HELLO_BYTES (5 + TOKEN_BYTES)
+#define MAX_CALLERS 8
 /* A program told its terminal is closing has this long to end before it is killed. */
 #define HANGUP_MS 3000
 /* For a killed one to be reaped; one stuck in the kernel is left to it. */
@@ -72,6 +76,14 @@ static unsigned long long offset;
 
 static int master = -1, listener = -1, client = -1;
 static pid_t child;
+static char token[TOKEN_BYTES];
+/* Connected, and yet to show the token; oldest first. */
+static struct caller {
+  int fd;
+  size_t len;
+  char hello[HELLO_BYTES];
+} callers[MAX_CALLERS];
+static int caller_count;
 static int cols, rows;
 static int exited, exit_code = -1, exit_signal;
 static long long exited_at, released_at, hung_up_at, killed_at;
@@ -232,6 +244,7 @@ static void hang_up(void) {
   if (exited_at) leave();
   hung_up_at = now_ms();
   drop_client();
+  while (caller_count > 0) close(callers[--caller_count].fd);
   close(listener);
   listener = -1;
   if (socket_path) unlink(socket_path);
@@ -314,7 +327,40 @@ static void read_client(void) {
   }
 }
 
-static void accept_client(void) {
+static void forget_caller(int i) {
+  caller_count--;
+  memmove(callers + i, callers + i + 1, (size_t)(caller_count - i) * sizeof callers[0]);
+}
+
+static int shows_token(const struct caller *caller) {
+  static const char header[5] = {HELLO, TOKEN_BYTES, 0, 0, 0};
+  unsigned char differs = 0;
+  for (int i = 0; i < TOKEN_BYTES; i++) differs |= (unsigned char)(caller->hello[5 + i] ^ token[i]);
+  return memcmp(caller->hello, header, sizeof header) == 0 && !differs;
+}
+
+static void read_caller(int i) {
+  struct caller *caller = &callers[i];
+  ssize_t n = read(caller->fd, caller->hello + caller->len, HELLO_BYTES - caller->len);
+  if (n < 0 && (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK)) return;
+  if (n > 0) {
+    caller->len += (size_t)n;
+    if (caller->len < HELLO_BYTES) return;
+  }
+  int fd = caller->fd;
+  int trusted = n > 0 && shows_token(caller);
+  forget_caller(i);
+  if (!trusted || terminated) {
+    close(fd);
+    return;
+  }
+  drop_client();
+  claimed = 1;
+  client = fd;
+  welcome();
+}
+
+static void accept_caller(void) {
   int fd = accept(listener, NULL, NULL);
   if (fd < 0) return;
   fcntl(fd, F_SETFD, FD_CLOEXEC);
@@ -323,10 +369,11 @@ static void accept_client(void) {
   int one = 1;
   setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof one);
 #endif
-  drop_client();
-  claimed = 1;
-  client = fd;
-  welcome();
+  if (caller_count == MAX_CALLERS) {
+    close(callers[0].fd);
+    forget_caller(0);
+  }
+  callers[caller_count++] = (struct caller){.fd = fd};
 }
 
 static void read_master(void) {
@@ -350,6 +397,21 @@ static void reap(void) {
     else if (WIFSIGNALED(status)) exit_signal = WTERMSIG(status);
     exited_at = now_ms();
   }
+}
+
+static int read_token(void) {
+  size_t have = 0;
+  while (have < TOKEN_BYTES) {
+    ssize_t n = read(0, token + have, TOKEN_BYTES - have);
+    if (n < 0 && errno == EINTR) continue;
+    if (n <= 0) return 0;
+    have += (size_t)n;
+  }
+  int null = open("/dev/null", O_RDONLY);
+  if (null < 0) return 0;
+  dup2(null, 0);
+  if (null != 0) close(null);
+  return 1;
 }
 
 static int listen_on(const char *path) {
@@ -420,6 +482,11 @@ int main(int argc, char **argv) {
   const char *cwd = argv[4];
   char **program = argv + 6;
 
+  if (!read_token()) {
+    fprintf(stderr, "no token on stdin\n");
+    return 2;
+  }
+
   signal(SIGPIPE, SIG_IGN);
   signal(SIGHUP, SIG_IGN);
   if (pipe(sigpipe_fds) < 0) return 1;
@@ -473,8 +540,8 @@ int main(int argc, char **argv) {
   const char *owned_by = getenv("OUIJIT_E2E_OWNER");
   pid_t owner = owned_by ? (pid_t)atoi(owned_by) : 0;
   for (;;) {
-    struct pollfd fds[4];
-    int n = 0, i_listener, i_client = -1, i_master = -1, i_sig;
+    struct pollfd fds[4 + MAX_CALLERS];
+    int n = 0, i_listener, i_client = -1, i_master = -1, i_sig, i_callers, polled = caller_count;
     fds[n] = (struct pollfd){listener, POLLIN, 0};
     i_listener = n++;
     fds[n] = (struct pollfd){sigpipe_fds[0], POLLIN, 0};
@@ -487,6 +554,8 @@ int main(int argc, char **argv) {
       fds[n] = (struct pollfd){master, POLLIN, 0};
       i_master = n++;
     }
+    i_callers = n;
+    for (int i = 0; i < polled; i++) fds[n++] = (struct pollfd){callers[i].fd, POLLIN, 0};
 
     int timeout = -1;
     long long now = now_ms();
@@ -532,7 +601,10 @@ int main(int argc, char **argv) {
     }
     if (i_master >= 0 && fds[i_master].revents) read_master();
     if (i_client >= 0 && client >= 0 && (fds[i_client].revents & (POLLIN | POLLHUP | POLLERR))) read_client();
-    if (fds[i_listener].revents & POLLIN) accept_client();
+    /* Last to first, so one leaving the list moves none still to be read. */
+    for (int i = polled - 1; i >= 0; i--)
+      if (i < caller_count && fds[i_callers + i].revents) read_caller(i);
+    if (fds[i_listener].revents & POLLIN) accept_caller();
     if (client >= 0 && outq_len) flush_client();
 
     if (exited_at && !exited) {

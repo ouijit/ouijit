@@ -2,11 +2,11 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import * as fs from 'node:fs/promises';
 import { readFileSync, rmSync } from 'node:fs';
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { getLogger } from '../../logger';
-import { resolveBundledResourceDir } from '../../paths';
+import { getOuidDir, getOuidSocketDir, resolveBundledResourceDir } from '../../paths';
 
 const execFileAsync = promisify(execFile);
 const nonoLog = getLogger().scope('nono');
@@ -318,22 +318,41 @@ export function removeUntouchedProjectProfile(projectPath: string): void {
   }
 }
 
-/**
- * Denies a checkout's git hooks to a sandbox that is granted the checkout
- * itself, where no narrower grant can take them back. Layered on with
- * `--extends`, which takes a profile name rather than a path. Seatbelt only:
- * Landlock cannot deny inside a grant, and nono refuses to start rather than
- * leave such a deny unenforced.
- */
-export async function ensureHooksGuardProfile(checkout: string): Promise<string> {
-  const name = `${OUIJIT_PROFILE_NAME}-hooks-guard-${createHash('sha1').update(checkout).digest('hex').slice(0, 10)}`;
+/** Denies a checkout's git hooks to a sandbox that is granted the checkout itself. */
+export function ensureHooksGuardProfile(checkout: string): Promise<string> {
   const hooks = path.join(checkout, '.git', 'hooks');
-  const guard = { meta: { name }, filesystem: { deny: [hooks, `${hooks}/**`] } };
+  return ensureGuardProfile('hooks-guard', checkout, [hooks, `${hooks}/**`]);
+}
+
+/**
+ * Denies ouid's own files, whatever the project's profile grants: the secret
+ * its socket asks for, the terminals' tokens, and the sockets themselves,
+ * which can be under /tmp, where a sandbox may otherwise put its own in place.
+ */
+export function ensureOuidGuardProfile(): Promise<string> {
+  const ouidDir = getOuidDir();
+  const socketDir = getOuidSocketDir();
+  const beside = socketDir.startsWith(ouidDir + path.sep);
+  return ensureGuardProfile('ouid-guard', ouidDir, beside ? [ouidDir] : [ouidDir, path.dirname(socketDir)]);
+}
+
+/**
+ * A profile that takes back part of what another grants, where no narrower
+ * grant can. Layered on with `--extends`, which takes a profile name rather
+ * than a path. Seatbelt only: Landlock cannot deny inside a grant, and nono
+ * refuses to start rather than leave such a deny unenforced.
+ */
+async function ensureGuardProfile(kind: string, of: string, deny: string[]): Promise<string> {
+  const name = `${OUIJIT_PROFILE_NAME}-${kind}-${createHash('sha1').update(of).digest('hex').slice(0, 10)}`;
+  const guard = { meta: { name }, filesystem: { deny } };
   const file = path.join(nonoProfilesDir(), `${name}.json`);
   const desired = `${JSON.stringify(guard, null, 2)}\n`;
   if ((await fs.readFile(file, 'utf8').catch(() => null)) !== desired) {
     await fs.mkdir(path.dirname(file), { recursive: true });
-    await fs.writeFile(file, desired, 'utf8');
+    // Another terminal's nono may be reading it.
+    const written = `${file}.${randomBytes(4).toString('hex')}`;
+    await fs.writeFile(written, desired, 'utf8');
+    await fs.rename(written, file);
   }
   return name;
 }

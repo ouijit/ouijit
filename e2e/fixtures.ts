@@ -11,8 +11,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { execFile, execSync, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
-import { connectSocket } from '../src/ouid/wire';
-import { getOuidSocketPath, setUserDataPath } from '../src/paths';
+import { connectOuid } from '../src/ouid/secret';
 import { MAIN, launchableElectron } from './launchable.cjs';
 import { endProcessesIn } from './processes';
 import { TEMPLATE_REPO } from './templateRepo';
@@ -344,12 +343,9 @@ export function isRunning(pid: number): boolean {
  * test is done: its terminals and chats with it.
  */
 export async function endOuid(userDataDir: string): Promise<void> {
-  setUserDataPath(fs.realpathSync(userDataDir));
-  const socket = getOuidSocketPath();
-  setUserDataPath(userDataDir);
-  for (const candidate of new Set([socket, getOuidSocketPath()])) {
+  for (const candidate of new Set([fs.realpathSync(userDataDir), userDataDir])) {
     try {
-      const connection = await connectSocket(candidate, { timeoutMs: 2000 });
+      const connection = await connectOuid(candidate, { timeoutMs: 2000 });
       await connection.invoke('ouid:shutdown', []).catch(() => undefined);
       connection.close();
       const deadline = Date.now() + 10_000;
@@ -362,12 +358,9 @@ export async function endOuid(userDataDir: string): Promise<void> {
 
 /** The pid of the ouid serving this userData, as it says itself. */
 export async function ouidPid(userDataDir: string): Promise<number> {
-  setUserDataPath(fs.realpathSync(userDataDir));
-  const socket = getOuidSocketPath();
-  setUserDataPath(userDataDir);
-  for (const candidate of new Set([socket, getOuidSocketPath()])) {
+  for (const candidate of new Set([fs.realpathSync(userDataDir), userDataDir])) {
     try {
-      const connection = await connectSocket(candidate, { timeoutMs: 2000 });
+      const connection = await connectOuid(candidate, { timeoutMs: 2000 });
       connection.close();
       return connection.hello.pid;
     } catch {

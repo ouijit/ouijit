@@ -230,6 +230,7 @@ while (d := s.recv(65536)): sys.stdout.buffer.write(d); sys.stdout.buffer.flush(
   <ul>
     <li>Exec the argv after <code>--</code> with the inherited environment intact: at least <code>PATH</code>, <code>ZDOTDIR</code>, every <code>OUIJIT_*</code> variable, <code>TERM</code>, <code>HOME</code>, <code>SHELL</code>, and the locale. Shell integration, the status dot, and the <code>ouijit</code> and agent shims are all carried by the environment. A launcher that scrubs it starts a bare shell.</li>
     <li>Own the boundary. Ouijit adds no <code>--allow</code> or <code>--read</code> flags.</li>
+    <li>Keep the <code>ouid</code> folder in Ouijit's data folder unreadable: <code>~/Library/Application Support/ouijit/ouid</code> on macOS, <code>~/.config/ouijit/ouid</code> on Linux. It holds the key to Ouijit's background server, which runs commands outside any sandbox.</li>
     <li>{SANDBOX_CONTRACT} That is all the <code>ouijit</code> command needs to work inside.</li>
     <li>Exit non-zero to refuse. Whatever the launcher wrote to stderr appears in the terminal, the exit line prints
     red, and Ouijit raises a "sandbox failed to start" notice. Ouijit never falls back to an unsandboxed

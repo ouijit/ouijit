@@ -186,6 +186,8 @@ function ouidSocket() {
 function ouidCall(call) {
   return new Promise((resolve, reject) => {
     const socket = net.connect(ouidSocket());
+    const secret = fs.readFileSync(path.join(userData, 'ouid', 'secret'), 'utf8');
+    socket.write(`${JSON.stringify({ auth: secret })}\n`);
     let buffer = '';
     let pid = null;
     socket.on('error', reject);

@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import * as fs from 'node:fs';
 import { EventEmitter } from 'node:events';
 import * as net from 'node:net';
@@ -40,6 +41,8 @@ export interface Exit {
 
 export interface HolderSpawn {
   socketPath: string;
+  /** From `holderToken`. Whoever has it types into the terminal. */
+  token: string;
   cols: number;
   rows: number;
   cwd: string;
@@ -53,6 +56,11 @@ export function holderBinary(): string {
   const inServerApp = path.join(path.dirname(process.execPath), 'ouijit-holder');
   if (process.platform === 'darwin' && fs.existsSync(inServerApp)) return inServerApp;
   return resolveBundledBinary('ouijit-holder');
+}
+
+/** What a holder asks of each client: 64 characters, as src/ouid/holder.c reads. */
+export function holderToken(): string {
+  return randomBytes(32).toString('hex');
 }
 
 /** A shell's exit status for an exit: 128 + the signal when one ended it. */
@@ -79,18 +87,25 @@ export async function spawnHolder(spec: HolderSpawn): Promise<{ link: HolderLink
   const child = spawn(
     holderBinary(),
     [spec.socketPath, String(spec.cols), String(spec.rows), spec.cwd, '--', spec.file, ...spec.args],
-    { env: spec.env, detached: true, stdio: 'ignore' },
+    { env: spec.env, detached: true, stdio: ['pipe', 'ignore', 'ignore'] },
   );
+  // One that exits before reading it is reported by its exit.
+  child.stdin.on('error', () => undefined);
+  child.stdin.end(spec.token);
   child.unref();
   starting.add(child);
   try {
-    return await attachWhenListening(child, spec.socketPath);
+    return await attachWhenListening(child, spec.socketPath, spec.token);
   } finally {
     starting.delete(child);
   }
 }
 
-async function attachWhenListening(child: ChildProcess, socketPath: string): ReturnType<typeof attachHolder> {
+async function attachWhenListening(
+  child: ChildProcess,
+  socketPath: string,
+  token: string,
+): ReturnType<typeof attachHolder> {
   const failed = new Promise<never>((_, reject) => {
     child.once('error', reject);
     child.once('exit', (code) => reject(new Error(`terminal holder exited with ${code}`)));
@@ -98,7 +113,7 @@ async function attachWhenListening(child: ChildProcess, socketPath: string): Ret
   const deadline = Date.now() + START_MS;
   for (;;) {
     try {
-      return await Promise.race([attachHolder(socketPath), failed]);
+      return await Promise.race([attachHolder(socketPath, token), failed]);
     } catch (error) {
       if (Date.now() > deadline || !isNotListening(error)) {
         child.kill();
@@ -111,17 +126,23 @@ async function attachWhenListening(child: ChildProcess, socketPath: string): Ret
 
 function isNotListening(error: unknown): boolean {
   const code = (error as NodeJS.ErrnoException).code;
-  return code === 'ENOENT' || code === 'ECONNREFUSED';
+  // Reset by one told to end as it was reached, whose exit says so.
+  return code === 'ENOENT' || code === 'ECONNREFUSED' || code === 'ECONNRESET';
 }
 
 /** Attach to a holder already running at `socketPath`; any other client it had is let go. */
-export function attachHolder(socketPath: string): Promise<{ link: HolderLink; welcome: Welcome; tail: Buffer }> {
+export function attachHolder(
+  socketPath: string,
+  token: string,
+): Promise<{ link: HolderLink; welcome: Welcome; tail: Buffer }> {
   return new Promise((resolve, reject) => {
     const socket = net.connect(socketPath);
     const link = new HolderLink(socket);
     let welcome: Welcome | null = null;
     const onError = (error: Error) => reject(error);
     socket.once('error', onError);
+    const closed = Object.assign(new Error('the terminal holder closed the connection'), { code: 'ECONNRESET' });
+    socket.once('close', () => reject(closed));
     link.handshake = (kind, payload) => {
       if (kind === WELCOME) welcome = JSON.parse(payload.toString('utf8')) as Welcome;
       else if (kind === TAIL && welcome) {
@@ -130,7 +151,7 @@ export function attachHolder(socketPath: string): Promise<{ link: HolderLink; we
         resolve({ link, welcome, tail: payload });
       }
     };
-    socket.once('connect', () => link.frame(HELLO, Buffer.alloc(0)));
+    socket.once('connect', () => link.frame(HELLO, Buffer.from(token)));
   });
 }
 
