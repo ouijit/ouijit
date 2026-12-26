@@ -40,6 +40,7 @@ interface ChatStore {
   cardChats: Record<string, CardChatSummary[]>;
   /** A message sent earlier, being edited in the composer, and the draft it set aside. */
   editing: Record<string, { messageId: string; setAside: string }>;
+  /** A snapshot can arrive after events newer than it, which are then replayed onto it. */
   adopt: (snapshot: ChatSnapshot) => void;
   /** Sessions known by their info alone, in one update; one already known is left as it is. */
   know: (infos: ChatSessionInfo[]) => void;
@@ -54,6 +55,9 @@ interface ChatStore {
   endEdit: (id: string) => void;
 }
 
+/** The last event of each chat whose transcript is not here to apply it to. */
+const unapplied = new Map<string, number>();
+
 export const useChatStore = create<ChatStore>()((set, get) => ({
   sessions: {},
   setup: {},
@@ -61,13 +65,18 @@ export const useChatStore = create<ChatStore>()((set, get) => ({
   cardChats: {},
   editing: {},
 
-  adopt: (snapshot) =>
-    set((s) => ({
-      sessions: {
-        ...s.sessions,
-        [snapshot.info.id]: { info: snapshot.info, nodes: snapshot.nodes, seq: snapshot.seq },
-      },
-    })),
+  adopt: (snapshot) => {
+    const { id } = snapshot.info;
+    const current = get().sessions[id];
+    if (current?.nodes && current.seq > snapshot.seq) {
+      void replayOnto(snapshot);
+      return;
+    }
+    install(snapshot);
+    const missed = (unapplied.get(id) ?? 0) > snapshot.seq;
+    unapplied.delete(id);
+    if (missed) void resync(id, snapshot.seq);
+  },
 
   know: (infos) =>
     set((s) => {
@@ -84,8 +93,8 @@ export const useChatStore = create<ChatStore>()((set, get) => ({
 
   apply: (id, { seq, event }) => {
     const current = get().sessions[id];
-    if (!current) return;
-    if (!current.nodes) {
+    if (!current?.nodes) {
+      unapplied.set(id, seq);
       if (event.type === 'session') get().patchInfo(id, event.patch);
       return;
     }
@@ -131,6 +140,31 @@ export const useChatStore = create<ChatStore>()((set, get) => ({
       return { editing, drafts: { ...s.drafts, [id]: was.setAside } };
     }),
 }));
+
+function install({ info, nodes, seq }: ChatSnapshot): void {
+  useChatStore.setState((s) => ({ sessions: { ...s.sessions, [info.id]: { info, nodes, seq } } }));
+}
+
+/**
+ * Brings a snapshot older than what is shown up to date before it is shown. With nothing to replay the host itself is
+ * behind, as after a crash lost its last events, and the snapshot is right.
+ */
+async function replayOnto(snapshot: ChatSnapshot): Promise<void> {
+  const { id } = snapshot.info;
+  try {
+    const missed = await window.api.chat.since(id, snapshot.seq);
+    if (missed?.length) {
+      const next = { info: snapshot.info, nodes: [...snapshot.nodes] };
+      for (const { event } of missed) applyChatEvent(next, event);
+      useChatStore.getState().adopt({ ...next, seq: missed.at(-1)!.seq });
+      return;
+    }
+    const fresh = missed ? null : await window.api.chat.snapshot(id);
+    install(fresh ?? snapshot);
+  } catch (error) {
+    chatLog.warn('could not bring a snapshot up to date', { id, error: String(error) });
+  }
+}
 
 const resyncing = new Set<string>();
 

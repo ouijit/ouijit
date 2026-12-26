@@ -122,6 +122,9 @@ const mockApi = {
     onRestarted: vi.fn().mockReturnValue(() => {}),
   },
   onOuidReconnected: vi.fn().mockReturnValue(() => {}),
+  onUpdateAvailable: vi.fn().mockReturnValue(() => {}),
+  onUpdateStatus: vi.fn().mockReturnValue(() => {}),
+  checkForUpdates: vi.fn().mockResolvedValue(undefined),
   onOuidFailed: vi.fn().mockReturnValue(() => {}),
   cards: {
     states: vi.fn().mockResolvedValue({}),

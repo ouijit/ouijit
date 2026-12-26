@@ -296,6 +296,7 @@ ouijit task set-merge-target <number> <branch>
 ouijit task trash <number>                    # to the trash → {branch, branchKept, unmergedCommits, uncommittedFiles, restore}
                                               # branch, description and chats kept; uncommitted changes saved as a commit;
                                               # worktree to the system Trash. Deleted for good after 30 days, an unmerged branch left in place
+                                              # worktreeKept: a folder recorded as its worktree that is not one, left where it is
 ouijit task trash <number> --permanent        # delete for good now, branch and unmerged commits included; host only
 ouijit task restore <number>                  # back from the trash, with its worktree and uncommitted changes
 ouijit trash list                             # → {tasks, chats}: this project's trashed tasks and Chat's trashed conversations
@@ -727,7 +728,7 @@ Forbidden, and the error names the ouijit ask that would run it outside the sand
 - A project on another machine (Settings → Machines) has the path ssh://<host>/<path>; --project takes it, and that machine's session ids work as local ones do. Its Linear goes through this computer's key. A sandbox works on it at its CLI access, as on a local project, but the sandbox stays on this computer: a hook it fires there waits for the user, and the terminals and chats there are outside it, so it neither opens nor steers them.
 - Errors return JSON to stderr: {"error": "message"} with non-zero exit code.
 - Always prefer ouijit over editing task files directly.
-- Terminals and chats outlive the app. After a reboot or crash a terminal starts again in its sandbox, running the command its program last reported through OSC 7577 (signed with $OSC7577_TOKEN), else the task's continue hook, else a shell.
+- Terminals and chats outlive the app. After a reboot or crash a terminal starts again in its sandbox, running the command its program last reported through OSC 7577 (signed with $OSC7577_TOKEN), else, in one terminal of a task whose terminals ran a command, the continue hook, else a shell.
 
 ## Common Workflows
 # Update the task owning this terminal:

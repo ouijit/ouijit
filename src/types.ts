@@ -877,6 +877,8 @@ export interface ElectronAPI {
   onUpdateAvailable(callback: (info: { version: string; url: string }) => void): () => void;
   /** Listen for what a check for updates is doing, and a restart waiting on chats (macOS) */
   onUpdateStatus(callback: (status: UpdateStatus) => void): () => void;
+  /** Check for Updates…, as the app's menu does */
+  checkForUpdates(): Promise<void>;
   /** Stop a restart waiting on chats to finish. */
   cancelUpdate(): Promise<void>;
   /** Listen for a spawned shell that has no integration provider (fish/zsh/bash are integrated) */

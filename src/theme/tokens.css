@@ -134,13 +134,9 @@
   /* Tooltips — tighter than the panel-scale shadows */
   --shadow-tooltip: 0 4px 12px rgba(0, 0, 0, 0.4);
 
-  /* ── Spacing ───────────────────────────────────────────────────── */
-  --spacing-xs: 4px;
-  --spacing-sm: 8px;
-  --spacing-md: 16px;
-  --spacing-lg: 24px;
-  --spacing-xl: 32px;
-  --spacing-2xl: 48px;
+  /* ── Layout ────────────────────────────────────────────────────── */
+  /* No --spacing-sm, -md and so on: Tailwind reads them before its own
+     --container sizes, which makes max-w-md that many pixels wide. */
   /* Where cards, the board and side panels start, under the title bar's 60px. */
   --content-top: 71px;
 
