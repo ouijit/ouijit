@@ -144,14 +144,12 @@ export class Engine {
     const specifications = known.filter((s) => wanted.has(path.relative(ROOT, s.moduleId)));
     const { testModules, unhandledErrors } = await this.vitest.runTestSpecifications(specifications, full);
     keepFew();
-    if (integration) {
-      // The suite's own check comes only as vitest closes, which here is many runs later.
-      const { endLeftHolders } = await this.vitest.import('/src/__tests__/holderLeaks.ts');
-      await endLeftHolders(process.env.TMPDIR).catch((error) => {
-        this.vitest.logger.error(error.message);
-        unhandledErrors.push(error);
-      });
-    }
+    // The suite's own check comes only as vitest closes, which here is many runs later.
+    const { noneLeft } = await this.vitest.import('/src/__tests__/holderLeaks.ts');
+    await noneLeft(process.env.TMPDIR).catch((error) => {
+      this.vitest.logger.error(error.message);
+      unhandledErrors.push(error);
+    });
 
     const before = new Map(this.tree.now);
     this.tree.refresh();

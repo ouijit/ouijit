@@ -74,23 +74,40 @@ let ensured: Promise<void> | undefined;
 /**
  * Ensure the union profile is installed and resolvable before a nono spawn:
  * install any missing agent packs it inherits, then write the profile JSON to
- * nono's profiles dir. Memoized per process — the first spawn pays the cost,
- * the rest reuse it. Rethrows on failure so `prepare` surfaces a clear reason
- * and clears the memo so a transient failure can be retried on the next spawn.
+ * nono's profiles dir. Spawns at the same time share one install; a later one
+ * looks again, since the packs are in the user's nono config and can go.
+ * Rethrows on failure so `prepare` surfaces a clear reason.
  */
 export function ensureUnionProfile(nonoPath: string): Promise<void> {
-  if (!ensured) {
-    ensured = installUnionProfile(nonoPath).catch((error) => {
-      ensured = undefined;
-      throw error;
-    });
-  }
+  ensured ??= installUnionProfile(nonoPath).finally(() => (ensured = undefined));
   return ensured;
+}
+
+/** The registry packs a profile inherits, through others of the user's, that are not installed. */
+export async function missingPacks(profile: string, seen = new Set<string>()): Promise<string[]> {
+  if (seen.has(profile)) return [];
+  seen.add(profile);
+  let parents: unknown;
+  try {
+    parents = (JSON.parse(await fs.readFile(profile, 'utf8')) as { extends?: unknown }).extends;
+  } catch {
+    return []; // Nono's own profile, or one it will say it cannot read.
+  }
+  const missing: string[] = [];
+  for (const name of [parents].flat()) {
+    if (typeof name !== 'string') continue;
+    if (/^[^./~][^/]*\/[^/]+$/.test(name) && !name.endsWith('.json')) {
+      if (!(await pathExists(path.join(nonoConfigRoot(), 'packages', name)))) missing.push(name);
+    } else if (!name.includes('/')) {
+      missing.push(...(await missingPacks(path.join(nonoProfilesDir(), `${name}.json`), seen)));
+    }
+  }
+  return [...new Set(missing)];
 }
 
 /**
  * Install (or refresh) the union profile and the agent packs it inherits.
- * Exported for tests; runtime callers go through the memoized
+ * Exported for tests; runtime callers go through
  * `ensureUnionProfile`.
  */
 export async function installUnionProfile(nonoPath: string): Promise<void> {

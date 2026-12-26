@@ -5,7 +5,7 @@ import * as net from 'node:net';
 import type { AddressInfo } from 'node:net';
 import * as path from 'node:path';
 import { afterAll, beforeAll, expect } from 'vitest';
-import { pids, shutDown, signalAll, startOuid, tmpDir, type OuidProcess } from './ouidProcess';
+import { endTerminalsOf, pids, shutDown, signalAll, startOuid, tmpDir, type OuidProcess } from './ouidProcess';
 import type { MachineInfo } from '../../../types';
 import type { ChatSnapshot } from '../../../chat/model';
 import { writeFakeExecutable } from '../../fakeExecutable';
@@ -199,8 +199,10 @@ afterAll(async () => {
   linear.close();
   agent.close();
   // The remote ouids outlive the bridge, as they would on a real machine, and write their state as they stop.
-  await Promise.all([remoteHome, bareHome, lockedHome, devHome].map(stopRemote));
-});
+  const homes = [remoteHome, bareHome, lockedHome, devHome];
+  await Promise.all(homes.map(stopRemote));
+  for (const home of homes) endTerminalsOf(path.join(home, '.ouijit', 'data'));
+}, 60_000);
 
 export async function until<T>(read: () => Promise<T>, ok: (value: T) => boolean, what: string): Promise<T> {
   const deadline = Date.now() + 45_000;

@@ -1,8 +1,8 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { describe, expect, test } from 'vitest';
-import { attachHolder, spawnHolder } from '../../../ouid/holderLink';
+import { attachHolder, endStartingHolders, spawnHolder } from '../../../ouid/holderLink';
 import { compiled } from '../../fakeExecutable';
 import { tmpDir } from './ouidProcess';
 
@@ -74,6 +74,42 @@ test('a terminal whose socket is deleted ends once no ouid is attached, since no
   link.detach();
   await expect.poll(() => running(holder) || running(welcome.pid), { timeout: 5000 }).toBe(false);
 });
+
+test('a closed terminal ends a program that ignores the hangup, with no ouid left to see to it, and one ouid never reached ends too', async () => {
+  const deaf = (name: string, env: Record<string, string> = {}) => ({
+    socketPath: path.join(root, `${name}.sock`),
+    cols: 80,
+    rows: 24,
+    cwd: root,
+    file: '/bin/sh',
+    args: ['-c', 'trap "" HUP TERM; echo ready; while :; do sleep 1; done'],
+    env: { PATH: '/usr/bin:/bin', ...env },
+  });
+  const ready = async (spec: ReturnType<typeof deaf>) => {
+    const { link, welcome, tail } = await spawnHolder(spec);
+    let output = tail.toString();
+    link.on('output', (chunk) => (output += chunk.toString()));
+    link.start();
+    await expect.poll(() => output).toContain('ready');
+    const holder = Number(execFileSync('pgrep', ['-f', spec.socketPath], { encoding: 'utf8' }).trim());
+    return { link, gone: () => !running(holder) && !running(welcome.pid) };
+  };
+
+  const closed = await ready(deaf('closed'));
+  closed.link.release();
+  await expect.poll(closed.gone, { timeout: 10_000 }).toBe(true);
+
+  const owner = spawn('/bin/sleep', ['60']);
+  const owned = await ready(deaf('owned', { OUIJIT_E2E_OWNER: String(owner.pid) }));
+  owned.link.detach();
+  owner.kill('SIGKILL');
+  await expect.poll(owned.gone, { timeout: 10_000 }).toBe(true);
+
+  const starting = spawnHolder(deaf('starting'));
+  endStartingHolders();
+  await expect(starting).rejects.toThrow('exited');
+  expect(fs.existsSync(path.join(root, 'starting.sock'))).toBe(false);
+}, 40_000);
 
 describe.skipIf(process.platform !== 'darwin')('the terminal holder on macOS', () => {
   test('answers for its program itself, rather than the app that started it, and leaves its environment alone', async () => {

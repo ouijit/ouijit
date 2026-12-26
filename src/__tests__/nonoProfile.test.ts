@@ -3,7 +3,7 @@ import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
 
-import { installUnionProfile } from '../sandbox/nono/profile';
+import { ensureUnionProfile, installUnionProfile, missingPacks } from '../sandbox/nono/profile';
 import { getNonoProfile, setNonoProfile } from '../sandbox/nono/config';
 import { _resetCacheForTesting } from '../db';
 
@@ -83,6 +83,23 @@ afterEach(async () => {
   else process.env.XDG_CONFIG_HOME = savedXdg;
   await fs.rm(configBase, { recursive: true, force: true });
   await fs.rm(bundledDir, { recursive: true, force: true });
+});
+
+test('a pack a profile inherits is missed at whatever depth, and Ouijit puts its own back once removed', async () => {
+  await writeBundledFixture();
+  await ensureUnionProfile(NONO);
+  const profiles = path.join(configBase, 'nono', 'profiles');
+  const mine = path.join(profiles, 'mine.json');
+  await fs.writeFile(mine, JSON.stringify({ extends: ['ouijit', 'team', './other.json'] }));
+  await fs.writeFile(path.join(profiles, 'team.json'), JSON.stringify({ extends: 'mine' }));
+  expect(await missingPacks(mine)).toEqual([]);
+
+  await fs.writeFile(path.join(profiles, 'team.json'), JSON.stringify({ extends: ['mine', 'acme/tools'] }));
+  await fs.rm(path.join(configBase, 'nono', 'packages', 'nolabs-ai', 'pi'), { recursive: true });
+  expect((await missingPacks(mine)).sort()).toEqual(['acme/tools', 'nolabs-ai/pi']);
+
+  await ensureUnionProfile(NONO);
+  expect(await missingPacks(mine)).toEqual(['acme/tools']);
 });
 
 describe('installUnionProfile', () => {
