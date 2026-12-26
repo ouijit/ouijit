@@ -727,7 +727,7 @@ Forbidden, and the error names the ouijit ask that would run it outside the sand
 - A project on another machine (Settings → Machines) has the path ssh://<host>/<path>; --project takes it, and that machine's session ids work as local ones do. Its Linear goes through this computer's key. A sandbox works on it at its CLI access, as on a local project, but the sandbox stays on this computer: a hook it fires there waits for the user, and the terminals and chats there are outside it, so it neither opens nor steers them.
 - Errors return JSON to stderr: {"error": "message"} with non-zero exit code.
 - Always prefer ouijit over editing task files directly.
-- Terminals and chats outlive the app. After a reboot or crash a terminal starts again in its sandbox, running the command its program last reported through OSC 7577 (signed with $OSC7577_TOKEN), else the task's continue hook, else a shell.
+- Terminals and chats outlive the app. After a reboot or crash a terminal starts again in its sandbox, running the command its program last reported through OSC 7577 (signed with $OSC7577_TOKEN), else, in one terminal of a task whose terminals ran a command, the continue hook, else a shell.
 
 ## Common Workflows
 # Update the task owning this terminal:

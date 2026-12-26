@@ -85,7 +85,7 @@ import { Screenshot } from '../../components/site/Screenshot';
   <p>
     After a reboot or a crash, each terminal starts again in its worktree, in its sandbox, under its last screen.
     A program that reports how to resume itself picks up where it was; otherwise the task's
-    <code>continue</code> hook runs; otherwise a shell opens. Chats resume their conversation, and a turn that
+    <code>continue</code> hook runs in one of its terminals that was running a command; the rest open as shells. Chats resume their conversation, and a turn that
     was cut off is marked interrupted rather than run again. Terminals whose project or task is gone, or whose
     task is Done, are not brought back.
   </p>
