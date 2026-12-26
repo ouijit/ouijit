@@ -16,6 +16,7 @@ import {
   createTask,
   getTask,
   getTaskByNumber,
+  getProjectTasks,
   setTaskBranch,
   setTaskWorktreePath,
   setTaskMergeTarget,
@@ -25,7 +26,7 @@ import {
   type TaskMetadata,
 } from './db';
 import { fetchDiffBase, mergeWorktreeBranch, type MergeResult } from './git';
-import { execGit } from './gitCommand';
+import { execGit, mainGitDirOf, worktreeAdminDir } from './gitCommand';
 import { snapshotProtectedRefs } from './protectedRefs';
 import { parseWorktreeSettings, worktreeSettingsKey, type WorktreeSettings } from './worktreeSettings';
 
@@ -584,7 +585,7 @@ async function startTaskImpl(
     // A task created from an issue carries the tracker's suggested branch name,
     // captured then rather than fetched now: starting a task must not depend on
     // the network. An explicit --branch still wins.
-    const branch = branchName || task.suggestedBranch || generateBranchName(task.name, taskNumber);
+    const branch = branchName || task.branch || task.suggestedBranch || generateBranchName(task.name, taskNumber);
 
     const headPromise = execGit(['rev-parse', 'HEAD'], projectPath).then(
       () => true,
@@ -874,6 +875,35 @@ export async function checkTaskWorktree(projectPath: string, taskNumber: number)
 }
 
 /**
+ * Whether `dir` is a linked worktree of the project that no other task has.
+ * Only such a folder may be recorded as the task's worktree or moved to the
+ * Trash with it. The task's own row can name another: older versions recorded
+ * the project folder there.
+ */
+export async function isTaskWorktree(projectPath: string, taskNumber: number, dir: string): Promise<boolean> {
+  try {
+    const real = await fs.realpath(dir);
+    if (isPathWithinBase(real, await fs.realpath(projectPath))) return false;
+    const gitDir = mainGitDirOf(projectPath);
+    if (!gitDir) return false;
+    worktreeAdminDir(gitDir, real);
+    // A sandbox can rewrite the entry checked above to point at another repository, whose .git is a directory.
+    const isRepository = await fs.lstat(path.join(real, '.git')).then(
+      (stat) => stat.isDirectory(),
+      () => false,
+    );
+    if (isRepository) return false;
+    for (const other of await getProjectTasks(projectPath)) {
+      if (other.taskNumber === taskNumber || !other.worktreePath) continue;
+      if ((await fs.realpath(other.worktreePath).catch((): null => null)) === real) return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Recover a task whose worktree directory was deleted externally.
  * Prunes stale worktrees, then re-creates from the existing branch.
  */
@@ -902,22 +932,26 @@ async function recoverTaskWorktreeImpl(projectPath: string, taskNumber: number):
     // Check if the branch is already checked out in another worktree
     // (use raw git output — listWorktrees filters to managed dirs only)
     const { stdout: wtList } = await execGit(['worktree', 'list', '--porcelain'], projectPath);
-    let existing: { path: string } | undefined;
+    const checkedOutAt: string[] = [];
     for (const entry of wtList.split('\n\n').filter(Boolean)) {
       const lines = entry.split('\n');
       const wtLine = lines.find((l) => l.startsWith('worktree '));
       const brLine = lines.find((l) => l.startsWith('branch refs/heads/'));
       if (wtLine && brLine && brLine.replace('branch refs/heads/', '') === task.branch) {
-        existing = { path: wtLine.replace('worktree ', '') };
-        break;
+        checkedOutAt.push(wtLine.replace('worktree ', ''));
       }
     }
-    if (existing) {
-      // Branch is already checked out — reuse that worktree path
-      worktreeLog.info('branch already checked out, reusing worktree', { taskNumber, worktreePath: existing.path });
-      await setTaskWorktreePath(projectPath, taskNumber, existing.path);
+    for (const existing of checkedOutAt) {
+      if (!(await isTaskWorktree(projectPath, taskNumber, existing))) continue;
+      worktreeLog.info('branch already checked out, reusing worktree', { taskNumber, worktreePath: existing });
+      await setTaskWorktreePath(projectPath, taskNumber, existing);
       const updated = await getTaskByNumber(projectPath, taskNumber);
-      return { success: true, task: updated || undefined, worktreePath: existing.path };
+      return { success: true, task: updated || undefined, worktreePath: existing };
+    }
+    if (checkedOutAt.length > 0) {
+      const error = `${task.branch} is checked out in ${checkedOutAt[0]}. Switch that folder to another branch, then try again.`;
+      worktreeLog.warn('branch checked out elsewhere, not recovering', { taskNumber, checkedOutAt });
+      return { success: false, error };
     }
 
     // Find a new worktree directory path

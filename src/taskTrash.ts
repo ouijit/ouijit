@@ -17,7 +17,7 @@ import {
   markTaskTrashed,
   type TaskMetadata,
 } from './db';
-import { defaultDiffBase, listWorktrees, recoverTaskWorktree } from './worktree';
+import { defaultDiffBase, isTaskWorktree, listWorktrees, recoverTaskWorktree } from './worktree';
 import { execGit, mainGitDirOf } from './gitCommand';
 import { cleanupAttachments } from './taskLifecycle';
 import { extractAttachmentPaths } from './attachments';
@@ -46,26 +46,47 @@ async function gitOk(args: string[], dir: string): Promise<string | null> {
   }
 }
 
-async function branchExists(projectPath: string, branch: string): Promise<boolean> {
-  return (await gitOk(['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`], projectPath)) !== null;
+/** Null when git could not say. */
+async function branchExists(projectPath: string, branch: string): Promise<boolean | null> {
+  try {
+    await execGit(['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`], projectPath);
+    return true;
+  } catch (error) {
+    return (error as { code?: unknown }).code === 1 ? false : null;
+  }
 }
 
-async function unmergedCommits(projectPath: string, branch: string, mergeTarget?: string): Promise<[number, string]> {
+/** The count is null when git could not say. */
+async function unmergedCommits(
+  projectPath: string,
+  branch: string,
+  mergeTarget?: string,
+): Promise<[number | null, string]> {
   const base = (await defaultDiffBase(projectPath, mergeTarget)) ?? 'HEAD';
   const count = await gitOk(['rev-list', '--count', `${base}..refs/heads/${branch}`], projectPath);
-  return [count ? Number(count) : 0, base];
+  return [count === null ? null : Number(count), base];
 }
 
-async function resolveWorktree(projectPath: string, task: TaskMetadata): Promise<string | undefined> {
-  if (task.worktreePath && existsSync(task.worktreePath)) return task.worktreePath;
-  if (!task.branch) return undefined;
-  const worktrees = await listWorktrees(projectPath);
-  return worktrees.find((w) => w.branch === task.branch)?.path;
+/** The worktree that goes with the task, or the folder recorded as one that has to stay. */
+async function resolveWorktree(
+  projectPath: string,
+  task: TaskMetadata,
+): Promise<{ worktreePath?: string; worktreeKept?: string }> {
+  const recorded = task.worktreePath;
+  if (recorded && existsSync(recorded)) {
+    return (await isTaskWorktree(projectPath, task.taskNumber, recorded))
+      ? { worktreePath: recorded }
+      : { worktreeKept: recorded };
+  }
+  if (!task.branch) return {};
+  const found = (await listWorktrees(projectPath)).find((w) => w.branch === task.branch)?.path;
+  return found && (await isTaskWorktree(projectPath, task.taskNumber, found)) ? { worktreePath: found } : {};
 }
 
-async function uncommittedFiles(worktreePath: string): Promise<number> {
+/** Null when git could not say. */
+async function uncommittedFiles(worktreePath: string): Promise<number | null> {
   const status = await gitOk(['status', '--porcelain', '--untracked-files=all'], worktreePath);
-  return status ? status.split('\n').filter(Boolean).length : 0;
+  return status === null ? null : status.split('\n').filter(Boolean).length;
 }
 
 export async function taskTrashRisk(projectPath: string, taskNumber: number): Promise<TaskTrashRisk | null> {
@@ -76,12 +97,14 @@ export async function taskTrashRisk(projectPath: string, taskNumber: number): Pr
     uncommittedFiles: 0,
     descriptionLength: task.prompt?.trim().length ?? 0,
   };
-  if (task.branch && (await branchExists(projectPath, task.branch))) {
+  const hasBranch = task.branch ? await branchExists(projectPath, task.branch) : false;
+  if (hasBranch !== false) {
     risk.branch = task.branch;
-    [risk.unmergedCommits, risk.base] = await unmergedCommits(projectPath, task.branch, task.mergeTarget);
+    [risk.unmergedCommits, risk.base] = await unmergedCommits(projectPath, task.branch!, task.mergeTarget);
   }
-  const worktreePath = await resolveWorktree(projectPath, task);
+  const { worktreePath, worktreeKept } = await resolveWorktree(projectPath, task);
   if (worktreePath) risk.uncommittedFiles = await uncommittedFiles(worktreePath);
+  if (worktreeKept) risk.worktreeKept = worktreeKept;
   return risk;
 }
 
@@ -118,9 +141,21 @@ async function commitUncommitted(projectPath: string, worktreePath: string, task
 }
 
 /**
+ * What an earlier restore could not put back, for a task that still has no
+ * worktree. Trashing it again would otherwise drop the ref that holds it.
+ */
+async function changesStillParked(projectPath: string, taskNumber: number, branch: string): Promise<string | null> {
+  const parked = await gitOk(['rev-parse', '--verify', '--quiet', trashRef(taskNumber)], projectPath);
+  if (!parked) return null;
+  const over = await gitOk(['rev-parse', '--verify', '--quiet', `${parked}^`], projectPath);
+  return over && over === (await gitOk(['rev-parse', `refs/heads/${branch}`], projectPath)) ? parked : null;
+}
+
+/**
  * Moves a task to the trash: its row, description, attachments and chats are
  * kept, its branch is left where it is, and its worktree goes to the system
- * Trash after its uncommitted changes are saved as a commit.
+ * Trash after its uncommitted changes are saved as a commit. A folder recorded
+ * as its worktree that is not one is left alone.
  */
 export async function trashTask(projectPath: string, taskNumber: number): Promise<TaskTrashResult> {
   const task = await getTaskByNumber(projectPath, taskNumber);
@@ -139,11 +174,15 @@ export async function trashTask(projectPath: string, taskNumber: number): Promis
     [result.unmergedCommits] = await unmergedCommits(projectPath, task.branch!, task.mergeTarget);
   }
 
-  const worktreePath = await resolveWorktree(projectPath, task);
+  const { worktreePath, worktreeKept } = await resolveWorktree(projectPath, task);
+  if (worktreeKept) {
+    trashLog.warn('leaving a folder that is not the task worktree', { taskNumber, worktreeKept });
+    result.worktreeKept = worktreeKept;
+  }
   let changes: string | null = null;
   if (worktreePath) {
     result.uncommittedFiles = await uncommittedFiles(worktreePath);
-    if (result.uncommittedFiles > 0) {
+    if (result.uncommittedFiles !== 0) {
       try {
         changes = await commitUncommitted(projectPath, worktreePath, taskNumber);
       } catch (error) {
@@ -151,6 +190,8 @@ export async function trashTask(projectPath: string, taskNumber: number): Promis
         return { success: false, error: `Could not save the worktree's uncommitted changes: ${String(error)}` };
       }
     }
+  } else if (hasBranch) {
+    changes = await changesStillParked(projectPath, taskNumber, task.branch!);
   }
   const pinned = changes ?? (hasBranch ? `refs/heads/${task.branch}` : null);
   if (pinned) await execGit(['update-ref', trashRef(taskNumber), pinned], projectPath);
@@ -200,6 +241,7 @@ export async function restoreTask(projectPath: string, taskNumber: number): Prom
     const recovered = await recoverTaskWorktree(projectPath, taskNumber);
     if (!recovered.success) {
       trashLog.warn('restored without a worktree', { taskNumber, error: recovered.error });
+      if (trashed.trashedChanges) result.changesAt = ref;
     } else {
       result.worktreePath = recovered.worktreePath;
       if (trashed.trashedChanges && !(await applyChanges(recovered.worktreePath!, trashed.trashedChanges))) {

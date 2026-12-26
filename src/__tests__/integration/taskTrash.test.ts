@@ -10,9 +10,11 @@ import {
   getProjectTasks,
   getTaskByNumber,
   setTaskDescription,
+  setTaskWorktreePath,
   _resetCacheForTesting,
 } from '../../db';
 import { setWorktreesRoot } from '../../paths';
+import { recoverTaskWorktree } from '../../worktree';
 import { saveAttachment } from '../../attachments';
 import { purgeTask, restoreTask, taskTrashRisk, trashTask } from '../../taskTrash';
 import { listTrash, purgeTrash } from '../../trash';
@@ -69,7 +71,7 @@ function chatWithMessages(id: string, taskNumber: number, messages: string[]): v
 
 beforeEach(async () => {
   _resetCacheForTesting();
-  tmpDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'ouijit-trash-'));
+  tmpDir = await fsp.realpath(await fsp.mkdtemp(path.join(os.tmpdir(), 'ouijit-trash-')));
   repoDir = path.join(tmpDir, 'project');
   await fsp.mkdir(repoDir);
   setWorktreesRoot(path.join(tmpDir, 'worktrees'));
@@ -191,6 +193,91 @@ describe('a trashed task', () => {
 
     expect(await restoreTask(repoDir, 1)).toMatchObject({ success: true, worktreePath: worktree });
     expect(git('rev-parse deleted-later')).toBe(tip);
+    expect(fs.readFileSync(path.join(worktree, 'wip.txt'), 'utf8')).toBe('wip\n');
+  });
+
+  test("never takes the project folder, or another task's worktree, along with it", async () => {
+    const worktree = await startedTask(1, 'feature', 2);
+    const other = await startedTask(2, 'other', 0);
+
+    // Its worktree is deleted by hand and its branch checked out in the project.
+    fs.rmSync(worktree, { recursive: true });
+    git('worktree prune');
+    git('checkout -q feature');
+    fs.writeFileSync(path.join(repoDir, 'mine.txt'), 'mine\n');
+    expect(await recoverTaskWorktree(repoDir, 1)).toEqual({
+      success: false,
+      error: `feature is checked out in ${repoDir}. Switch that folder to another branch, then try again.`,
+    });
+    expect((await getTaskByNumber(repoDir, 1))!.worktreePath).toBe(worktree);
+
+    // Recorded by a version that did take the project folder, and still counted right.
+    for (const notIts of [repoDir, other]) {
+      await setTaskWorktreePath(repoDir, 1, notIts);
+      expect(await taskTrashRisk(repoDir, 1)).toMatchObject({
+        unmergedCommits: 2,
+        worktreeKept: notIts,
+      });
+      const trashed = await trashTask(repoDir, 1);
+      expect(trashed).toMatchObject({
+        success: true,
+        unmergedCommits: 2,
+        worktreeKept: notIts,
+      });
+      expect(trashed.worktreeTrashed).toBeUndefined();
+      expect(fs.existsSync(path.join(notIts, 'README.md'))).toBe(true);
+      expect((await restoreTask(repoDir, 1)).worktreePath).toBeUndefined();
+    }
+    expect(fs.readFileSync(path.join(repoDir, 'mine.txt'), 'utf8')).toBe('mine\n');
+
+    // Once the project is on another branch, the task gets a worktree of its own.
+    git('checkout -q main');
+    expect(await recoverTaskWorktree(repoDir, 1)).toMatchObject({
+      success: true,
+      worktreePath: worktree,
+    });
+  });
+
+  test('restored while its branch is checked out in the project keeps its uncommitted changes until they fit', async () => {
+    const worktree = await startedTask(1, 'feature', 1);
+    fs.writeFileSync(path.join(worktree, 'README.md'), 'hello, edited\n');
+    await trashTask(repoDir, 1);
+    git('checkout -q feature');
+
+    const parked = { success: true, changesAt: 'refs/ouijit/trash/T-1' };
+    expect(await restoreTask(repoDir, 1)).toEqual(parked);
+    expect((await trashTask(repoDir, 1)).worktreeTrashed).toBeUndefined();
+    expect(fs.readFileSync(path.join(repoDir, 'README.md'), 'utf8')).toBe('hello\n');
+
+    git('checkout -q main');
+    expect(await restoreTask(repoDir, 1)).toEqual({
+      success: true,
+      worktreePath: worktree,
+    });
+    expect(fs.readFileSync(path.join(worktree, 'README.md'), 'utf8')).toBe('hello, edited\n');
+  });
+
+  test('says so when git cannot check what is at risk, and still saves what is uncommitted', async () => {
+    const worktree = await startedTask(1, 'feature', 1);
+    fs.writeFileSync(path.join(worktree, 'wip.txt'), 'wip\n');
+    git('branch -m main trunk');
+    const index = git('rev-parse --path-format=absolute --git-path index', worktree);
+    fs.writeFileSync(index, 'not an index');
+
+    const unknown = {
+      unmergedCommits: null,
+      uncommittedFiles: null,
+    };
+    expect(await taskTrashRisk(repoDir, 1)).toMatchObject({
+      branch: 'feature',
+      ...unknown,
+    });
+    expect(await trashTask(repoDir, 1)).toMatchObject({
+      success: true,
+      worktreeTrashed: worktree,
+      ...unknown,
+    });
+    await restoreTask(repoDir, 1);
     expect(fs.readFileSync(path.join(worktree, 'wip.txt'), 'utf8')).toBe('wip\n');
   });
 });

@@ -296,6 +296,7 @@ ouijit task set-merge-target <number> <branch>
 ouijit task trash <number>                    # to the trash → {branch, branchKept, unmergedCommits, uncommittedFiles, restore}
                                               # branch, description and chats kept; uncommitted changes saved as a commit;
                                               # worktree to the system Trash. Deleted for good after 30 days, an unmerged branch left in place
+                                              # worktreeKept: a folder recorded as its worktree that is not one, left where it is
 ouijit task trash <number> --permanent        # delete for good now, branch and unmerged commits included; host only
 ouijit task restore <number>                  # back from the trash, with its worktree and uncommitted changes
 ouijit trash list                             # → {tasks, chats}: this project's trashed tasks and Chat's trashed conversations
