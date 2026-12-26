@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { OverviewPanel } from '../../../components/orchestration/OverviewPanel';
 import { useOrchestrationStore } from '../../../stores/orchestrationStore';
 import { useAppStore } from '../../../stores/appStore';
-import type { OrchestrationSnapshot } from '../../../orchestration/types';
+import type { OrchChat, OrchestrationSnapshot } from '../../../orchestration/types';
 import { resyncFromServer } from '../../../services/serverResync';
 import { busySnapshot, BUSY_PROJECTS } from '../../fixtures/orchestrationBusy';
 import { listenForZoom } from '../../../components/zoom';
@@ -240,6 +240,116 @@ describe('the Overview panel', () => {
 
     fireEvent.pointerDown(mark('cards', 'Amulet'));
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  test('a card stays open while the pointer rests where it opened, as agents working around it move the graph, and goes once the pointer does', async () => {
+    await showing('live');
+    const scroller = document.querySelector('[data-overview-panel="live"] .overflow-auto') as HTMLElement;
+    const centre = (name: string) => {
+      const [x, y] = mark('live', name)
+        .style.transform.match(/-?[\d.]+/g)!
+        .map(Number);
+      return { x: x + 8, y: y + 8 };
+    };
+    const frames = async (count: number) => {
+      for (let i = 0; i < count; i++) await act(() => new Promise((done) => requestAnimationFrame(() => done(null))));
+    };
+    const change = async (label: string, to: Partial<OrchChat>) => {
+      const snapshot = structuredClone(useOrchestrationStore.getState().snapshot!);
+      Object.assign(
+        snapshot.parts[0].chats.find((c) => c.label === label)!,
+        to,
+      );
+      act(() => useOrchestrationStore.setState({ snapshot }));
+      await frames(3);
+    };
+    const wait = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+    const move = (x: number, y: number) => fireEvent.pointerMove(scroller, { clientX: x, clientY: y });
+    const open = () => screen.queryByRole('dialog')?.getAttribute('aria-label');
+    await frames(3);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+
+    const row = { x: centre('Tasks').x + 40, y: centre('Tasks').y + 34 };
+    move(row.x, row.y);
+    await wait(500);
+    expect(open()).toBe('Build Automations');
+    const card = screen.getByRole('dialog');
+    await change('Build Automations', { status: 'idle', step: null });
+    for (const nudge of [1, 0, 1]) {
+      move(row.x + nudge, row.y);
+      expect(screen.queryByRole('dialog')).toBe(card);
+      await wait(300);
+      expect(screen.queryByRole('dialog')).toBe(card);
+    }
+
+    fireEvent.pointerEnter(card, { clientX: row.x, clientY: row.y });
+    fireEvent.pointerLeave(card, { clientX: row.x, clientY: row.y });
+    await wait(300);
+    expect(screen.queryByRole('dialog')).toBe(card);
+
+    move(row.x, row.y + 22);
+    await wait(150);
+    expect(open()).toBeTruthy();
+    expect(open()).not.toBe('Build Automations');
+
+    const words = { x: centre('Amulet').x + 100, y: centre('Amulet').y - 23 };
+    move(words.x, words.y);
+    await wait(150);
+    expect(open()).toBe('Amulet');
+    await change('Amulet', { step: 'Edit' });
+    move(words.x + 1, words.y);
+    await wait(300);
+    expect(open()).toBe('Amulet');
+
+    move(2, 2);
+    await wait(300);
+    expect(open()).toBeUndefined();
+  });
+
+  test("a task's card keeps its side of the node, and a pointer on it, as its git details load", async () => {
+    let height = 0;
+    let resized = () => {};
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(() => height);
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(private callback: () => void) {}
+        observe(el: Element) {
+          if (el.classList.contains('overview-card')) resized = this.callback;
+        }
+        disconnect() {}
+      },
+    );
+    await showing('grow');
+    await act(() => new Promise((done) => requestAnimationFrame(() => done(null))));
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const task = mark('grow', 'Typing latency');
+    const y = Number(task.style.transform.match(/-?[\d.]+/g)![1]) + 8;
+    const span = () => {
+      const { top, bottom } = screen.getByRole('dialog').style;
+      const from = top ? parseFloat(top) : window.innerHeight - parseFloat(bottom) - height;
+      return { from, to: from + height };
+    };
+    const sides = new Set<string>();
+    for (let room = 40; room <= 600; room += 20) {
+      vi.stubGlobal('innerHeight', y + room);
+      height = 200;
+      fireEvent.pointerMove(task);
+      await act(() => vi.advanceTimersByTimeAsync(500));
+      const before = span();
+      height = 279;
+      act(() => resized());
+      const after = span();
+      expect(after.from).toBeLessThanOrEqual(before.from);
+      expect(after.to).toBeGreaterThanOrEqual(before.to);
+      expect([after.from === before.from, after.to === before.to]).toContain(true);
+      expect(after.to < y || after.from > y).toBe(true);
+      sides.add(after.from > y ? 'below' : 'above');
+      fireEvent.pointerDown(document.querySelector('[data-overview-panel="grow"] .overflow-auto')!);
+      await act(() => vi.advanceTimersByTimeAsync(1000));
+    }
+    expect([...sides]).toEqual(['above', 'below']);
+    vi.unstubAllGlobals();
   });
 
   test('with nothing to draw it says why, and goes live on its own once the background server can answer', async () => {
