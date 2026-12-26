@@ -13,7 +13,7 @@ import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { buildHolder } from './build-holder.mjs';
+import { buildHolder, MACOS_MINIMUM } from './build-holder.mjs';
 import { buildOuid } from './build-ouid.mjs';
 import { makeCliBlob, makeCliExecutable } from '../src/ouid/cliExecutable.mjs';
 import nodeRuntime from '../src/ouid/nodeRuntime.json' with { type: 'json' };
@@ -82,7 +82,7 @@ function serverInfo({ bundleId, version }) {
     CFBundleVersion: version,
     CFBundleShortVersionString: version.split('+')[0],
     LSBackgroundOnly: true,
-    LSMinimumSystemVersion: '11.0',
+    LSMinimumSystemVersion: MACOS_MINIMUM,
     NSMicrophoneUsageDescription: 'Allows programs run in Ouijit terminals to use the microphone.',
     NSCameraUsageDescription: 'Allows programs run in Ouijit terminals to use the camera.',
   };
@@ -107,12 +107,12 @@ function isMachO(file) {
   return ['cffaedfe', 'cefaedfe', 'cafebabe', 'feedfacf', 'feedface'].includes(magic.toString('hex'));
 }
 
-function machOFiles(dir) {
+export function machOFiles(dir) {
   return fs
     .readdirSync(dir, { recursive: true, withFileTypes: true })
     .filter((entry) => entry.isFile())
     .map((entry) => path.join(entry.parentPath, entry.name))
-    .filter((file) => !file.includes(`/${SERVER_APP}/`) && isMachO(file));
+    .filter(isMachO);
 }
 
 export const SERVER_ENTITLEMENTS = path.join(repo, 'entitlements.ouid.plist');
@@ -162,8 +162,10 @@ export function signPayload(dest, identity) {
       stdio: 'inherit',
     });
   const cli = path.join(dest, 'bin', 'ouijit');
-  for (const file of machOFiles(dest)) sign(file, file === cli ? ['--entitlements', CLI_ENTITLEMENTS] : []);
   const app = path.join(dest, SERVER_APP);
+  for (const file of machOFiles(dest)) {
+    if (!file.startsWith(`${app}/`)) sign(file, file === cli ? ['--entitlements', CLI_ENTITLEMENTS] : []);
+  }
   if (!fs.existsSync(app)) return;
   // The holder answers for its terminals' programs itself: signed as the bundle, macOS takes it for Ouijit Server.app.
   sign(path.join(app, 'Contents', 'MacOS', SERVER_HOLDER), [
