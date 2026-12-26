@@ -13,6 +13,8 @@ export interface CardAt {
 }
 
 const MARGIN = 8;
+/** About how much taller a task's card gets once its commit and counts load. */
+const GIT_DETAILS = 90;
 
 export function OverviewCard({
   at,
@@ -23,24 +25,30 @@ export function OverviewCard({
   at: CardAt;
   ctx: CardContext;
   onEnter: () => void;
-  onLeave: () => void;
+  onLeave: (e: React.PointerEvent) => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
-  const [place, setPlace] = useState<{ left: number; top: number } | null>(null);
+  const [place, setPlace] = useState<{ left: number; top?: number; bottom?: number } | null>(null);
   const [shown, setShown] = useState(false);
 
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
+    const { x, y, h: ah } = at.anchor;
+    const below = y + ah + 14;
+    const above = y - at.clearance;
+    const floor = innerHeight - MARGIN;
+    const fitsBelow = (h: number) => below + h < floor;
+    const fitsAbove = (h: number) => above - h >= MARGIN;
+    const full = el.offsetHeight + (at.node.kind === 'task' ? GIT_DETAILS : 0);
+    const goesBelow =
+      fitsBelow(full) || (!fitsAbove(full) && (fitsBelow(el.offsetHeight) || !fitsAbove(el.offsetHeight)));
+    // The side is settled once: a card that changed sides as it filled in would jump, and leave a pointer on it behind.
     const fit = () => {
-      const w = el.offsetWidth;
       const h = el.offsetHeight;
-      const { x, y, h: ah } = at.anchor;
-      const below = y + ah + 14;
-      const above = y - at.clearance - h;
-      const top =
-        below + h < innerHeight - MARGIN || above < MARGIN ? Math.min(below, innerHeight - h - MARGIN) : above;
-      setPlace({ left: Math.max(MARGIN, Math.min(x, innerWidth - w - MARGIN)), top: Math.max(MARGIN, top) });
+      const left = Math.max(MARGIN, Math.min(x, innerWidth - el.offsetWidth - MARGIN));
+      if (goesBelow) setPlace({ left, top: Math.max(MARGIN, Math.min(below, floor - h)) });
+      else setPlace({ left, bottom: innerHeight - Math.min(floor, Math.max(above, MARGIN + h)) });
     };
     fit();
     if (typeof ResizeObserver === 'undefined') return;
@@ -61,7 +69,7 @@ export function OverviewCard({
       role="dialog"
       aria-label={at.node.label}
       className="overview-card fixed z-[10010]"
-      style={{ left: place?.left ?? -9999, top: place?.top ?? -9999, opacity: shown && place ? 1 : 0 }}
+      style={{ left: -9999, ...place, opacity: shown && place ? 1 : 0 }}
       onPointerEnter={onEnter}
       onPointerLeave={onLeave}
     >

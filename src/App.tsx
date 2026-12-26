@@ -33,6 +33,8 @@ import { reconnectOrphanedSessions } from './components/terminal/terminalActions
 import { reconnectChatSessions } from './components/chat/chatActions';
 import { hydrateNotificationSettings } from './utils/notifications';
 import { installCardSync } from './components/terminal/cardState';
+import { listenForAvailableUpdate, listenForUpdateStatus } from './components/updateStatus';
+import { ISSUES_URL } from './constants/links';
 import { listenForReattach } from './components/terminal/reattach';
 import { installVisitTracker } from './services/visitTracker';
 import { onResync } from './services/serverResync';
@@ -134,7 +136,7 @@ function OuidFailed({ failure }: { failure: OuidFailure }) {
     <div className="h-screen flex items-center justify-center [-webkit-app-region:drag]">
       <div
         role="alert"
-        className="flex flex-col gap-1 max-w-md px-6 text-center select-text [-webkit-app-region:no-drag]"
+        className="flex flex-col items-center gap-2 max-w-md px-6 text-center select-text [-webkit-app-region:no-drag]"
       >
         {failure.reason === 'newer' ? (
           <>
@@ -146,10 +148,28 @@ function OuidFailed({ failure }: { failure: OuidFailure }) {
         ) : (
           <>
             <p className="text-sm text-text-primary">Ouijit's background service isn't answering</p>
-            <p className="text-xs text-error break-all">Its log is at {failure.logPath}</p>
+            <p className="text-xs text-text-secondary">
+              Update Ouijit, or restart your computer. If it still doesn't start, report an issue with the log at{' '}
+              <span className="break-words">{failure.logPath}</span>.
+            </p>
           </>
         )}
+        <div className="flex gap-2 mt-2">
+          <button type="button" className="btn-secondary btn-compact" onClick={() => void window.api.checkForUpdates()}>
+            Check for Updates
+          </button>
+          {failure.reason === 'unanswered' && (
+            <button
+              type="button"
+              className="btn-secondary btn-compact"
+              onClick={() => void window.api.openExternal(ISSUES_URL)}
+            >
+              Report an Issue
+            </button>
+          )}
+        </div>
       </div>
+      <ToastContainer />
     </div>
   );
 }
@@ -157,6 +177,9 @@ function OuidFailed({ failure }: { failure: OuidFailure }) {
 /** The window until ouid answers: nothing in `children` may ask anything of it before then. */
 export function Launch({ children }: { children: ReactNode }) {
   const connecting = useLaunchStore((s) => s.phase === 'connecting');
+  // Here rather than in the app, which never mounts while ouid fails, when an update may be the way out.
+  useEffect(() => listenForAvailableUpdate(), []);
+  useEffect(() => listenForUpdateStatus(), []);
   return connecting ? <Launching /> : children;
 }
 

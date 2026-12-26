@@ -2,7 +2,7 @@ import { execSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { afterAll, describe, expect, test } from 'vitest';
-import { output, shutDown, signalAll, startOuid, tmpDir, type OuidProcess } from './ouidProcess';
+import { output, shutDown, signalAll, startOuid, tmpDir, writeResumeReporter, type OuidProcess } from './ouidProcess';
 import { endAllPtys, spawnPty } from '../../../ptyManager';
 import { writeFakeExecutable } from '../../fakeExecutable';
 
@@ -16,19 +16,7 @@ fs.mkdirSync(repo);
 execSync('git init -q && git -c user.email=t@t -c user.name=t commit -q --allow-empty -m init', { cwd: repo });
 // The Custom sandbox: whatever runs under it carries a mark of having been launched by it.
 writeFakeExecutable(launcher, '#!/bin/sh\n[ "$1" = -- ] && shift\nexport INSIDE_LAUNCHER=1\nexec "$@"\n');
-// A program that reports how to resume it, signed with its terminal's token, as OSC 7577 lays out.
-fs.writeFileSync(
-  reporter,
-  `#!/bin/sh
-b64() { printf %s "$1" | base64 | tr -d '\\n'; }
-argv="$(b64 /bin/sh),$(b64 -c),$(b64 'echo "inside=$INSIDE_LAUNCHER" > ${ranAt}')"
-body="pid=$1:time=$(date +%s):argv=$argv"
-mac=$(printf '%s:%s' "$body" "$OSC7577_TOKEN" | shasum -a 256 | cut -d' ' -f1)
-printf '\\033]7577;%s:mac=%s\\007' "$body" "$mac"
-echo reported
-`,
-  { mode: 0o755 },
-);
+writeResumeReporter(reporter, ['/bin/sh', '-c', `echo "inside=$INSIDE_LAUNCHER" > ${ranAt}`]);
 
 let ouid: OuidProcess | undefined;
 

@@ -122,3 +122,16 @@ export function pids(pattern: string): string {
 export function signalAll(pattern: string, signal: 'TERM' | 'KILL'): void {
   spawnSync('pkill', [`-${signal}`, '-f', '--', pattern]);
 }
+
+/** A script that reports, for the pid it is given, the command that would resume it, signed as OSC 7577 lays out. */
+export function writeResumeReporter(file: string, argv: string[]): void {
+  const encoded = argv.map((arg) => Buffer.from(arg).toString('base64')).join(',');
+  fs.writeFileSync(
+    file,
+    `body="pid=$1:time=$(date +%s):argv=${encoded}"
+mac=$(printf '%s:%s' "$body" "$OSC7577_TOKEN" | shasum -a 256 | cut -d' ' -f1)
+printf '\\033]7577;%s:mac=%s\\007' "$body" "$mac"
+echo reported
+`,
+  );
+}
