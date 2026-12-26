@@ -5,7 +5,7 @@ import { Sidebar } from '../../components/SidebarReact';
 import { MainView } from '../../components/MainView';
 import { TitleBar } from '../../components/TitleBarReact';
 import { useAppStore } from '../../stores/appStore';
-import { listenForChatEvents, useChatStore } from '../../stores/chatStore';
+import { catchUpChat, listenForChatEvents, useChatStore } from '../../stores/chatStore';
 import { newHomeChat, startHomeChat } from '../../components/chat/homeChatActions';
 import { useUIStore } from '../../stores/uiStore';
 import { useProjectStore } from '../../stores/projectStore';
@@ -899,16 +899,24 @@ describe('an agent that is not installed', () => {
     expect(await screen.findByText(NOT_INSTALLED)).toBeTruthy();
   });
 
-  test('a chat whose host lost its last events to a crash shows what the host still has', async () => {
+  test('a chat whose host lost its last events to a crash shows what the host still has, running again or not', async () => {
+    const kept: ChatSnapshot = { info: { ...INFO, status: 'idle' }, nodes: transcript().slice(0, 1), seq: 0 };
+    const shown = () => useChatStore.getState().sessions[CURRENT];
     adopt(transcript(), { status: 'running' });
     vi.mocked(window.api.chat.since).mockResolvedValue([]);
-    const kept: ChatSnapshot = {
-      info: { ...INFO, status: 'idle' },
-      nodes: transcript().slice(0, 1),
-      seq: 0,
-    };
     act(() => useChatStore.getState().adopt(kept));
-    await waitFor(() => expect(useChatStore.getState().sessions[CURRENT]).toMatchObject(kept));
+    await waitFor(() => expect(shown()).toMatchObject(kept));
+
+    // Not running, it has no events to replay, only what it stored. Asked without end, this would never yield.
+    adopt(transcript(), { status: 'running' });
+    let asked = 0;
+    vi.mocked(window.api.chat.since).mockImplementation(async () => {
+      if (++asked > 5) throw new Error('asked again and again');
+      return null;
+    });
+    vi.mocked(window.api.chat.snapshot).mockResolvedValue(kept);
+    await act(() => catchUpChat(CURRENT));
+    await waitFor(() => expect(shown()).toMatchObject(kept));
   });
 });
 

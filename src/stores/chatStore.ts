@@ -160,8 +160,7 @@ async function replayOnto(snapshot: ChatSnapshot): Promise<void> {
       return;
     }
     const fresh = missed ? null : await window.api.chat.snapshot(id);
-    if (fresh) useChatStore.getState().adopt(fresh);
-    else install(snapshot);
+    install(fresh ?? snapshot);
   } catch (error) {
     chatLog.warn('could not bring a snapshot up to date', { id, error: String(error) });
   }
