@@ -1,0 +1,312 @@
+/// The Overview, briefed as a place. The app's real window stands in a flooded valley at night.
+/// One unit is about two meters. Textures are captures of the app, cropped into assets/ouijit.
+namespace bloodshot.overview_briefing
+
+priv fn p(x: f32, y: f32, z: f32) -> bloodshot.V3 { bloodshot.v3(x, y, z) }
+
+priv const S2: f32 = 6.3
+priv const S3: f32 = 11.1
+priv const S4: f32 = 17.3
+priv const S5: f32 = 24.0
+priv const END: f32 = 27.9
+priv const TOTAL: f32 = 30.0
+/// The window goes dark on the word "quit".
+priv const QUIT: f32 = 7.9
+
+priv const WIN_W: f32 = 16.0
+priv const WIN_H: f32 = 9.99
+
+@derive(Copy)
+priv struct Valley {
+    panel: bloodshot.MeshId
+    ground: bloodshot.MeshId
+    rocks: bloodshot.MeshId
+    shore: bloodshot.MeshId
+    frame: bloodshot.MeshId
+    figure: bloodshot.MeshId
+    running: bloodshot.Map3D
+    lines: bloodshot.Map3D
+    done: bloodshot.Map3D
+    card: bloodshot.Map3D
+    runs: bloodshot.Map3D
+    night: bloodshot.Map3D
+    dawn: bloodshot.Map3D
+    glow: bloodshot.MeshId
+}
+
+priv fn picture(mut g: bloodshot.Geometry3D, path: str) -> bloodshot.Map3D needs { bloodshot.Host } fails { bloodshot.Error } {
+    let d = bloodshot.decode_image_rgba(path)?
+    g.image(d.width, d.height, d.rgba.view_of())?
+}
+
+/// The map's own nodes and lines with the window around them removed, for the moment the app has quit.
+priv fn map_only(mut g: bloodshot.Geometry3D, path: str) -> bloodshot.Map3D needs { bloodshot.Host } fails { bloodshot.Error } {
+    let d = bloodshot.decode_image_rgba(path)?
+    let w = d.width.to_u64()
+    let h = d.height.to_u64()
+    let out: Vec<u8> = Vec.with_capacity(w * h * 4)
+    for y in 0..h {
+        for x in 0..w {
+            let i = (y * w + x) * 4
+            let r = d.rgba[i]
+            let gr = d.rgba[i + 1]
+            let b = d.rgba[i + 2]
+            let top = std.num.max(r, std.num.max(gr, b)).to_f32()
+            let inside = x > 690 && x < 2016 && y > 176 && y < 1236
+            let keep = if inside { ui.clamp01((top - 34.0) / 26.0) } else { 0.0 }
+            out.push((r.to_f32() * keep).to_u8())
+            out.push((gr.to_f32() * keep).to_u8())
+            out.push((b.to_f32() * keep).to_u8())
+            out.push(255u8)
+        }
+    }
+    g.image(d.width, d.height, out.view_of())?
+}
+
+/// The sky as light: a band of color low behind the window, cold air above it.
+priv fn sky(mut g: bloodshot.Geometry3D, low: bloodshot.V3, mid: bloodshot.V3, high: bloodshot.V3) -> bloodshot.Map3D fails { bloodshot.Error } {
+    let c = bloodshot.Color2D.zeros(512u32, 256u32)
+    for y in 0..256 {
+        let up = 90.0 - (y.to_f32() + 0.5) * 180.0 / 256.0
+        let rise = std.num.max(up, 0.0)
+        for x in 0..512 {
+            let turn = (x.to_f32() + 0.5) / 512.0 * std.f32.TAU
+            let ahead = 0.5 + 0.5 * std.f32.cos(turn)
+            let drift = 1.0 + 0.22 * std.f32.sin(turn * 5.0 + rise * 0.21) * std.f32.sin(rise * 0.34 + turn * 2.0)
+            let band = std.f32.exp(-rise / 6.5) * (0.12 + 0.88 * ahead * ahead * ahead) * drift
+            let veil = std.f32.exp(-rise / 24.0) * (0.35 + 0.65 * ahead)
+            let v = low.mul(band).add(mid.mul(veil)).add(high)
+            let below = if up < 0.0 { 0.25f32 } else { 1.0f32 }
+            c.set(x.to_u32(), y.to_u32(), bloodshot.Rgba2D { r: v.x * below, g: v.y * below, b: v.z * below, a: 1.0 })
+        }
+    }
+    c.upload_env_hdr(mut g)?
+}
+
+priv fn rock(x: f32, z: f32, w: f32, h: f32, seed: u64) -> bloodshot.Stone3D {
+    bloodshot.Stone3D {
+        center: p(x, h * 0.32, z), radii: p(w, h, w * 0.8), yaw: seed.to_f32() * 1.7, seed
+        divisions: 26, cleavage: 0.42, block: 0.9
+    }
+}
+
+/// A lit capture on a dark stone slab, its foot in the water.
+priv fn screen(mut s: bloodshot.Scene3D, r: Valley, at: bloodshot.Transform3D, w: f32, h: f32, map: bloodshot.Map3D, glow: f32) {
+    let stone = bloodshot.Material3D { albedo: p(0.02, 0.022, 0.025), roughness: 0.5 }
+    let center = at.point(p(0.0, h * 0.5 + 0.3, 0.0))
+    let slab = bloodshot.Transform3D { origin: center.add(at.z.mul(-0.36)), ..at }
+    s.instance(r.frame, bloodshot.Transform3D { origin: slab.origin.add(p(0.0, -0.6, 0.0)), ..slab }.scaled(w + 0.35, h + 1.55, 0.6), stone)
+    if at.origin.y > 1.0 { s.instance(r.frame, bloodshot.Transform3D { origin: p(slab.origin.x, 0.0, slab.origin.z), ..slab }.scaled(w + 0.35, 5.0, 0.6), stone) }
+    let face = bloodshot.Transform3D { origin: center, ..at }
+    s.instance(r.panel, face.scaled(w, h, 1.0), bloodshot.Material3D {
+        albedo: p(0.0, 0.0, 0.0), base_ior: 1.0, roughness: 1.0
+        emission: p(glow, glow, glow), emissive_map: map
+    })
+}
+
+priv fn ns(s: f32) -> u64 { (s.to_f64() * 1000000000.0).to_u64() }
+priv fn mix(a: f32, b: f32, u: f32) -> f32 { a + (b - a) * u }
+
+priv fn look(from: bloodshot.V3, to: bloodshot.V3, u: f32, aim: bloodshot.V3, fov: f32) -> bloodshot.Camera3D {
+    let eye = from.add(to.sub(from).mul(u))
+    bloodshot.Camera3D { eye, target: aim, fov_y_deg: fov, focus_distance: aim.sub(eye).length() }
+}
+
+priv fn view(t: f32) -> bloodshot.Camera3D {
+    if t < S2 { return look(p(-5.6, 1.7, 30.0), p(-5.0, 1.7, 27.6), t / S2, p(-0.6, 5.6, 0.0), 40.0) }
+    if t < S3 { return look(p(8.6, 2.0, 21.5), p(7.9, 2.0, 20.6), (t - S2) / (S3 - S2), p(0.9, 5.2, 0.0), 40.0) }
+    if t < S4 { return look(p(-14.5, 1.6, 13.6), p(-14.2, 1.6, 12.7), (t - S3) / (S4 - S3), p(-20.0, 4.9, -8.0), 40.0) }
+    if t < S5 { return look(p(19.4, 1.3, 20.0), p(19.7, 1.3, 19.2), (t - S4) / (S5 - S4), p(21.4, 3.6, 4.0), 40.0) }
+    if t >= END { return look(p(-7.4, 1.7, 33.0), p(-7.2, 1.7, 32.4), (t - END) / (TOTAL - END), p(-0.8, 6.2, 0.0), 40.0) }
+    look(p(-1.2, 2.6, 27.0), p(2.9, 5.2, 10.6), bloodshot.ease_at(bloodshot.Ease.Bezier { x1: 0.4, y1: 0.0, x2: 0.3, y2: 1.0 }, ui.clamp01((t - S5) / (END - S5 - 0.4))), p(2.2, 5.4, 0.0), 40.0)
+}
+
+priv fn expose(r: Valley, mut s: bloodshot.Scene3D, t: f32) {
+    let dawn = if t >= S5 { 1.0f32 } else { 0.0f32 }
+    let lens = view(t)
+    s.begin(lens, bloodshot.Trace3D {
+        spp: 48u32, bounces: 4u32, denoise_passes: 4u32, coverage_filter: 0.6, exposure: 1.2
+        hdri: bloodshot.Environment3D { image: if t >= S5 { r.dawn } else { r.night }, linear_filter: true }
+        air: bloodshot.Air3D { sigma_s: 0.0085, sigma_a: 0.002, g: 0.35, distance: 90.0, steps: 24u32, variation: 0.5, frequency: 0.12, time_s: t }
+    })
+    // Water, then the land around it.
+    s.instance(r.ground, bloodshot.Transform3D {}.pitch(-0.5 * std.f32.PI).scaled(3000.0, 3000.0, 1.0), bloodshot.Material3D {
+        albedo: p(0.012, 0.018, 0.02), roughness: 0.16, wetness: 1.0, texture_scale: 0.5
+    })
+    let earth = bloodshot.Material3D { albedo: p(0.17, 0.115, 0.08), roughness: 0.9 }
+    s.instance(r.rocks, bloodshot.Transform3D {}, earth)
+    s.instance(r.shore, bloodshot.Transform3D {}, bloodshot.Material3D { albedo: p(0.09, 0.07, 0.055), roughness: 0.95 })
+
+    // The window. After the quit only the map's own light is left on the stone.
+    let home = bloodshot.Transform3D {}
+    let quit = ui.clamp01((t - QUIT) / 0.45)
+    if t >= S5 { screen(mut s, r, home, WIN_W, WIN_H, r.done, 2.6) }
+    else if t < QUIT + 0.45 && quit < 0.5 { screen(mut s, r, home, WIN_W, WIN_H, r.running, 2.6 * (1.0 - 2.0 * quit)) }
+    else { screen(mut s, r, home, WIN_W, WIN_H, r.lines, 3.0 * ui.clamp01(2.0 * quit - 1.0)) }
+
+    // The second machine, across the water.
+    if t >= S2 && t < S4 { screen(mut s, r, bloodshot.Transform3D.at(p(-20.0, 1.9, -8.0)).yaw(0.3), 11.0, 6.31, r.card, if t >= S3 { 3.0 } else { 1.6 }) }
+    // The night watch: a low tablet on the near shore.
+    if t >= S4 && t < S5 { screen(mut s, r, bloodshot.Transform3D.at(p(21.4, 0.2, 4.0)).yaw(-0.12), 11.4, 3.03, r.runs, 3.0) }
+
+    // One person, with a lamp.
+    let stand = if t < S2 { p(-9.6, 0.06, 9.5) } else if t < S3 { p(9.7, 0.06, 6.0) } else if t < S4 { p(-13.0, 0.06, -1.0) } else if t < S5 { p(14.2, 0.06, 7.5) } else if t < END { p(-3.4, 0.06, 5.0) } else { p(-8.4, 0.06, 11.0) }
+    s.instance(r.figure, bloodshot.Transform3D.at(stand), bloodshot.Material3D { albedo: p(0.05, 0.045, 0.04), roughness: 0.85 })
+    let lamp = stand.add(p(0.27, 0.42, 0.05))
+    s.instance(r.glow, bloodshot.Transform3D.at(lamp), bloodshot.Material3D { emission: p(9.0, 4.6, 1.5) })
+    s.point_light(r.panel, bloodshot.PointLight3D { position: lamp.add(p(0.06, 0.05, 0.05)), intensity: p(0.55, 0.27, 0.09), softening2: 0.03 })
+
+    // Cold light from above and behind the camera, enough to model the rock.
+    s.directional(r.panel, p(0.55, -0.5, -0.65), 3.0, p(1.5, 2.3, 2.6).mul(1.0 + 0.7 * dawn))
+    s.directional(r.panel, p(-0.93, -0.2, 0.3), 3.0, p(1.9, 0.8, 0.26).mul(1.0 + 0.3 * dawn))
+}
+
+/// Title in and out: a slow fade over a held picture.
+priv fn held(t: f32, start: f32, stop: f32) -> f32 {
+    let a = ui.clamp01((t - start) / 0.6)
+    let b = ui.clamp01((stop - t) / 0.6)
+    let u = if a < b { a } else { b }
+    u * u * (3.0 - 2.0 * u)
+}
+
+priv fn title(mut stage: bloodshot.Stage, mut v: ui.View<bloodshot.PreviewMsg>, key: str, text: str, y: f32, size: f32, alpha: f32) {
+    if alpha <= 0.0 { return }
+    let style = bloodshot.TypeStyle.new(size, ui.FACE_SEMIBOLD, ui.Color.srgb(244u8, 241u8, 234u8, 1.0)).tracking(0.05)
+    let x = 480.0 - style.width(text) * 0.5
+    stage.layer_begin(v, bloodshot.gpu.LayerTransform { anchor_x: 480.0, anchor_y: y, sx: 1.34, opacity: alpha })
+    stage.type_line(mut v, key, text, x, y, style)
+    stage.layer_end(v)
+}
+
+impl bloodshot.Painter for Valley {
+    fn draw(r: Valley, sample: bloodshot.Sample, mut stage: bloodshot.Stage, mut v: ui.View<bloodshot.PreviewMsg>) {
+        v.stack("valley", ui.Box { w: ui.Sizing.Fill, h: ui.Sizing.Fill }) { mut v =>
+            let t = bloodshot.secs(sample.t_ns)
+            expose(r, mut stage.scene3d, t)
+            title(mut stage, mut v, "place", "THE OVERVIEW", 438.0, 40.0, held(t, 0.5, 4.6))
+            title(mut stage, mut v, "leaving", "LEAVING", 446.0, 25.0, held(t, S2 + 0.2, S2 + 3.0))
+            title(mut stage, mut v, "machines", "OTHER MACHINES", 446.0, 25.0, held(t, S3 + 0.2, S3 + 3.0))
+            title(mut stage, mut v, "watch", "NIGHT WATCH", 446.0, 25.0, held(t, S4 + 0.2, S4 + 3.0))
+            title(mut stage, mut v, "return", "RETURNING", 446.0, 25.0, held(t, S5 + 0.2, S5 + 2.6))
+            title(mut stage, mut v, "name", "OUIJIT", 430.0, 40.0, ui.clamp01((t - END - 0.15) / 0.5))
+            title(mut stage, mut v, "site", "ouijit.com", 484.0, 15.0, ui.clamp01((t - END - 0.35) / 0.5))
+            stage.set_cinema_grade(bloodshot.gpu.CinemaGrade {
+                log_contrast: 1.06, bloom_threshold: 1.0, bloom_intensity: 0.10, bloom_radius_px: 26.0
+                star_intensity: 0.0, halation_intensity: 0.06, vignette: 0.22, grain: 0.02
+            })
+        }
+    }
+}
+
+priv fn solid(half: bloodshot.V3, at: bloodshot.V3) -> bloodshot.Mesh3D {
+    let m = bloodshot.Mesh3D.sphere(1.0, 3)
+    bloodshot.mesh_transform(mut m, bloodshot.Transform3D.at(at).scaled(half.x, half.y, half.z))
+    m
+}
+
+priv fn coat() -> bloodshot.Mesh3D {
+    let m = bloodshot.Mesh3D.lathe([bloodshot.profile3d(0.0, 0.1), bloodshot.profile3d(0.19, 0.1), bloodshot.profile3d(0.155, 0.4), bloodshot.profile3d(0.15, 0.66), bloodshot.profile3d(0.05, 0.78), bloodshot.profile3d(0.0, 0.79)], 24)
+    bloodshot.mesh_transform(mut m, bloodshot.Transform3D {}.scaled(1.0, 1.0, 0.66))
+    m
+}
+
+priv const SPEECH: str = "assets/ouijit/voice"
+
+priv fn swell(from: f32, crest: f32, to: f32, hz: f64, db: f32, pan: f32) -> bloodshot.Swell {
+    bloodshot.Swell { start_s: from.to_f64(), crest_s: crest.to_f64(), end_s: to.to_f64(), hz, level_db: db, pan }
+}
+
+/// The bed never stops: low D strings and voices that turn over slowly, and open into F at the return.
+priv fn score() -> audio.Buffer {
+    let e = bloodshot.Ensemble.new(ns(TOTAL))
+    for n in [swell(0.0, 1.6, 12.4, 73.42, -17.0, -0.2), swell(0.2, 2.4, 11.8, 110.0, -21.0, 0.3)
+              swell(9.6, 12.6, 18.8, 58.27, -17.0, 0.1), swell(9.8, 13.0, 18.6, 116.54, -21.0, -0.3)
+              swell(16.0, 19.2, 25.4, 65.41, -17.0, -0.1), swell(16.2, 19.6, 25.2, 98.0, -21.0, 0.3)
+              swell(22.8, 25.4, 29.98, 87.31, -16.5, 0.0), swell(23.0, 25.8, 29.97, 130.81, -20.0, -0.3)] { e.bow(n) }
+    for n in [swell(7.7, 9.4, 12.6, 146.83, -24.0, -0.4), swell(7.9, 9.8, 12.4, 220.0, -26.0, 0.4)
+              swell(17.0, 19.8, 24.6, 196.0, -27.0, -0.4), swell(23.8, 26.4, 29.96, 174.61, -23.0, 0.4)
+              swell(24.0, 27.9, 29.95, 261.63, -25.0, -0.4)] { e.sing(n, .U, .O) }
+    for i in 0..9 {
+        let at = i.to_f32() * 3.0
+        e.bow(swell(at, at + 3.0, at + 6.0, 73.42, -17.0, if i % 2 == 0 { -0.3 } else { 0.3 }))
+    }
+    e.hall(3.4, -11.0).to_buffer()
+}
+
+/// A struck bronze under each title, a door closing on the quit, and a small answer when each slab lights.
+priv fn effects(mut tr: audio.sfx.Track) {
+    for (at, gain) in [(0.35f32, 0.16f32), (S2 + 0.1, 0.08), (S3 + 0.1, 0.08), (S4 + 0.1, 0.08), (S5 + 0.1, 0.08), (END + 0.05, 0.15)] {
+        tr.add_bronze_gong(ns(at), gain.to_f64())
+    }
+    tr.add_cinema_impact(QUIT.to_f64() + 0.08, 0.7, -15.0)
+    tr.add_harmonic_tick(QUIT.to_f64() + 0.55, 587.33, 0.25, -25.0)
+    tr.add_harmonic_tick(S3.to_f64() + 0.35, 440.0, -0.3, -26.0)
+    tr.add_harmonic_tick(26.6, 698.46, 0.2, -25.0)
+}
+
+/// Narration is made separately, one file a line; see README.md.
+priv fn soundtrack() -> str needs { std.sys.Fs } fails { bloodshot.Error } {
+    let mix = bloodshot.MixGraph.new(ns(TOTAL), 48000u32)
+    mix.target_lufs = -16.0
+    mix.max_dbtp = -1.5
+    mix.music_duck = bloodshot.DuckConfig { depth_db: -2.5 }
+    mix.set_reverb_sends(0.05, 0.0, 0.3)
+    mix.add_music(score(), 0, 0, ns(TOTAL), 9.5)
+    effects(mut mix.foley)
+    for (line, at) in [(1u32, 0.62f32), (2u32, 6.62f32), (3u32, 11.34f32), (4u32, 17.54f32), (5u32, 24.24f32)] {
+        mix.add_voice(bloodshot.read_wav("$SPEECH/$line.wav")?, ns(at), 0, ns(9.0), 0.0)
+    }
+    let out = "target/overview_briefing.wav"
+    bloodshot.write_wav_i16(out, mix.bounce_report().buffer)?
+    out
+}
+
+priv fn film() -> bloodshot.Scene<Valley> needs { bloodshot.Host, std.sys.Fs } fails { bloodshot.Error } {
+    let g = bloodshot.Geometry3D {}
+    let rocks = bloodshot.Mesh3D {}
+    for q in [rock(-15.5, -26.0, 5.0, 24.0, 3), rock(19.0, -24.0, 6.0, 30.0, 11), rock(33.0, -14.0, 6.0, 15.0, 5)
+              rock(-37.0, -26.0, 7.0, 21.0, 8), rock(4.0, -58.0, 7.0, 17.0, 14), rock(-24.0, -60.0, 8.0, 34.0, 21)
+              rock(46.0, -54.0, 11.0, 38.0, 27), rock(-58.0, -40.0, 10.0, 26.0, 31), rock(10.0, -30.0, 2.4, 6.0, 17)] { rocks.stone(q) }
+    let shore = bloodshot.Mesh3D {}
+    for i in 0..46 {
+        let a = i.to_f32()
+        let x = -30.0 + a * 1.35 + 1.7 * std.f32.sin(a * 5.1)
+        let z = 9.5 + 4.6 * std.f32.sin(a * 2.3)
+        let k = 0.18 + 0.32 * std.f32.abs(std.f32.sin(a * 7.7))
+        shore.stone(bloodshot.Stone3D { center: p(x, 0.0, z), radii: p(k * 1.7, k * 0.7, k * 1.3), yaw: a, seed: i, divisions: 8 })
+    }
+
+    // A walker in a long coat: two boots, the coat, shoulders and a hooded head.
+    let figure = bloodshot.mesh_join([
+        solid(p(0.055, 0.12, 0.08), p(-0.06, 0.06, 0.0)), solid(p(0.055, 0.12, 0.08), p(0.06, 0.06, 0.02))
+        coat(), solid(p(0.17, 0.075, 0.1), p(0.0, 0.70, 0.0)), solid(p(0.035, 0.19, 0.045), p(0.2, 0.56, 0.02))
+        solid(p(0.04, 0.2, 0.05), p(-0.18, 0.54, 0.0)), solid(p(0.068, 0.088, 0.075), p(0.0, 0.86, 0.0))
+    ])
+    let rig = Valley {
+        panel: g.add(bloodshot.Mesh3D.panel()), ground: g.add(bloodshot.Mesh3D.panel())
+        rocks: g.add(move rocks), shore: g.add(move shore), frame: g.add(bloodshot.Mesh3D.slab(p(1.0, 1.0, 1.0), 0.01))
+        figure: g.add(figure)
+        running: picture(mut g, "assets/ouijit/running.png")?, lines: map_only(mut g, "assets/ouijit/running.png")?
+        done: picture(mut g, "assets/ouijit/done.png")?, card: picture(mut g, "assets/ouijit/card.png")?
+        runs: picture(mut g, "assets/ouijit/runs.png")?
+        night: sky(mut g, p(1.25, 0.46, 0.12), p(0.055, 0.13, 0.15), p(0.008, 0.022, 0.03))?
+        dawn: sky(mut g, p(1.25, 0.72, 0.42), p(0.20, 0.24, 0.27), p(0.03, 0.05, 0.07))?
+        glow: g.add(bloodshot.Mesh3D.sphere(0.05, 2))
+    }
+
+    let seq = bloodshot.Seq.new()
+    let _ = seq.beat("Overview")
+    bloodshot.Scene<Valley> {
+        title: "The Overview", duration_ns: ns(TOTAL), rig: move rig, geometry: move g
+        spec: bloodshot.CanvasSpec { fps: 24u32, ..bloodshot.CanvasSpec.hd1080p60() }
+        tl: seq.compile_timeline()?, audio: [bloodshot.AudioClip.single(soundtrack()?)], cuts: [ns(S2), ns(S3), ns(S4), ns(S5), ns(END)]
+    }
+}
+
+pub fn main() -> u8 {
+    provide { bloodshot.FilmHost } {
+        try { bloodshot.run_cli(film()?) } catch {
+            e => { std.sys.Stdio.eprintln("Overview briefing: ${e.detail}"); 1u8 }
+        }
+    }
+}

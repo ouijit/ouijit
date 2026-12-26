@@ -1,0 +1,8 @@
+; Allows the GPU, which Ouijit's sandbox blocks. No network, no reads of the home folder, writes only under WORK.
+(version 1)
+(allow default)
+(deny network*)
+(deny file-write*)
+(allow file-write* (subpath (param "WORK")) (subpath "/dev") (regex #"^/private/var/folders/.*/C/"))
+(deny file-read* (subpath (param "HOME_DIR")))
+(allow file-read-metadata (subpath (param "HOME_DIR")))
