@@ -244,6 +244,7 @@ static void hang_up(void) {
   if (exited_at) leave();
   hung_up_at = now_ms();
   drop_client();
+  while (caller_count > 0) close(callers[--caller_count].fd);
   close(listener);
   listener = -1;
   if (socket_path) unlink(socket_path);
@@ -349,7 +350,7 @@ static void read_caller(int i) {
   int fd = caller->fd;
   int trusted = n > 0 && shows_token(caller);
   forget_caller(i);
-  if (!trusted) {
+  if (!trusted || terminated) {
     close(fd);
     return;
   }
@@ -602,7 +603,7 @@ int main(int argc, char **argv) {
     if (i_client >= 0 && client >= 0 && (fds[i_client].revents & (POLLIN | POLLHUP | POLLERR))) read_client();
     /* Last to first, so one leaving the list moves none still to be read. */
     for (int i = polled - 1; i >= 0; i--)
-      if (fds[i_callers + i].revents) read_caller(i);
+      if (i < caller_count && fds[i_callers + i].revents) read_caller(i);
     if (fds[i_listener].revents & POLLIN) accept_caller();
     if (client >= 0 && outq_len) flush_client();
 

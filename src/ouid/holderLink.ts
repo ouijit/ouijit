@@ -126,7 +126,8 @@ async function attachWhenListening(
 
 function isNotListening(error: unknown): boolean {
   const code = (error as NodeJS.ErrnoException).code;
-  return code === 'ENOENT' || code === 'ECONNREFUSED';
+  // Reset by one told to end as it was reached, whose exit says so.
+  return code === 'ENOENT' || code === 'ECONNREFUSED' || code === 'ECONNRESET';
 }
 
 /** Attach to a holder already running at `socketPath`; any other client it had is let go. */
@@ -140,7 +141,8 @@ export function attachHolder(
     let welcome: Welcome | null = null;
     const onError = (error: Error) => reject(error);
     socket.once('error', onError);
-    socket.once('close', () => reject(new Error('the terminal holder closed the connection')));
+    const closed = Object.assign(new Error('the terminal holder closed the connection'), { code: 'ECONNRESET' });
+    socket.once('close', () => reject(closed));
     link.handshake = (kind, payload) => {
       if (kind === WELCOME) welcome = JSON.parse(payload.toString('utf8')) as Welcome;
       else if (kind === TAIL && welcome) {

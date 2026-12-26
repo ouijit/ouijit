@@ -1,8 +1,8 @@
 import { execFileSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { afterAll, beforeAll, expect, test } from 'vitest';
-import { shutDown, startOuid, type OuidProcess } from './ouidProcess';
+import { afterAll, beforeAll, expect, test, vi } from 'vitest';
+import { pids, shutDown, startOuid, type OuidProcess } from './ouidProcess';
 import { sandboxCliAccessSettingKey, type SandboxCliAccess } from '../../../sandbox/types';
 import { getOuidSocketDir } from '../../../paths';
 
@@ -50,6 +50,8 @@ beforeAll(async () => {
 
 afterAll(async () => {
   if (ouid) await shutDown(ouid);
+  // A closed terminal's nono writes its own state here until it has gone.
+  await vi.waitFor(() => expect(pids(home)).toBe(''), { timeout: 8000, interval: 50 });
   fs.rmSync(home, { recursive: true, force: true });
 });
 
