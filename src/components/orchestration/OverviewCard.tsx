@@ -23,10 +23,10 @@ export function OverviewCard({
   at: CardAt;
   ctx: CardContext;
   onEnter: () => void;
-  onLeave: () => void;
+  onLeave: (e: React.PointerEvent) => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
-  const [place, setPlace] = useState<{ left: number; top: number } | null>(null);
+  const [place, setPlace] = useState<{ left: number; top?: number; bottom?: number } | null>(null);
   const [shown, setShown] = useState(false);
 
   useLayoutEffect(() => {
@@ -38,9 +38,11 @@ export function OverviewCard({
       const { x, y, h: ah } = at.anchor;
       const below = y + ah + 14;
       const above = y - at.clearance - h;
-      const top =
-        below + h < innerHeight - MARGIN || above < MARGIN ? Math.min(below, innerHeight - h - MARGIN) : above;
-      setPlace({ left: Math.max(MARGIN, Math.min(x, innerWidth - w - MARGIN)), top: Math.max(MARGIN, top) });
+      const left = Math.max(MARGIN, Math.min(x, innerWidth - w - MARGIN));
+      if (below + h < innerHeight - MARGIN || above < MARGIN)
+        setPlace({ left, top: Math.max(MARGIN, Math.min(below, innerHeight - h - MARGIN)) });
+      // Held by its bottom, so what fills in grows it away from the node rather than over it.
+      else setPlace({ left, bottom: innerHeight - (y - at.clearance) });
     };
     fit();
     if (typeof ResizeObserver === 'undefined') return;
@@ -61,7 +63,7 @@ export function OverviewCard({
       role="dialog"
       aria-label={at.node.label}
       className="overview-card fixed z-[10010]"
-      style={{ left: place?.left ?? -9999, top: place?.top ?? -9999, opacity: shown && place ? 1 : 0 }}
+      style={{ left: -9999, ...place, opacity: shown && place ? 1 : 0 }}
       onPointerEnter={onEnter}
       onPointerLeave={onLeave}
     >
