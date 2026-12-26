@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from 'react';
  * agent, and a ceiling past which text would only flash by.
  */
 const BASE_CPS = 120;
-const MAX_CPS = 400;
+export const MAX_CPS = 400;
 const CATCH_UP_SECONDS = 1;
 
 /**

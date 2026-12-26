@@ -13,6 +13,7 @@ import { execFile } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { promisify } from 'node:util';
+import { MAX_CPS } from '../src/components/chat/useReveal';
 import { QUITTING_MS, LAUNCH, expect, firstPage, launchApp, ouidPid, test as base } from './fixtures';
 
 const execFileAsync = promisify(execFile);
@@ -233,15 +234,14 @@ test('turn: one line while Chat works, then what it says in order, its work fold
     frame.said.forEach((length, i) => expect(length).toBeGreaterThanOrEqual(before[i] ?? 0));
   }
 
-  // It arrives over time and evenly, not in one frame or a chunk at a time. A page that went without painting
-  // shows what those moments held, at the 400 characters a second the reveal keeps to.
+  // It arrives over time and evenly, not in one frame or a chunk at a time. Only a page that went without
+  // painting may show more at once: what the reveal would have in that time.
   const totals = frames.map((f) => f.said.reduce((a, b) => a + b, 0));
-  const grown = frames.map((f, i) => ({ at: f.at, total: totals[i] })).filter((f, i) => f.total > (totals[i - 1] ?? 0));
-  expect(grown.length).toBeGreaterThan(20);
-  const beyondPace = grown.map(({ at, total }, i) => {
-    const before = grown[i - 1] ?? { at, total: 0 };
-    return total - before.total - ((at - before.at) / 1000) * 400;
-  });
+  const growth = totals.map((total, i) => total - (totals[i - 1] ?? 0));
+  expect(growth.filter((grew) => grew > 0).length).toBeGreaterThan(20);
+  const beyondPace = growth.map(
+    (grew, i) => grew - ((frames[i].at - (frames[i - 1] ?? frames[i]).at) / 1000) * MAX_CPS,
+  );
   expect(Math.max(...beyondPace)).toBeLessThan(100);
 
   // Once it outgrows the window, the page stays at the bottom every time it grows.
