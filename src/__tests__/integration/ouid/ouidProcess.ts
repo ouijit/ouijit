@@ -5,7 +5,7 @@ import * as path from 'node:path';
 import { afterAll } from 'vitest';
 import { connectOuid } from '../../../ouid/secret';
 import type { Connection } from '../../../ouid/wire';
-import { setUserDataPath } from '../../../paths';
+import { ouidSocketPathFor, setUserDataPath } from '../../../paths';
 
 const repo = path.resolve(__dirname, '../../../..');
 const bundle = path.join(repo, 'dist-ouid', 'ouid.cjs');
@@ -17,6 +17,26 @@ export interface OuidProcess {
   exited: Promise<number | null>;
   stop(signal?: NodeJS.Signals): Promise<number | null>;
 }
+
+const started = new Map<string, ChildProcess[]>();
+
+/** A terminal ends once its socket is gone, so none outlives the ouid that ran it, whatever state a failed test left. */
+export function endTerminalsOf(userData: string): void {
+  fs.rmSync(path.dirname(ouidSocketPathFor(userData)), { recursive: true, force: true });
+}
+
+// Hooks run last to first, and this one is registered first: by now a test file has shut down all it means to.
+afterAll(async () => {
+  for (const [userData, children] of started) {
+    for (const child of children) {
+      if (child.exitCode !== null || child.signalCode !== null) continue;
+      const exited = new Promise((resolve) => child.once('exit', resolve));
+      child.kill('SIGKILL');
+      await exited;
+    }
+    endTerminalsOf(userData);
+  }
+});
 
 /** An ouid of its own under a fresh user-data directory, and a client connected to it. */
 export async function startOuid(
@@ -30,6 +50,7 @@ export async function startOuid(
     env: { ...process.env, OUIJIT_E2E: '1', ...env },
     stdio: ['ignore', 'ignore', 'pipe'],
   });
+  started.set(userData, [...(started.get(userData) ?? []), child]);
   let stderr = '';
   child.stderr?.on('data', (chunk) => (stderr += String(chunk)));
   const exited = new Promise<number | null>((resolve) => child.once('exit', (code) => resolve(code)));
@@ -100,4 +121,17 @@ export function pids(pattern: string): string {
 
 export function signalAll(pattern: string, signal: 'TERM' | 'KILL'): void {
   spawnSync('pkill', [`-${signal}`, '-f', '--', pattern]);
+}
+
+/** A script that reports, for the pid it is given, the command that would resume it, signed as OSC 7577 lays out. */
+export function writeResumeReporter(file: string, argv: string[]): void {
+  const encoded = argv.map((arg) => Buffer.from(arg).toString('base64')).join(',');
+  fs.writeFileSync(
+    file,
+    `body="pid=$1:time=$(date +%s):argv=${encoded}"
+mac=$(printf '%s:%s' "$body" "$OSC7577_TOKEN" | shasum -a 256 | cut -d' ' -f1)
+printf '\\033]7577;%s:mac=%s\\007' "$body" "$mac"
+echo reported
+`,
+  );
 }

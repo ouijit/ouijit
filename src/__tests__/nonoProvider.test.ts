@@ -14,6 +14,7 @@ const checkPlatformSupport = vi.fn<() => { supported: boolean; reason?: string }
 const sandboxGitGrants = vi.fn<(ctx: SandboxSpawnContext) => Promise<SandboxGitGrants | null>>();
 const ensureUnionProfile = vi.fn<() => Promise<void>>();
 const ensureHooksGuardProfile = vi.fn<(checkout: string) => Promise<string>>();
+const missingPacks = vi.fn<(profile: string) => Promise<string[]>>();
 const getNonoPath = vi.fn<() => string>();
 
 vi.mock('../sandbox/nono/binary', () => ({
@@ -34,6 +35,7 @@ vi.mock('../sandbox/nono/config', () => ({
 }));
 vi.mock('../sandbox/nono/profile', () => ({
   ensureUnionProfile: () => ensureUnionProfile(),
+  missingPacks: (profile: string) => missingPacks(profile),
   ensureHooksGuardProfile: (checkout: string) => ensureHooksGuardProfile(checkout),
   ensureOuidGuardProfile: () => Promise.resolve('ouijit-ouid-guard-test'),
 }));
@@ -63,6 +65,7 @@ beforeEach(() => {
     writableFiles: [],
   });
   ensureUnionProfile.mockResolvedValue(undefined);
+  missingPacks.mockResolvedValue([]);
   getNonoPath.mockReturnValue('/opt/bin/nono');
 });
 
@@ -71,12 +74,25 @@ describe('nonoProvider', () => {
     const result = await nonoProvider.prepare(ctx);
     expect(result.cwd).toBe('/Users/dev/wt/T-3');
     expect(result.env?.OUIJIT_SANDBOX_NO_HISTORY).toBe('1');
+    // nono has to look for its packs in the folder Ouijit put them in, which the user's shell may have named.
+    expect(process.env.XDG_CONFIG_HOME).toBeTruthy();
+    expect(result.env?.XDG_CONFIG_HOME).toBe(process.env.XDG_CONFIG_HOME);
     // Package-manager caches are redirected into the per-project sandbox cache
     // dir; only caches are relocated, never CARGO_HOME (credentials/binaries).
     expect(result.env?.npm_config_cache).toMatch(/sandbox-cache\/.+\/npm$/);
     expect(result.env?.CARGO_HOME).toBeUndefined();
     expect(ensureUnionProfile).toHaveBeenCalledTimes(1);
   });
+
+  test.skipIf(process.platform !== 'darwin')(
+    'on macOS nono never asks to install a pack, which it cannot wait for without spinning: Ouijit says which is missing',
+    async () => {
+      expect((await nonoProvider.prepare(ctx)).env?.NONO_NO_MIGRATE).toBe('1');
+      missingPacks.mockResolvedValue(['acme/tools']);
+      await expect(nonoProvider.prepare(ctx)).rejects.toThrow("'/opt/bin/nono' pull acme/tools");
+      expect(missingPacks).toHaveBeenLastCalledWith('/profiles/ouijit-proj.json');
+    },
+  );
 
   test('grants nothing of Ouijit beyond its own dir, wherever nono is', async () => {
     getNonoPath.mockReturnValue('nono');

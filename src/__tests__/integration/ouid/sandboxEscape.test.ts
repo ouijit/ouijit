@@ -50,8 +50,6 @@ beforeAll(async () => {
 
 afterAll(async () => {
   if (ouid) await shutDown(ouid);
-  // Under /tmp rather than in `home`. A holder still ending a sandbox as ouid went ends once its socket is gone.
-  fs.rmSync(getOuidSocketDir(), { recursive: true, force: true });
   fs.rmSync(home, { recursive: true, force: true });
 });
 

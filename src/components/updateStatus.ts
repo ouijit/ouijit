@@ -38,3 +38,15 @@ export function listenForUpdateStatus(): () => void {
     shown = toast ? store.addToast(...toast) : null;
   });
 }
+
+/** App update available (Linux — macOS uses native Squirrel dialog) */
+export function listenForAvailableUpdate(): () => void {
+  return window.api.onUpdateAvailable((info) => {
+    useProjectStore.getState().addToast(`Version ${info.version} is available`, {
+      type: 'info',
+      persistent: true,
+      actionLabel: 'Download',
+      onAction: () => window.api.openExternal(info.url),
+    });
+  });
+}

@@ -3,6 +3,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { ensureLocalInstall, uninstallLocal } from '../../../ouid/localInstall';
+import { makeCliBlob } from '../../../ouid/cliExecutable.mjs';
 import { connectOuid } from '../../../ouid/secret';
 import type { Connection } from '../../../ouid/wire';
 import { output, tmpDir } from './ouidProcess';
@@ -54,6 +55,15 @@ async function launch(program: string[], userData: string) {
 }
 
 describe('local ouid install', () => {
+  it('ships an `ouijit` blob that a user other than its builder can install', () => {
+    const dir = tmpDir('ouid-blob-');
+    const script = path.join(dir, 'cli.js');
+    const blob = path.join(dir, 'ouijit.blob');
+    fs.writeFileSync(script, 'console.log("cli")');
+    makeCliBlob(process.execPath, script, blob);
+    expect((fs.statSync(blob).mode & 0o777).toString(8)).toBe('644');
+  });
+
   it('installs, upgrades a running ouid once it drains, refuses to downgrade, recovers and uninstalls', async () => {
     const root = tmpDir('ouid-local-');
     const userData = path.join(root, 'data');

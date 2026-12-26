@@ -1,7 +1,7 @@
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { guardHolders } from '../src/__tests__/holderLeaks';
+import { guardRun } from '../src/__tests__/holderLeaks';
 import { holdBuild, launchableElectron } from './launchable.cjs';
 import { endProcessesIn, goneFrom, processesIn } from './processes';
 import { makeTemplateRepo } from './templateRepo';
@@ -40,7 +40,7 @@ export default function globalSetup(): () => Promise<void> {
     releaseBuild();
     throw error;
   }
-  const holders = guardHolders('ouijit-e2e-run-');
+  const holders = guardRun('ouijit-e2e-run-');
   const runDir = holders.runDir;
   process.env.OUIJIT_E2E_RUN_DIR = runDir;
   makeTemplateRepo(runDir);

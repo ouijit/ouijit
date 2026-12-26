@@ -15,7 +15,15 @@ import { terminalLocale } from './locale';
 import { randomBytes } from 'node:crypto';
 import * as path from 'node:path';
 import { getOuidSocketDir } from './paths';
-import { attachHolder, exitStatus, holderToken, spawnHolder, type HolderLink, type Welcome } from './ouid/holderLink';
+import {
+  attachHolder,
+  endStartingHolders,
+  exitStatus,
+  holderToken,
+  spawnHolder,
+  type HolderLink,
+  type Welcome,
+} from './ouid/holderLink';
 import { forgetTerminal, loadRecords, saveRecord, saveScreen, type TerminalRecord } from './ouid/terminalRecords';
 
 const ptyLog = getLogger().scope('pty');
@@ -87,7 +95,6 @@ const warnedUnsupportedShells = new Set<string>();
 
 /** As much as the holder keeps, so a restarted ouid has the same history a running one does. */
 const MAX_BUFFER_SIZE = 1024 * 1024;
-const SIGKILL_GRACE = 3000;
 const SCREEN_SAVE_DELAY = 2000;
 const OSC_133_PREFIX = '\x1b]133;';
 const LAUNCH_FAILURE_LOG_BYTES = 2048;
@@ -465,6 +472,7 @@ export async function reattachPtys(): Promise<TerminalRecord[]> {
 
 /** ouid is going away and coming back: let go of every holder, leaving its program running. */
 export function detachAllPtys(): void {
+  endStartingHolders();
   for (const { timer } of ending.values()) clearTimeout(timer);
   ending.clear();
   for (const managed of activePtys.values()) {
@@ -478,6 +486,7 @@ export function detachAllPtys(): void {
 
 /** End every terminal at once, holders included. */
 export function endAllPtys(): void {
+  endStartingHolders();
   for (const { forget } of [...ending.values()]) forget();
   for (const managed of activePtys.values()) {
     managed.link.removeAllListeners();
@@ -613,7 +622,8 @@ export function resizePty(ptyId: PtyId, cols: number, rows: number): void {
 
 /**
  * End a terminal: its whole process group, so what the shell started (dev
- * servers, watchers) goes with it, and after a grace period by force.
+ * servers, watchers) goes with it, and after a grace period by force. The
+ * holder sees to that, since this ouid may be gone before the period is over.
  */
 export function killPty(ptyId: PtyId): void {
   const managed = activePtys.get(ptyId);
@@ -621,14 +631,7 @@ export function killPty(ptyId: PtyId): void {
   ptyLog.info('killing', { ptyId, pid: managed.pid });
   const { link } = managed;
   link.removeAllListeners();
-  link.signal('SIGHUP');
-  const force = setTimeout(() => {
-    link.signal('SIGKILL');
-    link.release();
-  }, SIGKILL_GRACE);
-  link.once('exited', () => link.release());
-  link.once('close', () => clearTimeout(force));
-  link.start();
+  link.release();
   activePtys.delete(ptyId);
   if (managed.screenTimer) clearTimeout(managed.screenTimer);
   forgetTerminal(ptyId);

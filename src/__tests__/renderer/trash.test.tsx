@@ -64,6 +64,34 @@ describe('trashing tasks', () => {
     fireEvent.click(await screen.findByTestId('dialog-confirm'));
     await act(() => pending);
     expect(window.api.task.trash).toHaveBeenCalledWith(PROJECT, 2);
+
+    // A check that failed asks too, as does a recorded folder that is not the task's worktree.
+    vi.mocked(window.api.task.trash).mockClear();
+    const unchecked: TaskTrashRisk = {
+      branch: 'fix-auth',
+      unmergedCommits: null,
+      uncommittedFiles: null,
+      descriptionLength: 0,
+    };
+    const asked: [TaskTrashRisk, string[]][] = [
+      [
+        unchecked,
+        [
+          'Could not check fix-auth for unmerged commits. The branch is kept.',
+          'Could not check its worktree for uncommitted files.',
+        ],
+      ],
+      [{ ...SAFE, worktreeKept: PROJECT }, [`${PROJECT} is not this task's worktree, so it stays where it is.`]],
+    ];
+    for (const [risk, lines] of asked) {
+      vi.mocked(window.api.task.trashRisk).mockResolvedValue(risk);
+      pending = trashTasks(PROJECT, [2]);
+      const prompt = await screen.findByTestId('dialog');
+      for (const line of lines) expect(within(prompt).getByText(line)).toBeTruthy();
+      fireEvent.click(within(prompt).getByTestId('dialog-cancel'));
+      await act(() => pending);
+    }
+    expect(window.api.task.trash).not.toHaveBeenCalled();
   });
 });
 

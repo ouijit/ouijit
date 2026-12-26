@@ -8,7 +8,7 @@ import type { SandboxLaunch, SandboxProviderStatus, SandboxSpawnContext } from '
 import { getNonoPath, isNonoInstalled, checkPlatformSupport } from './binary';
 import { sandboxGitGrants } from '../gitDir';
 import { getNonoProfile } from './config';
-import { ensureHooksGuardProfile, ensureOuidGuardProfile, ensureUnionProfile } from './profile';
+import { ensureHooksGuardProfile, ensureOuidGuardProfile, ensureUnionProfile, missingPacks } from './profile';
 import { sandboxCacheEnv } from './cacheEnv';
 import { buildNonoLaunch } from './argv';
 import { sandboxCacheDir } from '../cacheDir';
@@ -59,6 +59,16 @@ export const nonoProvider: SandboxProvider = {
     // after the user's rc runs (a plain env var loses to an rc that re-sets it).
     // The cache vars are injected the same way, so a user's rc still overrides.
     const env: Record<string, string> = { OUIJIT_SANDBOX_NO_HISTORY: '1', ...sandboxCacheEnv(cacheDir) };
+    // A sandboxed session gets none of what the user's shell exports, and nono would look for its packs elsewhere.
+    if (process.env.XDG_CONFIG_HOME) env.XDG_CONFIG_HOME = process.env.XDG_CONFIG_HOME;
+    // macOS cannot poll /dev/tty, so nono spins a core for as long as its offer to install a pack goes unanswered.
+    if (process.platform === 'darwin') {
+      const [pack] = await missingPacks((await getNonoProfile(ctx.settings)).path);
+      if (pack) {
+        throw new Error(`Its profile extends ${pack}, which is not installed. Run: '${getNonoPath()}' pull ${pack}`);
+      }
+      env.NONO_NO_MIGRATE = '1';
+    }
     return { cwd: ctx.cwd, env };
   },
 

@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import * as fs from 'node:fs';
 import { EventEmitter } from 'node:events';
@@ -72,6 +72,13 @@ export function signalNumber(name: NodeJS.Signals): number {
   return osConstants.signals[name];
 }
 
+const starting = new Set<ChildProcess>();
+
+/** End the holders no ouid has attached to yet: once this one is gone, no record says they are there. */
+export function endStartingHolders(): void {
+  for (const holder of starting) holder.kill();
+}
+
 /**
  * Start a holder detached from ouid, so it outlives ouid's own exit, and
  * attach to it.
@@ -86,6 +93,19 @@ export async function spawnHolder(spec: HolderSpawn): Promise<{ link: HolderLink
   child.stdin.on('error', () => undefined);
   child.stdin.end(spec.token);
   child.unref();
+  starting.add(child);
+  try {
+    return await attachWhenListening(child, spec.socketPath, spec.token);
+  } finally {
+    starting.delete(child);
+  }
+}
+
+async function attachWhenListening(
+  child: ChildProcess,
+  socketPath: string,
+  token: string,
+): ReturnType<typeof attachHolder> {
   const failed = new Promise<never>((_, reject) => {
     child.once('error', reject);
     child.once('exit', (code) => reject(new Error(`terminal holder exited with ${code}`)));
@@ -93,7 +113,7 @@ export async function spawnHolder(spec: HolderSpawn): Promise<{ link: HolderLink
   const deadline = Date.now() + START_MS;
   for (;;) {
     try {
-      return await Promise.race([attachHolder(spec.socketPath, spec.token), failed]);
+      return await Promise.race([attachHolder(socketPath, token), failed]);
     } catch (error) {
       if (Date.now() > deadline || !isNotListening(error)) {
         child.kill();
@@ -200,7 +220,7 @@ export class HolderLink extends EventEmitter<{ output: [Buffer]; exited: [Exit];
     this.frame(SIGNAL, payload);
   }
 
-  /** The holder ends: hanging up a program still running, or after its exit has been heard. */
+  /** The holder ends: hanging up a program still running, and killing one that stays, or after its exit has been heard. */
   release(): void {
     this.frame(RELEASE, Buffer.alloc(0));
     this.socket.end();

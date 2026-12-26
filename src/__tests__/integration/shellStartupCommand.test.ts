@@ -75,6 +75,7 @@ async function spawnShell(shell: string, command: string, userHome = home) {
       PATH: `${wrapperDir}:/usr/bin:/bin`,
       TERM: 'xterm-256color',
       OUIJIT_WRAPPER_DIR: wrapperDir,
+      OUIJIT_E2E_OWNER: String(process.pid),
       OUIJIT_SHELL_INTEGRATION_DIR: integrationDir,
       ...launch.env,
     },
