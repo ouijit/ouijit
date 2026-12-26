@@ -1,5 +1,5 @@
-import { guardHolders } from './holderLeaks';
+import { guardRun } from './holderLeaks';
 
 export default function setup(): () => Promise<void> {
-  return guardHolders('ouijit-vitest-run-').teardown;
+  return guardRun('ouijit-vitest-run-').teardown;
 }

@@ -283,8 +283,10 @@ export async function runOuid(options: OuidOptions): Promise<void> {
     if (!(await drainChats())) return;
     await stop(RESTART_EXIT, 'asked to restart');
   });
-  if (options.exitWith) {
-    const parent = options.exitWith;
+  // One a test starts on its own, those on its stand-in machines included, but stopped by a signal as a user's is.
+  const testOwner = process.env.OUIJIT_E2E === '1' ? Number(process.env.OUIJIT_E2E_OWNER) : 0;
+  const parent = options.exitWith || testOwner;
+  if (parent) {
     setInterval(() => {
       try {
         process.kill(parent, 0);

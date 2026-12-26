@@ -24,7 +24,9 @@ function finish(stopReason) {
   send({ method: 'session/update', params: { sessionId: 's', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'reply ' + n } } } });
   send({ id, result: { stopReason } });
 }
-require('readline').createInterface({ input: process.stdin }).on('line', (line) => {
+const input = require('readline').createInterface({ input: process.stdin });
+input.on('close', () => process.exit());
+input.on('line', (line) => {
   const message = JSON.parse(line);
   if (message.method === 'initialize') send({ id: message.id, result: { protocolVersion: 1, agentCapabilities: {} } });
   else if (message.method === 'session/new') send({ id: message.id, result: { sessionId: 's' } });

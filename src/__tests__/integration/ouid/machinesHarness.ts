@@ -5,7 +5,7 @@ import * as net from 'node:net';
 import type { AddressInfo } from 'node:net';
 import * as path from 'node:path';
 import { afterAll, beforeAll, expect } from 'vitest';
-import { pids, shutDown, signalAll, startOuid, tmpDir, type OuidProcess } from './ouidProcess';
+import { endTerminalsOf, pids, shutDown, signalAll, startOuid, tmpDir, type OuidProcess } from './ouidProcess';
 import type { MachineInfo } from '../../../types';
 import type { ChatSnapshot } from '../../../chat/model';
 import { writeFakeExecutable } from '../../fakeExecutable';
@@ -110,7 +110,7 @@ home="$FAKE_REMOTE_HOME"
 PATH="$root/manager-bin:$PATH"
 case "$host" in
   bare) home="$FAKE_BARE_HOME"; PATH="$FAKE_BARE_HOME/bin:$root/manager-bin:/usr/bin:/bin" ;;
-  devbox) home="$FAKE_DEV_HOME"; export SHELL=/bin/sh; unset GH_TOKEN GITHUB_TOKEN XDG_CONFIG_HOME; printf '\\033]0;devbox\\007' ;;
+  devbox) home="$FAKE_DEV_HOME"; export SHELL=/bin/sh; unset GH_TOKEN GITHUB_TOKEN; printf '\\033]0;devbox\\007' ;;
   oldlibc) home="$root/oldlibc-home"; PATH="$root/oldlibc-home/bin:$PATH" ;;
   rekeyed)
     echo "@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@" >&2
@@ -124,7 +124,7 @@ case "$host" in
     [ -e "$control" ] || { echo "$host: Permission denied (publickey)." >&2; exit 255; }
     home="$FAKE_LOCKED_HOME" ;;
 esac
-unset LINEAR_API_KEY SSH_AUTH_SOCK OUIJIT_E2E_CHAT
+unset LINEAR_API_KEY SSH_AUTH_SOCK OUIJIT_E2E_CHAT XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME XDG_CACHE_HOME
 [ "$host" = standin ] && [ -n "$FAKE_REMOTE_CHAT" ] && export OUIJIT_E2E_CHAT="$FAKE_REMOTE_CHAT"
 [ -n "$forward" ] && export SSH_AUTH_SOCK="$FAKE_AGENT"
 cd "$home" && HOME="$home" exec /bin/sh -c "$1"
@@ -199,8 +199,10 @@ afterAll(async () => {
   linear.close();
   agent.close();
   // The remote ouids outlive the bridge, as they would on a real machine, and write their state as they stop.
-  await Promise.all([remoteHome, bareHome, lockedHome, devHome].map(stopRemote));
-});
+  const homes = [remoteHome, bareHome, lockedHome, devHome];
+  await Promise.all(homes.map(stopRemote));
+  for (const home of homes) endTerminalsOf(path.join(home, '.ouijit', 'data'));
+}, 60_000);
 
 export async function until<T>(read: () => Promise<T>, ok: (value: T) => boolean, what: string): Promise<T> {
   const deadline = Date.now() + 45_000;

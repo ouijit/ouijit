@@ -54,5 +54,7 @@ function electronLogFactory() {
 vi.mock('electron-log/main', electronLogFactory);
 vi.mock('electron-log/renderer', electronLogFactory);
 setUserDataPath(testDataDir);
+// Each holder and ouid started from here ends with this process, even one killed before its teardown.
+process.env.OUIJIT_E2E_OWNER = String(process.pid);
 // The terminal holder `npm install` builds into the repo's resources.
 setDevResourcesRoot(path.resolve(__dirname, '../../../resources'));
