@@ -62,6 +62,19 @@ function sh(file, args, options = {}) {
   return execFileSync(file, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], ...options }).trim();
 }
 
+/** Of `files`, those this user can't read, or can't open where they are directories. */
+function closedToUs(files) {
+  return files.filter((file) => {
+    try {
+      const directory = fs.statSync(file).isDirectory();
+      fs.accessSync(file, directory ? fs.constants.R_OK | fs.constants.X_OK : fs.constants.R_OK);
+      return false;
+    } catch {
+      return true;
+    }
+  });
+}
+
 /** Installs over whatever is there, as a user does with a newer download. */
 function install(file) {
   if (file.endsWith('.deb')) {
@@ -69,6 +82,8 @@ function install(file) {
       env: { ...process.env, DEBIAN_FRONTEND: 'noninteractive' },
     });
     installedDeb = true;
+    const closed = closedToUs(sh('dpkg', ['-L', 'ouijit']).split('\n'));
+    if (closed.length) fail(`the package has files only root can read:\n${closed.join('\n')}`);
     return DEB_APP;
   }
   sh('unzip', ['-q', '-o', path.resolve(file), '-d', zipDir]);
@@ -98,7 +113,9 @@ function launch(executable) {
     OUIJIT_RETIRE_IDLE_MS: String(APP_GONE_MS),
   };
   fs.rmSync(path.join(userData, 'e2e-api.json'), { force: true });
-  const child = spawn(executable, ['--password-store=basic', '--no-sandbox'], {
+  // Only the package installs chrome-sandbox setuid root, which Chromium needs where user namespaces are off.
+  const args = ['--password-store=basic', ...(installedDeb ? [] : ['--no-sandbox'])];
+  const child = spawn(executable, args, {
     env,
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -255,6 +272,7 @@ function appConnectedTo(pid) {
 
 async function main() {
   if (!build) fail('usage: smoke-linux.mjs <build.zip|build.deb> [--update=<newer build>]');
+  if (process.getuid() === 0) fail('run it as a normal user: root can read files a user cannot');
   if (!process.env.DISPLAY) fail('no DISPLAY: run it under xvfb-run -a');
   try {
     sh('systemctl', ['--user', 'show-environment']);

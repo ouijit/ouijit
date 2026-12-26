@@ -148,6 +148,9 @@ Where a test goes, per `vitest.config.ts`:
 - `npm run smoke:linux -- <zip|deb> --update=<newer>` — Linux, under
   `xvfb-run`: the server runs as a systemd user unit, survives the app quitting
   and an update, and is gone once the app is uninstalled.
+  A `.deb` is installed with `sudo apt-get`, and every file in it has to be
+  readable by the user running this. CI and the release workflow run it on the
+  `.deb`.
 - `npm run update:serve` — serves `out/make`'s zip as an update feed on this
   computer, and prints the `launchctl setenv` that points an installed build's
   Check for Updates… at it.
