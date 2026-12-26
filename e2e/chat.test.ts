@@ -122,6 +122,7 @@ async function send(page: Page, text: string): Promise<void> {
 }
 
 interface Frame {
+  at: number;
   said: number[];
   working: boolean;
   overflow: boolean;
@@ -152,6 +153,7 @@ function sampleFrames(page: Page, id: string) {
         let over = false;
         const tick = () => {
           frames.push({
+            at: performance.now(),
             said: [...document.querySelectorAll('.chat-turns .chat-said-in')].map((e) => e.textContent?.length ?? 0),
             working: turns.querySelector('[aria-label="Working"]') !== null,
             overflow: scroller.scrollHeight > scroller.clientHeight,
@@ -231,11 +233,16 @@ test('turn: one line while Chat works, then what it says in order, its work fold
     frame.said.forEach((length, i) => expect(length).toBeGreaterThanOrEqual(before[i] ?? 0));
   }
 
-  // It arrives over time and evenly, not in one frame or a chunk at a time.
+  // It arrives over time and evenly, not in one frame or a chunk at a time. A page that went without painting
+  // shows what those moments held, at the 400 characters a second the reveal keeps to.
   const totals = frames.map((f) => f.said.reduce((a, b) => a + b, 0));
-  const growth = totals.map((n, i) => n - (totals[i - 1] ?? 0)).filter((grew) => grew > 0);
-  expect(growth.length).toBeGreaterThan(20);
-  expect(Math.max(...growth)).toBeLessThan(100);
+  const grown = frames.map((f, i) => ({ at: f.at, total: totals[i] })).filter((f, i) => f.total > (totals[i - 1] ?? 0));
+  expect(grown.length).toBeGreaterThan(20);
+  const beyondPace = grown.map(({ at, total }, i) => {
+    const before = grown[i - 1] ?? { at, total: 0 };
+    return total - before.total - ((at - before.at) / 1000) * 400;
+  });
+  expect(Math.max(...beyondPace)).toBeLessThan(100);
 
   // Once it outgrows the window, the page stays at the bottom every time it grows.
   expect(frames.some((f) => f.overflow)).toBe(true);
