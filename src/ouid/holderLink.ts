@@ -126,8 +126,8 @@ async function attachWhenListening(
 
 function isNotListening(error: unknown): boolean {
   const code = (error as NodeJS.ErrnoException).code;
-  // Reset by one told to end as it was reached, whose exit says so.
-  return code === 'ENOENT' || code === 'ECONNREFUSED' || code === 'ECONNRESET';
+  // Reset, or a broken pipe for the token, by one told to end as it was reached, whose exit says so.
+  return code === 'ENOENT' || code === 'ECONNREFUSED' || code === 'ECONNRESET' || code === 'EPIPE';
 }
 
 /** Attach to a holder already running at `socketPath`; any other client it had is let go. */
