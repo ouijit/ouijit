@@ -140,6 +140,8 @@ function connect() {
     let hello = null;
     socket.setEncoding('utf8');
     socket.once('error', reject);
+    const secret = fs.readFileSync(path.join(userData, 'ouid', 'secret'), 'utf8');
+    socket.write(`${JSON.stringify({ auth: secret })}\n`);
     socket.on('close', () => {
       for (const { failed } of pending.values()) failed(new Error('ouid closed the connection'));
       pending.clear();

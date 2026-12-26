@@ -2,11 +2,12 @@ import { execFileSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { describe, expect, test } from 'vitest';
-import { attachHolder, spawnHolder } from '../../../ouid/holderLink';
+import { attachHolder, holderToken, spawnHolder } from '../../../ouid/holderLink';
 import { compiled } from '../../fakeExecutable';
 import { tmpDir } from './ouidProcess';
 
 const root = tmpDir('ouijit-holder-');
+const token = holderToken();
 
 /** macOS's own answer to which process is held responsible for each pid. */
 function responsibleFor(pids: number[]): number[] {
@@ -23,6 +24,7 @@ test('the terminal holder hands the next ouid the last megabyte of output, in or
   const socketPath = path.join(root, 'tail.sock');
   const first = await spawnHolder({
     socketPath,
+    token,
     cols: 80,
     rows: 24,
     cwd: root,
@@ -36,7 +38,7 @@ test('the terminal holder hands the next ouid the last megabyte of output, in or
   await expect.poll(() => Buffer.concat(chunks.slice(-8)).toString('latin1'), { timeout: 15_000 }).toMatch(/END\r?\n$/);
   first.link.detach();
 
-  const next = await attachHolder(socketPath);
+  const next = await attachHolder(socketPath, token);
   try {
     const all = Buffer.concat(chunks);
     expect(all.length).toBeGreaterThan(1024 * 1024);
@@ -59,6 +61,7 @@ test('a terminal whose socket is deleted ends once no ouid is attached, since no
   const socketPath = path.join(root, 'gone.sock');
   const { link, welcome } = await spawnHolder({
     socketPath,
+    token,
     cols: 80,
     rows: 24,
     cwd: root,
@@ -80,6 +83,7 @@ describe.skipIf(process.platform !== 'darwin')('the terminal holder on macOS', (
     const socketPath = path.join(root, 'h.sock');
     const { link, welcome, tail } = await spawnHolder({
       socketPath,
+      token,
       cols: 80,
       rows: 24,
       cwd: root,

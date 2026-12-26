@@ -3,8 +3,8 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { ensureLocalInstall, uninstallLocal } from '../../../ouid/localInstall';
-import { connectSocket, type Connection } from '../../../ouid/wire';
-import { ouidSocketPathFor } from '../../../paths';
+import { connectOuid } from '../../../ouid/secret';
+import type { Connection } from '../../../ouid/wire';
 import { output, tmpDir } from './ouidProcess';
 
 const repo = path.resolve(__dirname, '../../../..');
@@ -43,7 +43,7 @@ async function launch(program: string[], userData: string) {
   const deadline = Date.now() + 30_000;
   for (;;) {
     try {
-      const connection: Connection = await connectSocket(ouidSocketPathFor(userData), { timeoutMs: 2000 });
+      const connection: Connection = await connectOuid(userData, { timeoutMs: 2000 });
       return { child, connection, exited };
     } catch {
       if (child.exitCode !== null) throw new Error(`ouid exited: ${stderr}`);

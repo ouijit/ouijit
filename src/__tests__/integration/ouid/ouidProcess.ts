@@ -3,8 +3,9 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterAll } from 'vitest';
-import { connectSocket, type Connection } from '../../../ouid/wire';
-import { getOuidSocketPath, setUserDataPath } from '../../../paths';
+import { connectOuid } from '../../../ouid/secret';
+import type { Connection } from '../../../ouid/wire';
+import { setUserDataPath } from '../../../paths';
 
 const repo = path.resolve(__dirname, '../../../..');
 const bundle = path.join(repo, 'dist-ouid', 'ouid.cjs');
@@ -33,11 +34,10 @@ export async function startOuid(
   child.stderr?.on('data', (chunk) => (stderr += String(chunk)));
   const exited = new Promise<number | null>((resolve) => child.once('exit', (code) => resolve(code)));
   setUserDataPath(userData);
-  const socket = getOuidSocketPath();
   const deadline = Date.now() + 30_000;
   for (;;) {
     try {
-      const connection = await connectSocket(socket, { timeoutMs: 2000 });
+      const connection = await connectOuid(userData, { timeoutMs: 2000 });
       return {
         userData,
         child,

@@ -8,7 +8,7 @@ import { promisify } from 'node:util';
 import started from 'electron-squirrel-startup';
 import log from './log';
 import { setLogger, type Logger } from './logger';
-import { getOuidDir, getOuidSocketPath, setUserDataPath } from './paths';
+import { getOuidDir, setUserDataPath } from './paths';
 import { initUpdater, cleanupUpdater, checkForUpdatesNow, installTestUpdate, cancelUpdate } from './updater';
 import { chatsHoldingRestart } from './restartWait';
 import { hasFullDiskAccess, privacySettingsUrl } from './fullDiskAccess';
@@ -43,6 +43,7 @@ import {
   unitName,
   type LaunchSpec,
 } from './ouid/launch';
+import { connectOuid } from './ouid/secret';
 import { ensureLocalInstall, uninstallLocal, type LocalInstall } from './ouid/localInstall';
 import { compareVersions } from './utils/semver';
 import { GENERATION, type Hello } from './ouid/wire';
@@ -326,7 +327,7 @@ function startApp(): void {
     return true;
   }
 
-  const client = new OuidClient(getOuidSocketPath(), startOuidService, accepts);
+  const client = new OuidClient(() => connectOuid(userData, { timeoutMs: 5000 }), startOuidService, accepts);
   const invoke = <C extends keyof IpcInvokeContract>(channel: C, ...args: IpcInvokeContract[C]['args']) =>
     client.invoke(channel, args) as Promise<IpcInvokeContract[C]['return']>;
   const settings: AppSettings = {

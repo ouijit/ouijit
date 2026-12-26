@@ -35,6 +35,7 @@ vi.mock('../sandbox/nono/config', () => ({
 vi.mock('../sandbox/nono/profile', () => ({
   ensureUnionProfile: () => ensureUnionProfile(),
   ensureHooksGuardProfile: (checkout: string) => ensureHooksGuardProfile(checkout),
+  ensureOuidGuardProfile: () => Promise.resolve('ouijit-ouid-guard-test'),
 }));
 vi.mock('../paths', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../paths')>()),
@@ -132,7 +133,7 @@ describe('nonoProvider', () => {
   });
 
   test.skipIf(process.platform !== 'darwin')(
-    "a terminal in the project's own checkout takes on the guard over its hooks, and a task's doesn't",
+    "every terminal takes on the guard over ouid's files, and one in the project's own checkout that over its hooks",
     async () => {
       const checkout = fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-guarded-'));
       fs.mkdirSync(path.join(checkout, '.git', 'hooks'), { recursive: true });
@@ -154,12 +155,13 @@ describe('nonoProvider', () => {
         '--startup-timeout',
         '0',
       ]);
-      expect(project.args[project.args.indexOf('--extends') + 1]).toBe('ouijit-hooks-guard-test');
+      const guards = (args: string[]) => args.filter((_, i) => args[i - 1] === '--extends');
+      expect(guards(project.args)).toEqual(['ouijit-ouid-guard-test', 'ouijit-hooks-guard-test']);
 
       ensureHooksGuardProfile.mockClear();
       const task = await nonoProvider.wrapLaunch(launch, ctx);
       expect(ensureHooksGuardProfile).not.toHaveBeenCalled();
-      expect(task.args).not.toContain('--extends');
+      expect(guards(task.args)).toEqual(['ouijit-ouid-guard-test']);
     },
   );
 

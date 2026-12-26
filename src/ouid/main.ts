@@ -40,7 +40,8 @@ import { setGlobalSetting } from '../db';
 import { detachAllPtys, endAllPtys } from '../ptyManager';
 import { createFileLogger } from './log';
 import { listen, type ServeOptions } from './server';
-import { connectSocket } from './wire';
+import { connectOuid, ensureSecret } from './secret';
+import { encode } from './wire';
 import { recover, stopRecovering } from './recovery';
 import { drainChats, isDraining, onStop, rememberLiveChats } from './drain';
 import { enableChatOnFirstLaunch } from '../onboarding';
@@ -105,10 +106,10 @@ function configure(options: Omit<OuidOptions, 'version'>): void {
   if (options.resourcesRoot) setDevResourcesRoot(options.resourcesRoot);
 }
 
-/** Whether an ouid already answers on this socket. */
-export async function ouidRunning(socketPath = getOuidSocketPath()): Promise<boolean> {
+/** Whether an ouid already serves this user data. */
+export async function ouidRunning(): Promise<boolean> {
   try {
-    const connection = await connectSocket(socketPath, { timeoutMs: 3000 });
+    const connection = await connectOuid(undefined, { timeoutMs: 3000 });
     connection.close();
     return true;
   } catch {
@@ -126,7 +127,7 @@ const CLAIM_WAIT_MS = 10_000;
  * stopping for an update does. A live holder that has not answered within
  * `STARTING_MS` is stale: its pid has been reused.
  */
-async function claimServing(socketPath: string): Promise<boolean> {
+async function claimServing(): Promise<boolean> {
   const file = path.join(getOuidDir(), 'serving.pid');
   const deadline = Date.now() + CLAIM_WAIT_MS;
   for (;;) {
@@ -139,7 +140,7 @@ async function claimServing(socketPath: string): Promise<boolean> {
     const holder = readPid(file);
     const young = Date.now() - (fs.statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? 0) < STARTING_MS;
     if (holder && holder !== process.pid && isAlive(holder)) {
-      if (await ouidRunning(socketPath)) return false;
+      if (await ouidRunning()) return false;
       if (young && Date.now() > deadline) return false;
       if (!young) fs.rmSync(file, { force: true });
     } else {
@@ -187,7 +188,7 @@ export async function runOuid(options: OuidOptions): Promise<void> {
   setLogger(createFileLogger(path.join(getOuidDir(), 'ouid.log')));
   const log = (await import('../logger')).getLogger().scope('ouid');
 
-  if ((await ouidRunning(socketPath)) || !(await claimServing(socketPath))) {
+  if ((await ouidRunning()) || !(await claimServing())) {
     log.info('another ouid is already serving; leaving it be', { socketPath });
     return;
   }
@@ -353,10 +354,10 @@ function rememberApiPort(apiPort: number): void {
 export async function runBridge(options: Omit<OuidOptions, 'version'>, start: () => void): Promise<void> {
   configure(options);
   const socketPath = getOuidSocketPath();
-  if (!(await ouidRunning(socketPath))) {
+  if (!(await ouidRunning())) {
     start();
     const deadline = Date.now() + 20_000;
-    while (!(await ouidRunning(socketPath))) {
+    while (!(await ouidRunning())) {
       if (Date.now() > deadline) throw new Error('ouid did not start');
       await new Promise((resolve) => setTimeout(resolve, 20));
     }
@@ -364,11 +365,12 @@ export async function runBridge(options: Omit<OuidOptions, 'version'>, start: ()
   // ssh sets this only for a connection that forwards the user's agent.
   const agent = process.env.SSH_AUTH_SOCK;
   if (agent) {
-    await connectSocket(socketPath)
+    await connectOuid()
       .then((connection) => connection.invoke('ouid:agent-socket', [agent]).finally(() => connection.close()))
       .catch(() => undefined);
   }
   const socket = net.connect(socketPath);
+  socket.write(encode({ auth: ensureSecret() }));
   process.stdin.pipe(socket);
   socket.pipe(process.stdout);
   socket.on('close', () => process.exit(0));
