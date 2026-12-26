@@ -236,6 +236,13 @@ describe('a trashed task', () => {
       success: true,
       worktreePath: worktree,
     });
+
+    // Its own still goes when git has the path in other capitals than the disk, as macOS allows.
+    const respelled = path.join(tmpDir, 'WORKTREES', 'project', 'T-3');
+    git(`worktree add -q -b respelled "${respelled}"`);
+    await createTask(repoDir, 3, 'Task 3', { branch: 'respelled', worktreePath: respelled, mergeTarget: 'main' });
+    expect(await trashTask(repoDir, 3)).toMatchObject({ success: true, worktreeTrashed: respelled });
+    expect((await restoreTask(repoDir, 3)).worktreePath).toBeTruthy();
   });
 
   test('restored while its branch is checked out in the project keeps its uncommitted changes until they fit', async () => {

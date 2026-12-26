@@ -886,7 +886,7 @@ export async function isTaskWorktree(projectPath: string, taskNumber: number, di
     if (isPathWithinBase(real, await fs.realpath(projectPath))) return false;
     const gitDir = mainGitDirOf(projectPath);
     if (!gitDir) return false;
-    worktreeAdminDir(gitDir, real);
+    worktreeAdminDir(gitDir, dir);
     // A sandbox can rewrite the entry checked above to point at another repository, whose .git is a directory.
     const isRepository = await fs.lstat(path.join(real, '.git')).then(
       (stat) => stat.isDirectory(),
