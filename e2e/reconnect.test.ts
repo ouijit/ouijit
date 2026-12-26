@@ -22,8 +22,7 @@ import {
   skipOuidWait,
   removeWrittenTo,
 } from './fixtures';
-import { setUserDataPath, getOuidSocketPath } from '../src/paths';
-import { connectSocket } from '../src/ouid/wire';
+import { connectOuid } from '../src/ouid/secret';
 
 const execFileAsync = promisify(execFile);
 
@@ -141,8 +140,7 @@ async function asChat(app: ElectronApplication, id: string, repo: string, args: 
 }
 
 async function stopForUpdate(userData: string): Promise<void> {
-  setUserDataPath(fs.realpathSync(userData));
-  const connection = await connectSocket(getOuidSocketPath(), { timeoutMs: 2000 });
+  const connection = await connectOuid(fs.realpathSync(userData), { timeoutMs: 2000 });
   await connection.invoke('ouid:stop-for-update', []).catch(() => undefined);
   connection.close();
 }

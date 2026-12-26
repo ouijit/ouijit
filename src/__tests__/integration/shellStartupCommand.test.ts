@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { spawnHolder } from '../../ouid/holderLink';
+import { holderToken, spawnHolder } from '../../ouid/holderLink';
 import { installShellIntegration, resolveShellIntegration } from '../../shellIntegration';
 import { writeFakeExecutable } from '../fakeExecutable';
 
@@ -64,6 +64,7 @@ async function spawnShell(shell: string, command: string, userHome = home) {
   const launch = resolveShellIntegration(shell).launch({ shell, integrationDir, command });
   const { link, tail } = await spawnHolder({
     socketPath: path.join(root, `h${spawned++}.sock`),
+    token: holderToken(),
     file: launch.file,
     args: launch.args,
     cols: 120,
@@ -74,6 +75,7 @@ async function spawnShell(shell: string, command: string, userHome = home) {
       PATH: `${wrapperDir}:/usr/bin:/bin`,
       TERM: 'xterm-256color',
       OUIJIT_WRAPPER_DIR: wrapperDir,
+      OUIJIT_E2E_OWNER: String(process.pid),
       OUIJIT_SHELL_INTEGRATION_DIR: integrationDir,
       ...launch.env,
     },

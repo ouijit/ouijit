@@ -4,7 +4,9 @@ import { afterAll, describe, expect, test } from 'vitest';
 import { OuidClient } from '../../../ouid/client';
 import { listen } from '../../../ouid/server';
 import { pushRaw } from '../../../ipc/helpers';
-import { getOuidSocketPath, setUserDataPath } from '../../../paths';
+import { connectOuid, ensureSecret } from '../../../ouid/secret';
+import { connectSocket, encode } from '../../../ouid/wire';
+import { setUserDataPath } from '../../../paths';
 import { shutDown, startOuid, tmpDir, type OuidProcess } from './ouidProcess';
 
 const root = tmpDir('ouijit-ouid-reconnect-');
@@ -32,10 +34,13 @@ describe('the app’s calls to ouid', () => {
     running.push(await startOuid(userData));
     const latest = () => running.at(-1)!;
     let startedAt = 0;
-    const client = new OuidClient(getOuidSocketPath(), async () => {
-      startedAt = Date.now();
-      running.push(await startOuid(userData));
-    });
+    const client = new OuidClient(
+      () => connectOuid(userData, { timeoutMs: 5000 }),
+      async () => {
+        startedAt = Date.now();
+        running.push(await startOuid(userData));
+      },
+    );
     clients.push(client);
     const status = () => client.invoke('ouid:status', []) as Promise<{ pid: number }>;
     const first = latest();
@@ -91,7 +96,12 @@ describe('the app’s calls to ouid', () => {
     });
     server.on('connection', (socket) => sockets.push(socket));
     const pushing = setInterval(() => pushRaw('tick', []), 50);
-    const client = new OuidClient(socketPath, async () => undefined, undefined, 1500);
+    const client = new OuidClient(
+      () => connectSocket(socketPath, { secret: ensureSecret() }),
+      async () => undefined,
+      undefined,
+      1500,
+    );
     clients.push(client);
 
     expect(await client.invoke('work', [])).toBe('done');
@@ -100,6 +110,7 @@ describe('the app’s calls to ouid', () => {
     const rawClient = async () => {
       const socket = net.connect(socketPath);
       await new Promise((resolve) => socket.once('connect', resolve));
+      socket.write(encode({ auth: ensureSecret() }));
       for (let i = 0; i < 8; i++) socket.write(`${JSON.stringify({ id: i, call: 'chunk', args: [] })}\n`);
       return { socket, served: () => sockets.at(-1)! };
     };

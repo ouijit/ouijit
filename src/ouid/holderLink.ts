@@ -1,4 +1,5 @@
-import { spawn } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import * as fs from 'node:fs';
 import { EventEmitter } from 'node:events';
 import * as net from 'node:net';
@@ -40,6 +41,8 @@ export interface Exit {
 
 export interface HolderSpawn {
   socketPath: string;
+  /** From `holderToken`. Whoever has it types into the terminal. */
+  token: string;
   cols: number;
   rows: number;
   cwd: string;
@@ -55,6 +58,11 @@ export function holderBinary(): string {
   return resolveBundledBinary('ouijit-holder');
 }
 
+/** What a holder asks of each client: 64 characters, as src/ouid/holder.c reads. */
+export function holderToken(): string {
+  return randomBytes(32).toString('hex');
+}
+
 /** A shell's exit status for an exit: 128 + the signal when one ended it. */
 export function exitStatus(exit: Exit): number {
   return exit.signal ? 128 + exit.signal : exit.code;
@@ -62,6 +70,13 @@ export function exitStatus(exit: Exit): number {
 
 export function signalNumber(name: NodeJS.Signals): number {
   return osConstants.signals[name];
+}
+
+const starting = new Set<ChildProcess>();
+
+/** End the holders no ouid has attached to yet: once this one is gone, no record says they are there. */
+export function endStartingHolders(): void {
+  for (const holder of starting) holder.kill();
 }
 
 /**
@@ -72,9 +87,25 @@ export async function spawnHolder(spec: HolderSpawn): Promise<{ link: HolderLink
   const child = spawn(
     holderBinary(),
     [spec.socketPath, String(spec.cols), String(spec.rows), spec.cwd, '--', spec.file, ...spec.args],
-    { env: spec.env, detached: true, stdio: 'ignore' },
+    { env: spec.env, detached: true, stdio: ['pipe', 'ignore', 'ignore'] },
   );
+  // One that exits before reading it is reported by its exit.
+  child.stdin.on('error', () => undefined);
+  child.stdin.end(spec.token);
   child.unref();
+  starting.add(child);
+  try {
+    return await attachWhenListening(child, spec.socketPath, spec.token);
+  } finally {
+    starting.delete(child);
+  }
+}
+
+async function attachWhenListening(
+  child: ChildProcess,
+  socketPath: string,
+  token: string,
+): ReturnType<typeof attachHolder> {
   const failed = new Promise<never>((_, reject) => {
     child.once('error', reject);
     child.once('exit', (code) => reject(new Error(`terminal holder exited with ${code}`)));
@@ -82,7 +113,7 @@ export async function spawnHolder(spec: HolderSpawn): Promise<{ link: HolderLink
   const deadline = Date.now() + START_MS;
   for (;;) {
     try {
-      return await Promise.race([attachHolder(spec.socketPath), failed]);
+      return await Promise.race([attachHolder(socketPath, token), failed]);
     } catch (error) {
       if (Date.now() > deadline || !isNotListening(error)) {
         child.kill();
@@ -95,17 +126,23 @@ export async function spawnHolder(spec: HolderSpawn): Promise<{ link: HolderLink
 
 function isNotListening(error: unknown): boolean {
   const code = (error as NodeJS.ErrnoException).code;
-  return code === 'ENOENT' || code === 'ECONNREFUSED';
+  // Reset by one told to end as it was reached, whose exit says so.
+  return code === 'ENOENT' || code === 'ECONNREFUSED' || code === 'ECONNRESET';
 }
 
 /** Attach to a holder already running at `socketPath`; any other client it had is let go. */
-export function attachHolder(socketPath: string): Promise<{ link: HolderLink; welcome: Welcome; tail: Buffer }> {
+export function attachHolder(
+  socketPath: string,
+  token: string,
+): Promise<{ link: HolderLink; welcome: Welcome; tail: Buffer }> {
   return new Promise((resolve, reject) => {
     const socket = net.connect(socketPath);
     const link = new HolderLink(socket);
     let welcome: Welcome | null = null;
     const onError = (error: Error) => reject(error);
     socket.once('error', onError);
+    const closed = Object.assign(new Error('the terminal holder closed the connection'), { code: 'ECONNRESET' });
+    socket.once('close', () => reject(closed));
     link.handshake = (kind, payload) => {
       if (kind === WELCOME) welcome = JSON.parse(payload.toString('utf8')) as Welcome;
       else if (kind === TAIL && welcome) {
@@ -114,7 +151,7 @@ export function attachHolder(socketPath: string): Promise<{ link: HolderLink; we
         resolve({ link, welcome, tail: payload });
       }
     };
-    socket.once('connect', () => link.frame(HELLO, Buffer.alloc(0)));
+    socket.once('connect', () => link.frame(HELLO, Buffer.from(token)));
   });
 }
 
@@ -185,7 +222,7 @@ export class HolderLink extends EventEmitter<{ output: [Buffer]; exited: [Exit];
     this.frame(SIGNAL, payload);
   }
 
-  /** The holder ends: hanging up a program still running, or after its exit has been heard. */
+  /** The holder ends: hanging up a program still running, and killing one that stays, or after its exit has been heard. */
   release(): void {
     this.frame(RELEASE, Buffer.alloc(0));
     this.socket.end();
