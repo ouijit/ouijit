@@ -15,6 +15,9 @@ test("a sandbox gets Antigravity's access from the command the user started in i
     'caffeinate -i agy -c',
     'env -u AMULET_SHIM_VISITED TERM=xterm agy',
     "bash -lc 'agy -c'",
+    'out="$(agy -p \'review this\')"; echo "$out"',
+    '"$HOME/My Tools/agy" -c',
+    'agy -p hi>out.txt',
   ]) {
     expect(sandboxForCommand(spec, command).agents, command).toEqual(['antigravity']);
   }
@@ -44,6 +47,9 @@ test('a sandboxed agent neither starts nor steers anything with access it does n
   expect(sandboxForCommand(claudes, 'agy --version; cat ~/.gemini/oauth_creds.json')).toEqual(claudes);
   expect(() => sandboxForAgent(claudes, 'antigravity')).toThrow(/outside your sandbox/);
   expect(sandboxForAgent(settled(antigravitys), 'antigravity')).toEqual(antigravitys);
+
+  const custom = settled({ ...spec, provider: 'custom' });
+  expect(withinSandbox(sandboxForAgent(custom, 'antigravity'), custom)).toBe(true);
 
   expect(withinSandbox(antigravitys, claudes)).toBe(false);
   expect(withinSandbox(claudes, antigravitys)).toBe(true);

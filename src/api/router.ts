@@ -552,11 +552,15 @@ async function refuseChatOutsideSandbox({ auth, body }: ParsedRequest, projectPa
   }
 }
 
-/** The same, for a start that may open the task in a terminal instead. */
+/** The same, for a start, which can also open a terminal, or nothing where it skips the hook. */
 async function refuseStartOutsideSandbox(r: ParsedRequest, projectPath: string): Promise<void> {
+  if (!r.auth.sandboxed) return;
+  const { hookMode, agent, model, ...asked } = parseHookControl(r.body);
+  if (agent) return refuseChatOutsideSandbox(r, projectPath);
+  if (hookMode === 'skip' && !model) return;
   const [{ enabled }, opening] = await Promise.all([loadChatSettings(), loadTaskOpening(projectPath)]);
-  const surface = parseHookControl(r.body).surface ?? (callerIsHomeChat(r.auth.ptyId) ? 'chat' : opening.surface);
-  if (r.body.agent !== undefined || (enabled && surface === 'chat')) await refuseChatOutsideSandbox(r, projectPath);
+  const surface = asked.surface ?? (callerIsHomeChat(r.auth.ptyId) ? 'chat' : opening.surface);
+  if (enabled && surface === 'chat') await refuseChatOutsideSandbox(r, projectPath);
 }
 
 /** Where a session the caller opens runs: as asked, unless the caller is sandboxed. */
@@ -577,7 +581,7 @@ function emptyChatToReuse(r: ParsedRequest, projectPath: string, taskNumber: num
   if (r.body.agent !== undefined && r.body.agent !== empty.agent) return null;
   if (r.body.sandbox !== undefined) return null;
   const caller = callerSandbox(r.auth);
-  if (caller && !(empty.sandbox && withinSandbox(empty.sandbox, caller))) return null;
+  if (caller && !withinSandbox(empty.sandbox, caller)) return null;
   return empty.id;
 }
 
@@ -1256,9 +1260,9 @@ const routes: Route[] = [
       // the same hook-control flags as task-start. Validate them up front so a
       // bad hookMode fails before any status is written.
       if (status === 'in_progress' || status === 'in_review' || status === 'done') parseHookControl(r.body);
-      const before = (await getTaskByNumber(project, num))?.status;
-      if (status === 'in_progress' && before === 'todo') await refuseStartOutsideSandbox(r, project);
-      const closing = status === 'done' && before !== 'done' ? chatsOnTask(project, num) : [];
+      if (r.body.agent !== undefined) await refuseChatOutsideSandbox(r, project);
+      const closing =
+        status === 'done' && (await getTaskByNumber(project, num))?.status !== 'done' ? chatsOnTask(project, num) : [];
       const result = await quietForChat(r, project, num, () =>
         setTaskStatusWithHooks(project, num, status as 'todo' | 'in_progress' | 'in_review' | 'done'),
       );
@@ -1579,6 +1583,7 @@ const routes: Route[] = [
   ),
 
   route('POST', 'sandbox/wrap', (r) => {
+    hostOnly(r);
     const { argv, cwd, backend } = r.body;
     if (!Array.isArray(argv) || argv.length === 0 || !argv.every((a) => typeof a === 'string')) {
       throw new HttpError(400, 'argv must be a non-empty array of strings');

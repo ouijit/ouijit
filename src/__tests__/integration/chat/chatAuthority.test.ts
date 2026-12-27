@@ -315,6 +315,7 @@ describe('what Chat can do', () => {
     expect((await api('PUT', `scripts/x?${project}`, script)).status).toBe(403);
     expect((await api('DELETE', `scripts/x?${project}`)).status).toBe(403);
     expect((await api('POST', `panels/${chat}/markdown`, { path: path.join(repo, 'README.md') })).status).toBe(403);
+    expect((await api('POST', 'sandbox/wrap', { argv: ['agy'], cwd: repo })).status).toBe(403);
 
     token = issueToken(chat, 'host');
     expect((await api('PUT', `hooks/start?${project}`, hook)).status).toBe(200);
@@ -357,15 +358,17 @@ describe('what Chat can do', () => {
     for (const [method, route, body] of [
       ['POST', 'tasks/start', { name: 'Never made', hookMode: 'run' }],
       ['POST', 'tasks/11/start', { hookMode: 'run' }],
-      ['PATCH', 'tasks/11/status', { status: 'in_progress', hookMode: 'run' }],
+      ['PATCH', 'tasks/11/status', { status: 'in_progress', hookMode: 'run', agent: 'antigravity' }],
       ['POST', 'chats', {}],
     ] as const) {
       const outside = await api(method, `${route}?${project}`, body);
       expect(outside, route).toMatchObject({ status: 403, error: expect.stringMatching(/outside your sandbox/) });
     }
+    expect((await getTaskByNumber(repo, 11))?.status).toBe('todo');
+    // A start that opens no chat needs no agent's login.
+    expect((await api('POST', `tasks/11/start?${project}`, { hookMode: 'skip' })).status).toBe(200);
     await setGlobalSetting(CHAT_SETTING_KEYS.taskAgent, '');
     await setGlobalSetting(CHAT_SETTING_KEYS.enabled, '');
-    expect((await getTaskByNumber(repo, 11))?.status).toBe('todo');
 
     // It steers the agents in its sandbox, and not one on the host. The sibling's agent has exited here, so
     // getting as far as being told so is getting past the sandbox.
