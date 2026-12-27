@@ -41,11 +41,11 @@ export function sandboxForAgent({ agents, inherited, ...spec }: SandboxSpec, age
   return { ...spec, agents: [apart] };
 }
 
-/** The sandbox a command the user saved or typed runs in: with the agents it runs, unless it is a sandboxed agent's. */
+/** The sandbox a command runs in: with the agents it runs, of those a sandboxed agent starting it has. A shell of its has them all. */
 export function sandboxForCommand(spec: SandboxSpec, command: string): SandboxSpec {
-  if (spec.inherited) return spec;
-  const { agents: _, ...rest } = spec;
   const programs = shellPrograms(command);
   const run = apartIn(spec).filter((id) => programs.includes(NAMED_AGENTS[id].command));
+  if (spec.inherited) return command.trim() ? { ...spec, agents: run.filter((id) => spec.agents?.includes(id)) } : spec;
+  const { agents: _, ...rest } = spec;
   return run.length > 0 ? { ...rest, agents: run } : rest;
 }

@@ -22,7 +22,7 @@ export interface SandboxSpec {
   settings: string;
   /** Agents it has the pack of beyond the shared profile's, by id. `agentAccess.ts` decides them. */
   agents?: readonly string[];
-  /** Whether `agents` are those of the sandboxed agent that started it, which what it runs does not change. */
+  /** Whether a sandboxed agent started it, so `agents` is the most it can have. */
   inherited?: boolean;
 }
 

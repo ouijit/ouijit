@@ -1,6 +1,6 @@
 import { beforeEach, expect, test, vi } from 'vitest';
-import { settled } from '../../sandbox/agentAccess';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { settled } from '../../sandbox/agentAccess';
 import { RunHookDialog } from '../../components/dialogs/RunHookDialog';
 import { beginTransition } from '../../services/taskStartService';
 import { terminalInstances } from '../../components/terminal/terminalRegistry';
@@ -294,7 +294,6 @@ test('a task started as a chat in a terminal project keeps its chat hooks throug
   await until(() => vi.mocked(window.api.chat.prompt).mock.calls.length === sentBefore + 1);
   const reviewChat = main.chats.find((c) => c.taskId === 9)!;
   expect(reviewChat.sandbox).toEqual({ provider: 'nono', settings: PROJECT });
-
   expect(vi.mocked(window.api.chat.prompt).mock.lastCall?.slice(0, 2)).toEqual([
     reviewChat.id,
     { text: 'Look it over', attachments: [], typed: false },

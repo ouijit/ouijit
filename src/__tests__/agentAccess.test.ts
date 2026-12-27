@@ -22,6 +22,10 @@ test("a sandbox gets Antigravity's access from the command the user started in i
     'timeout 1.5h agy -c',
     'env -u lower -C web agy',
     'exec -a x agy',
+    'bash -o pipefail -c "agy"',
+    "claude $'it\\'s here'; agy",
+    'case $x in claude) claude ;; *) agy ;; esac',
+    'case $x in\n  a) claude ;;\nesac\nagy',
     "cat <<\\EOF\nit's\nEOF\nagy",
     'bash -lc agy',
     '2>/dev/null agy',
@@ -45,6 +49,11 @@ test("a sandbox gets Antigravity's access from the command the user started in i
     "claude 'it'\\''s broken; agy hangs'",
     "claude \"$(cat <<'EOF'\nIt's this:\nagy is slow\nEOF\n)\"",
     'claude > agy',
+    'tools=(agy claude); claude',
+    'agy() { echo no; }; claude',
+    'case $x in claude) claude ;; (agy) echo hi ;; esac',
+    'x=$(case $y in agy) echo hi ;; esac); claude',
+    'bash run.sh -c agy',
     'command -v agy >/dev/null || echo missing; claude',
   ]) {
     expect(sandboxForCommand(spec, command), command).toEqual(spec);
@@ -61,6 +70,9 @@ test('a sandboxed agent neither starts nor steers anything with access it does n
   expect(sandboxForCommand(claudes, 'agy --version; cat ~/.gemini/oauth_creds.json')).toEqual(claudes);
   expect(() => sandboxForAgent(claudes, 'antigravity')).toThrow(/outside your sandbox/);
   expect(sandboxForAgent(settled(antigravitys), 'antigravity')).toEqual(antigravitys);
+  expect(sandboxForCommand(settled(antigravitys), 'agy -c').agents).toEqual(['antigravity']);
+  expect(sandboxForCommand(settled(antigravitys), '').agents).toEqual(['antigravity']);
+  expect(sandboxForCommand(settled(antigravitys), 'claude -c').agents).toEqual([]);
 
   const custom = settled({ ...spec, provider: 'custom' });
   expect(withinSandbox(sandboxForAgent(custom, 'antigravity'), custom)).toBe(true);

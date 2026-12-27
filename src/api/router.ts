@@ -153,6 +153,7 @@ import {
   unfollow,
 } from '../chat/wake';
 import { sentElsewhere } from '../orchestration/service';
+import { hookTypeForTransition } from '../services/hookRun';
 import { addExistingProject, createAndRegisterProject } from '../services/projectRegistration';
 import { MAX_ICON_REQUEST_BYTES, clearProjectIcon, setProjectIcon } from '../projectIcons';
 import { tellAsker } from '../chat/decisions';
@@ -177,6 +178,8 @@ import type {
   SandboxProviderId,
   ProjectIconResult,
   TaskMetadata,
+  HookType,
+  TaskStatus,
 } from '../types';
 import { SHELL_LABEL } from '../types';
 import {
@@ -574,7 +577,7 @@ async function refuseChatOutsideSandbox({ auth, body }: ParsedRequest, projectPa
 async function refuseMoveOutsideSandbox(
   r: ParsedRequest,
   projectPath: string,
-  move: 'start' | 'continue' | 'review',
+  move: HookType,
   task: TaskMetadata | null,
   opensAs?: TaskSurface,
 ): Promise<void> {
@@ -1297,10 +1300,8 @@ const routes: Route[] = [
       // bad hookMode fails before any status is written.
       if (status === 'in_progress' || status === 'in_review' || status === 'done') parseHookControl(r.body);
       const before = await getTaskByNumber(project, num);
-      if (before?.status !== status && (status === 'in_progress' || status === 'in_review')) {
-        const move = status === 'in_review' ? 'review' : before?.status === 'todo' ? 'start' : 'continue';
-        await refuseMoveOutsideSandbox(r, project, move, before);
-      }
+      const move = before && hookTypeForTransition(before.status, status as TaskStatus);
+      if (move) await refuseMoveOutsideSandbox(r, project, move, before);
       const closing = status === 'done' && before?.status !== 'done' ? chatsOnTask(project, num) : [];
       const result = await quietForChat(r, project, num, () =>
         setTaskStatusWithHooks(project, num, status as 'todo' | 'in_progress' | 'in_review' | 'done'),

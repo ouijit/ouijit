@@ -8,8 +8,8 @@
  * does not abort or break in-flight starts. State is held in `projectStore`.
  */
 
-import { withinAccess } from '../sandbox/agentAccess';
 import log from 'electron-log/renderer';
+import { withinAccess } from '../sandbox/agentAccess';
 import { addProjectTerminal } from '../components/terminal/terminalActions';
 import { runOnTaskChat, type SetupCommand } from '../components/chat/chatActions';
 import { terminalInstances } from '../components/terminal/terminalRegistry';

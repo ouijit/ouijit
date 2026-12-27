@@ -237,7 +237,6 @@ class AcpSession implements DriverSession {
   private cwd = '';
   /** The id each setting has in the agent's `configOptions`, for one that lists its settings there. */
   private readonly configIds = new Map<Setting, string>();
-  /** Each setting's value now, for a cleared chat to keep. */
   private readonly current = new Map<Setting, string>();
   private commands: ChatCommand[] = [];
   /** The instructions as the agent's own `_meta`, sent with each session in place of the tagged preamble. */

@@ -1726,6 +1726,7 @@ describe('Antigravity in a terminal', () => {
     expect(run(['--server', '-c']).argv).toEqual(['--server', '-c']);
     // An agy from before the shared server refuses a flag it does not know.
     expect(run(['-c'], { STUB_HELP: 'Usage of agy:' }).argv).toEqual(['-c']);
+    expect(run(['-p', 'review this'], { OUIJIT_HOOK_BIN: '/outer' }).hook).toBe('');
     expect(run([], { OUIJIT_API_URL: '' })).toMatchObject({ argv: ['--no-server'], hook: '' });
     expect(run(['login', '--status'])).toMatchObject({ argv: ['login', '--status'], hook: '', reference: '' });
   });

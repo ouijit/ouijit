@@ -1,7 +1,7 @@
 /** Words that can stand before a command's program without being it. */
 const KEYWORDS = new Set(['if', 'then', 'elif', 'else', 'while', 'until', 'do', '!', '{']);
 /** Programs that run another, with the options of theirs that take a separate value. */
-const RUNNERS = new Map([
+const RUNNERS = new Map<string, string[]>([
   ['arch', []],
   ['caffeinate', []],
   ['command', []],
@@ -13,7 +13,7 @@ const RUNNERS = new Map([
   ['sudo', ['-u']],
   ['time', []],
   ['timeout', []],
-] as [string, string[]][]);
+]);
 const SHELL = /^(ba|z|da|k|fi)?sh$/;
 const ASSIGNMENT = /^\w+=/;
 /** An option, a number such as a timeout's, or a name in capitals, such as a signal's. */
@@ -52,6 +52,9 @@ export function shellPrograms(source: string): string[] {
     let words: string[] = [];
     let word: string | undefined;
     let redirected = false;
+    // In a `case`, what stands before each `)` is a pattern rather than a command.
+    let cases = 0;
+    let pattern = false;
     const heredocs: string[] = [];
     const endWord = () => {
       if (word === undefined) return;
@@ -61,15 +64,30 @@ export function shellPrograms(source: string): string[] {
     };
     const endCommand = () => {
       endWord();
-      programs.push(...programOf(words));
+      if (words[0] === 'case') {
+        cases++;
+        pattern = true;
+      } else if (words[0] === 'esac') {
+        cases--;
+        pattern = false;
+      } else if (!pattern) programs.push(...programOf(words));
       words = [];
       redirected = false;
     };
 
     while (at < source.length) {
       const char = source[at++];
+      if (char === ')' && (pattern || words[0] === 'case')) {
+        endCommand();
+        pattern = false;
+        continue;
+      }
       if (char === close) break;
-      if (char === '\\') {
+      if (char === '$' && source[at] === "'") {
+        const quoted = /^'((?:\\[^]|[^'\\])*)'?/.exec(source.slice(at))!;
+        word = (word ?? '') + quoted[1];
+        at += quoted[0].length;
+      } else if (char === '\\') {
         const next = source[at++] ?? '';
         if (next !== '\n') word = (word ?? '') + next;
       } else if (char === "'") {
@@ -81,7 +99,14 @@ export function shellPrograms(source: string): string[] {
       } else if (char === '#' && word === undefined) {
         const end = source.indexOf('\n', at);
         at = end === -1 ? source.length : end;
+      } else if (char === '(' && word !== undefined) {
+        // A function's name, or an array's values.
+        const known = programs.length;
+        commands(')');
+        programs.length = known;
+        word = undefined;
       } else if (char === '(') {
+        if (pattern) continue;
         endCommand();
         commands(')');
       } else if (char === '<' || char === '>') {
@@ -107,6 +132,7 @@ export function shellPrograms(source: string): string[] {
         }
       } else if (';&|)'.includes(char)) {
         endCommand();
+        if (char === ';' && source[at] === ';' && cases > 0) pattern = true;
       } else if (/\s/.test(char)) {
         endWord();
       } else {
@@ -133,8 +159,12 @@ function programOf(words: string[]): string[] {
       if (name === 'command' && /^-[vV]$/.test(words[at] ?? '')) return [name];
       while (at < words.length && RUNNER_ARGUMENT.test(words[at])) at += valued.includes(words[at]) ? 2 : 1;
     } else if (SHELL.test(name)) {
-      const inline = words.findIndex((word, index) => index > at && /^-\w*c$/.test(word));
-      return inline === -1 ? [name] : shellPrograms(words[inline + 1] ?? '');
+      at++;
+      while (/^[-+]/.test(words[at] ?? '')) {
+        if (/^-\w*c$/.test(words[at])) return shellPrograms(words[at + 1] ?? '');
+        at += words[at].endsWith('o') ? 2 : 1;
+      }
+      return [name];
     } else return [name];
   }
   return [];
