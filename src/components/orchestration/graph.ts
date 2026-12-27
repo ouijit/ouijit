@@ -406,6 +406,8 @@ export function hierarchy(snapshot: OrchestrationSnapshot, now: number): Tree {
     }
   }
 
+  const originOf = (n: GNode): string =>
+    (n.ref.kind === 'task' && n.ref.task.byAutomation && nodeOf.get(n.ref.task.byAutomation)) || root.id;
   const parentOf = new Map<string, string>();
   for (const n of nodes.values()) {
     if (n.kind === 'you') continue;
@@ -416,11 +418,9 @@ export function hierarchy(snapshot: OrchestrationSnapshot, now: number): Tree {
     }
     const keys = subjects.get(n.id) ?? [];
     const lead = follows.find((f) => keys.includes(f.subject) && nodeOf.has(f.chat) && nodeOf.get(f.chat) !== n.id);
-    const by = n.ref.kind === 'task' && n.ref.task.byAutomation ? `auto:${n.ref.task.byAutomation}` : null;
-    const origin = by && nodes.has(by) ? by : root.id;
-    parentOf.set(n.id, lead ? (nodeOf.get(lead.chat) as string) : origin);
+    parentOf.set(n.id, lead ? (nodeOf.get(lead.chat) as string) : originOf(n));
   }
-  // A task nobody follows sits with its project's other tasks, under the chat that follows most of them.
+  // A task nobody follows and no automation started sits with its project's other tasks, under the chat that follows most of them.
   const held = new Map<string, number>();
   for (const [id, at] of parentOf) {
     const n = nodes.get(id);
@@ -451,17 +451,17 @@ export function hierarchy(snapshot: OrchestrationSnapshot, now: number): Tree {
     if (leadsBack) caller.loops = n.id;
     else parentOf.set(n.id, caller.id);
   }
-  const reachesRoot = (id: string): boolean => {
+  const inLoop = (id: string): boolean => {
     const seen = new Set<string>();
-    for (let at = id; at !== root.id; at = parentOf.get(at) ?? root.id) {
-      if (seen.has(at)) return false;
+    for (let at = parentOf.get(id); at && !seen.has(at); at = parentOf.get(at)) {
+      if (at === id) return true;
       seen.add(at);
     }
-    return true;
+    return false;
   };
   for (const n of nodes.values()) {
-    if (n.kind === 'you') continue;
-    if (!reachesRoot(n.id)) parentOf.set(n.id, root.id);
+    if (inLoop(n.id)) parentOf.set(n.id, originOf(n));
+    if (inLoop(n.id)) parentOf.set(n.id, root.id);
   }
   for (const n of nodes.values()) {
     if (n.kind === 'you') continue;

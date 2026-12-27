@@ -24,7 +24,7 @@ import { chatHost } from '../../../chat/host';
 import { installHomeChatWakes, onChatWanted } from '../../../chat/wake';
 import { homeChatState, installHomeChat } from '../../../chat/homeChat';
 import { getDriver } from '../../../chat/drivers';
-import { HOME_CHAT_SETTING_KEYS, UNTITLED_CHAT } from '../../../chat/preferences';
+import { automationKey, HOME_CHAT_SETTING_KEYS, taskKey, UNTITLED_CHAT } from '../../../chat/preferences';
 import { createAutomation } from '../../../automations/service';
 import { setAutomationsRoot } from '../../../paths';
 import { hierarchy } from '../../../components/orchestration/graph';
@@ -264,13 +264,13 @@ describe('following', () => {
         _resetOrchestrationForTesting();
         const snapshot = await watch('overview');
         unwatch('overview');
-        return hierarchy(snapshot, Date.now()).nodes.get(`task:${repo}#2`)?.parent;
+        return hierarchy(snapshot, Date.now()).nodes.get(`task:${taskKey(repo, 2)}`)?.parent;
       };
-      expect(await drawnUnder()).toBe(`auto:automation:${sentinel.id}`);
+      expect(await drawnUnder()).toBe(`auto:${automationKey(sentinel.id)}`);
       expect((await api('PUT', `following/tasks/2${inRepo}`, {})).status).toBe(200);
       expect(await drawnUnder()).toBe(PROJECT_CHAT);
       expect((await api('DELETE', `following/tasks/2${inRepo}`)).status).toBe(200);
-      expect(await drawnUnder()).toBe(`auto:automation:${sentinel.id}`);
+      expect(await drawnUnder()).toBe(`auto:${automationKey(sentinel.id)}`);
 
       // A chat deleted takes what it followed with it.
       token = issueToken(PROJECT_CHAT, 'host');
