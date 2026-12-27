@@ -31,7 +31,12 @@ import { decide, decisions, ended } from '../../../decisions';
 import { initCliPanels } from '../../../cliPanels';
 import { invoke, onPush } from '../../../ipc/helpers';
 import type { CliAskOp } from '../../../types';
-import { CHAT_SETTING_KEYS, HOME_CHAT_SETTING_KEYS, type HomeChatState } from '../../../chat/preferences';
+import {
+  CHAT_SETTING_KEYS,
+  HOME_CHAT_SETTING_KEYS,
+  taskOpeningKey,
+  type HomeChatState,
+} from '../../../chat/preferences';
 import { transcriptText, type AskNode, type ChatSnapshot, type UserMessageNode } from '../../../chat/model';
 import { loadCassette, loadCassettes, replayingSpawn } from './cassette';
 import { writeFakeExecutable } from '../../fakeExecutable';
@@ -357,10 +362,12 @@ describe('what Chat can do', () => {
     // Named or not: the project's own choice is said no to here too, not after the task has started.
     await setGlobalSetting(CHAT_SETTING_KEYS.enabled, '1');
     await setGlobalSetting(CHAT_SETTING_KEYS.taskAgent, 'antigravity');
+    await setGlobalSetting(taskOpeningKey(repo), JSON.stringify({ chatHooks: { review: { message: 'Look' } } }));
     for (const [method, route, body] of [
       ['POST', 'tasks/start', { name: 'Never made', hookMode: 'run' }],
       ['POST', 'tasks/11/start', { hookMode: 'run' }],
       ['PATCH', 'tasks/11/status', { status: 'in_progress', hookMode: 'run' }],
+      ['PATCH', 'tasks/11/status', { status: 'in_review', hookMode: 'run' }],
       ['POST', 'chats', {}],
     ] as const) {
       const outside = await api(method, `${route}?${project}`, body);

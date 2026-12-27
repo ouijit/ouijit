@@ -1,18 +1,19 @@
 /** Words that can stand before a command's program without being it. */
 const KEYWORDS = new Set(['if', 'then', 'elif', 'else', 'while', 'until', 'do', '!', '{']);
-const RUNNERS = new Set([
-  'arch',
-  'caffeinate',
-  'command',
-  'env',
-  'exec',
-  'nice',
-  'nohup',
-  'stdbuf',
-  'sudo',
-  'time',
-  'timeout',
-]);
+/** Programs that run another, with the options of theirs that take a separate value. */
+const RUNNERS = new Map([
+  ['arch', []],
+  ['caffeinate', []],
+  ['command', []],
+  ['env', ['-u', '-C']],
+  ['exec', ['-a']],
+  ['nice', []],
+  ['nohup', []],
+  ['stdbuf', []],
+  ['sudo', ['-u']],
+  ['time', []],
+  ['timeout', []],
+] as [string, string[]][]);
 const SHELL = /^(ba|z|da|k|fi)?sh$/;
 const ASSIGNMENT = /^\w+=/;
 /** An option, a number such as a timeout's, or a name in capitals, such as a signal's. */
@@ -88,7 +89,7 @@ export function shellPrograms(source: string): string[] {
         endWord();
         const heredoc = char === '<' && /^<-?[ \t]*(['"]?)([^\s'"<>|&;()]+)\1/.exec(source.slice(at));
         if (heredoc) {
-          heredocs.push(heredoc[2]);
+          heredocs.push(heredoc[2].replaceAll('\\', ''));
           at += heredoc[0].length;
         } else {
           while ('<>&|'.includes(source[at] ?? ' ')) at++;
@@ -126,8 +127,11 @@ function programOf(words: string[]): string[] {
     const name = words[at].split('/').pop()!;
     if (KEYWORDS.has(name) || ASSIGNMENT.test(words[at])) at++;
     else if (RUNNERS.has(name)) {
+      const valued = RUNNERS.get(name)!;
       at++;
-      while (at < words.length && RUNNER_ARGUMENT.test(words[at])) at += words[at] === '-u' ? 2 : 1;
+      // `command -v` only looks a program up.
+      if (name === 'command' && /^-[vV]$/.test(words[at] ?? '')) return [name];
+      while (at < words.length && RUNNER_ARGUMENT.test(words[at])) at += valued.includes(words[at]) ? 2 : 1;
     } else if (SHELL.test(name)) {
       const inline = words.findIndex((word, index) => index > at && /^-\w*c$/.test(word));
       return inline === -1 ? [name] : shellPrograms(words[inline + 1] ?? '');

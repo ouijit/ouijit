@@ -1,4 +1,5 @@
 import { beforeEach, expect, test, vi } from 'vitest';
+import { settled } from '../../sandbox/agentAccess';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { RunHookDialog } from '../../components/dialogs/RunHookDialog';
 import { beginTransition } from '../../services/taskStartService';
@@ -293,10 +294,23 @@ test('a task started as a chat in a terminal project keeps its chat hooks throug
   await until(() => vi.mocked(window.api.chat.prompt).mock.calls.length === sentBefore + 1);
   const reviewChat = main.chats.find((c) => c.taskId === 9)!;
   expect(reviewChat.sandbox).toEqual({ provider: 'nono', settings: PROJECT });
+
   expect(vi.mocked(window.api.chat.prompt).mock.lastCall?.slice(0, 2)).toEqual([
     reviewChat.id,
     { text: 'Look it over', attachments: [], typed: false },
   ]);
+
+  // A sandboxed agent's review leaves alone a chat with a login its own sandbox does not have.
+  reviewChat.sandbox = { provider: 'nono', settings: PROJECT, agents: ['antigravity'] };
+  beginTransition(PROJECT, {
+    origStatus: 'in_progress',
+    newStatus: 'in_review',
+    task: main.live(9),
+    hookControl: { mode: 'run' },
+    sandbox: settled({ provider: 'nono', settings: PROJECT }),
+  });
+  await until(() => vi.mocked(window.api.chat.prompt).mock.calls.length === sentBefore + 2);
+  expect(vi.mocked(window.api.chat.prompt).mock.lastCall?.[0]).not.toBe(reviewChat.id);
 
   // A task that opened in a terminal still gets the project's terminal review hook.
   beginTransition(PROJECT, { origStatus: 'in_progress', newStatus: 'in_review', task: main.live(8) });

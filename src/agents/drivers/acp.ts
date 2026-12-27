@@ -243,7 +243,7 @@ class AcpSession implements DriverSession {
   /** The instructions as the agent's own `_meta`, sent with each session in place of the tagged preamble. */
   private systemPrompt: Json | undefined;
 
-  async open(cwd: string, resume: DriverContext['resume']): Promise<void> {
+  async open({ cwd, resume, mode, model, effort }: DriverContext): Promise<void> {
     this.cwd = cwd;
     const init = await this.rpc.request<Json>('initialize', {
       protocolVersion: PROTOCOL_VERSION,
@@ -273,6 +273,22 @@ class AcpSession implements DriverSession {
     // A loaded conversation was told already, in its first message.
     if (resume && !resume.fork) this.instructions = '';
     this.sink.session({ agentSessionId: this.sessionId });
+    if (resume) await this.restoreSettings({ mode, model, effort });
+  }
+
+  /** Puts back what the chat had, over the defaults a new or loaded session starts with. */
+  private async restoreSettings(before: Partial<Record<Setting, string>>): Promise<void> {
+    // In this order: a mode can bring a model, and a model its efforts. An agent
+    // can name those only after it answers, so once one is sent, so are the rest.
+    let sent = false;
+    for (const setting of ['mode', 'model', 'effort'] as const) {
+      const value = before[setting];
+      if (value === undefined || (!sent && value === this.current.get(setting))) continue;
+      sent = true;
+      await this.setConfig(setting, value).catch((error) =>
+        this.sink.log('a chat could not keep a setting', { setting, error: String(error) }),
+      );
+    }
   }
 
   /** Some agents answer `session/load` with null. */
@@ -602,7 +618,7 @@ class AcpSession implements DriverSession {
   }
 
   async clear(): Promise<void> {
-    const before = new Map(this.current);
+    const before = Object.fromEntries(this.current);
     const response = await this.rpc.request<Json>('session/new', this.sessionParams(), this.applySettings);
     this.sessionId = String(response.sessionId);
     this.instructions = this.initialInstructions;
@@ -610,17 +626,7 @@ class AcpSession implements DriverSession {
     this.tools.clear();
     this.sink.reset();
     this.sink.session({ agentSessionId: this.sessionId });
-    // In this order: a mode can bring a model, and a model its efforts. An agent
-    // can name those only after it answers, so once one is sent, so are the rest.
-    let sent = false;
-    for (const setting of ['mode', 'model', 'effort'] as const) {
-      const value = before.get(setting);
-      if (value === undefined || (!sent && value === this.current.get(setting))) continue;
-      sent = true;
-      await this.setConfig(setting, value).catch((error) =>
-        this.sink.log('a cleared chat could not keep a setting', { setting, error: String(error) }),
-      );
-    }
+    await this.restoreSettings(before);
   }
 
   async interrupt(): Promise<void> {
@@ -689,7 +695,7 @@ export async function startAcpSession(
     });
   });
   try {
-    await session.open(context.cwd, context.resume);
+    await session.open(context);
   } catch (error) {
     await session.close();
     throw new Error(tail() || (error instanceof Error ? error.message : String(error)));

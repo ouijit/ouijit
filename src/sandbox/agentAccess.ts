@@ -22,7 +22,11 @@ export function settled(spec: SandboxSpec): SandboxSpec {
 
 /** Whether a session in `target` is one that `asked` reaches: the same sandbox and, for a sandboxed caller's, no more access. */
 export function withinSandbox(target: SandboxSpec | null | undefined, asked: SandboxSpec | null | undefined): boolean {
-  if (!sameSandbox(target, asked)) return false;
+  return sameSandbox(target, asked) && withinAccess(target, asked);
+}
+
+/** Whether a session in `target`, wherever it runs, has no agent's access that a sandboxed caller's `asked` lacks. */
+export function withinAccess(target: SandboxSpec | null | undefined, asked: SandboxSpec | null | undefined): boolean {
   return !asked?.inherited || (target?.agents ?? []).every((id) => asked.agents?.includes(id));
 }
 

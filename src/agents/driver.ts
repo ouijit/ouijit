@@ -40,6 +40,9 @@ export interface DriverContext {
   resume: { agentSessionId: string; fork: boolean } | null;
   /** The mode picked in this chat before a relaunch, which the agent starts in rather than its configured default. */
   mode?: string;
+  /** What this chat had before a relaunch, for an agent that does not keep them with its conversation. */
+  model?: string;
+  effort?: string;
   spawn: (spawn: AgentSpawn) => Promise<AgentProcess>;
   sink: DriverSink;
   /** Added to the agent's system prompt, or sent ahead of the first prompt where it has none. */

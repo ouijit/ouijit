@@ -1338,7 +1338,7 @@ export const AGY_WRAPPER = [
   '}',
   'if [ -n "$NONO_CAP_FILE" ] && ! can_reach_gemini; then',
   '  echo "ouijit: this sandbox was not started for Antigravity, so agy cannot reach its login or conversations." >&2',
-  '  echo "Start it yourself from a chat, a hook or a script, or run \\`ouijit sandbox -- agy\\` in a terminal on the host." >&2',
+  '  echo "Start it from a chat, from a hook or script whose own command is agy, not a file or tool that runs it, or with \\`ouijit sandbox -- agy\\` in a terminal on the host." >&2',
   '  exit 1',
   'fi',
   '',

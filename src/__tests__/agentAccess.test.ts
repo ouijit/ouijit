@@ -20,7 +20,9 @@ test("a sandbox gets Antigravity's access from the command the user started in i
     'agy -p hi>out.txt',
     "# it's here\nnpm ci\nagy -i 'go'",
     'timeout 1.5h agy -c',
-    'env -u lower agy',
+    'env -u lower -C web agy',
+    'exec -a x agy',
+    "cat <<\\EOF\nit's\nEOF\nagy",
     'bash -lc agy',
     '2>/dev/null agy',
     'case $1 in a) agy ;; esac',
@@ -43,6 +45,7 @@ test("a sandbox gets Antigravity's access from the command the user started in i
     "claude 'it'\\''s broken; agy hangs'",
     "claude \"$(cat <<'EOF'\nIt's this:\nagy is slow\nEOF\n)\"",
     'claude > agy',
+    'command -v agy >/dev/null || echo missing; claude',
   ]) {
     expect(sandboxForCommand(spec, command), command).toEqual(spec);
   }

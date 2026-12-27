@@ -8,6 +8,7 @@
  * does not abort or break in-flight starts. State is held in `projectStore`.
  */
 
+import { withinAccess } from '../sandbox/agentAccess';
 import log from 'electron-log/renderer';
 import { addProjectTerminal } from '../components/terminal/terminalActions';
 import { runOnTaskChat, type SetupCommand } from '../components/chat/chatActions';
@@ -479,7 +480,9 @@ async function runReviewHook(
   if (!task.worktreePath) return;
   if (surface === 'chat') {
     const latest = await window.api.chat.latestForTask(projectPath, task.taskNumber);
-    const chat = latest && { id: latest.info.id, agent: latest.info.agent };
+    const caller = typeof hookResult.sandbox === 'object' ? hookResult.sandbox : null;
+    const chat =
+      latest && withinAccess(latest.info.sandbox, caller) ? { id: latest.info.id, agent: latest.info.agent } : null;
     const wasOpen = !!chat && terminalInstances.has(chat.id);
     const id = await runOnTaskChat(
       projectPath,

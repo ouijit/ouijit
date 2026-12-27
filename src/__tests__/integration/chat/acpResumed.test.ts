@@ -93,7 +93,7 @@ test('a chat whose agent started again over a fresh conversation keeps every ear
   ]);
 });
 
-test('/effort is offered only while the model has one, and a cleared chat keeps the model picked', async () => {
+test('/effort is offered only while the model has one, and a chat cleared or started again keeps the model picked', async () => {
   await setGlobalSetting('chat:acpCommand', `${process.execPath} ${path.join(dir, 'agent.js')} --settings`);
   const id = 'pty-settings';
   await chatHost.start({ id, agent: 'acp', projectPath: dir, cwd: dir, taskId: null });
@@ -108,4 +108,8 @@ test('/effort is offered only while the model has one, and a cleared chat keeps 
   expect(info().capabilities.commands).toBe(true);
   await chatHost.prompt(id, { text: '/clear' });
   await expect.poll(() => info()).toMatchObject({ model: 'deep', effort: 'low', status: 'idle' });
+
+  await chatHost.stop(id);
+  await chatHost.start({ id, agent: 'acp', projectPath: dir, cwd: dir, taskId: null });
+  expect(info()).toMatchObject({ model: 'deep', effort: 'low' });
 });

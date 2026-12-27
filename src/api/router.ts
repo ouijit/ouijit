@@ -203,7 +203,7 @@ import {
   seeAutomation,
   viewOf,
 } from '../automations/service';
-import { sandboxForAgent, settled, withinSandbox } from '../sandbox/agentAccess';
+import { sandboxForAgent, settled, withinAccess, withinSandbox } from '../sandbox/agentAccess';
 import { resolveSandbox } from '../sandbox/resolve';
 import { sandboxCliAccessFor } from '../sandbox/cliAccess';
 import { isCaptureMode } from '../capture/captureMode';
@@ -567,13 +567,14 @@ async function refuseChatOutsideSandbox({ auth, body }: ParsedRequest, projectPa
 }
 
 /**
- * The same, for a move to In progress, wherever the window would open a new
- * chat for it: not for a terminal, for a chat the task already has in the
- * caller's reach, or where there is no hook to run.
+ * The same, for a move, wherever the window would open a new chat for it: not
+ * for a terminal, for a chat the task already has in the caller's reach, or
+ * where there is no hook to run.
  */
 async function refuseMoveOutsideSandbox(
   r: ParsedRequest,
   projectPath: string,
+  move: 'start' | 'continue' | 'review',
   task: TaskMetadata | null,
   opensAs?: TaskSurface,
 ): Promise<void> {
@@ -582,17 +583,18 @@ async function refuseMoveOutsideSandbox(
   const { hookMode, agent, model, ...asked } = parseHookControl(r.body);
   if (agent) return refuseAgentOutsideSandbox(r.auth, agent);
   const [settings, opening] = await Promise.all([loadChatSettings(), loadTaskOpening(projectPath)]);
-  const reopened = task && task.status !== 'todo';
-  const surface = asked.surface ?? opensAs ?? (reopened ? task.surface : undefined) ?? opening.surface;
-  const { script, message } = opening.chatHooks.start;
+  const surface = asked.surface ?? opensAs ?? (move === 'start' ? undefined : task?.surface) ?? opening.surface;
+  // Reopened with no chat to go back to, a task runs its start hook.
+  const { script, message } = opening.chatHooks[move === 'review' ? 'review' : 'start'];
   const hookRuns = hookMode !== 'skip' && (hookMode === 'command' || !!script.trim() || !!message.trim());
   if (!settings.enabled || surface !== 'chat' || (!hookRuns && !model)) return;
   const existing =
     task &&
-    (reopened
-      ? chatHost.latestForTask(projectPath, task.taskNumber)?.info
-      : chatHost.emptyTaskChat(projectPath, task.taskNumber));
-  if (existing && withinSandbox(existing.sandbox, caller)) return;
+    (move === 'start'
+      ? chatHost.emptyTaskChat(projectPath, task.taskNumber)
+      : chatHost.latestForTask(projectPath, task.taskNumber)?.info);
+  // A review goes to the task's latest chat wherever that runs.
+  if (existing && (move === 'review' ? withinAccess : withinSandbox)(existing.sandbox, caller)) return;
   refuseAgentOutsideSandbox(r.auth, taskChatAgent(opening, settings));
 }
 
@@ -1254,7 +1256,7 @@ const routes: Route[] = [
       // any worktree is created. The values themselves are forwarded to the
       // renderer in the cli:task-started push below.
       parseHookControl(r.body);
-      await refuseMoveOutsideSandbox(r, project, null, callerIsHomeChat(r.auth.ptyId) ? 'chat' : undefined);
+      await refuseMoveOutsideSandbox(r, project, 'start', null, callerIsHomeChat(r.auth.ptyId) ? 'chat' : undefined);
       return createTaskWorktree(
         project,
         r.body.name as string | undefined,
@@ -1273,7 +1275,7 @@ const routes: Route[] = [
       const num = requireInt(r.segments[1], 'Task number');
       parseHookControl(r.body);
       const task = await getTaskByNumber(project, num);
-      await refuseMoveOutsideSandbox(r, project, task, callerIsHomeChat(r.auth.ptyId) ? 'chat' : undefined);
+      await refuseMoveOutsideSandbox(r, project, 'start', task, callerIsHomeChat(r.auth.ptyId) ? 'chat' : undefined);
       return beginTask(project, num, r.body.branchName as string | undefined);
     },
     true,
@@ -1295,7 +1297,10 @@ const routes: Route[] = [
       // bad hookMode fails before any status is written.
       if (status === 'in_progress' || status === 'in_review' || status === 'done') parseHookControl(r.body);
       const before = await getTaskByNumber(project, num);
-      if (status === 'in_progress' && before?.status !== status) await refuseMoveOutsideSandbox(r, project, before);
+      if (before?.status !== status && (status === 'in_progress' || status === 'in_review')) {
+        const move = status === 'in_review' ? 'review' : before?.status === 'todo' ? 'start' : 'continue';
+        await refuseMoveOutsideSandbox(r, project, move, before);
+      }
       const closing = status === 'done' && before?.status !== 'done' ? chatsOnTask(project, num) : [];
       const result = await quietForChat(r, project, num, () =>
         setTaskStatusWithHooks(project, num, status as 'todo' | 'in_progress' | 'in_review' | 'done'),
