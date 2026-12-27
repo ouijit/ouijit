@@ -406,6 +406,8 @@ export function hierarchy(snapshot: OrchestrationSnapshot, now: number): Tree {
     }
   }
 
+  const originOf = (n: GNode): string =>
+    (n.ref.kind === 'task' && n.ref.task.byAutomation && nodeOf.get(n.ref.task.byAutomation)) || root.id;
   const parentOf = new Map<string, string>();
   for (const n of nodes.values()) {
     if (n.kind === 'you') continue;
@@ -416,9 +418,9 @@ export function hierarchy(snapshot: OrchestrationSnapshot, now: number): Tree {
     }
     const keys = subjects.get(n.id) ?? [];
     const lead = follows.find((f) => keys.includes(f.subject) && nodeOf.has(f.chat) && nodeOf.get(f.chat) !== n.id);
-    parentOf.set(n.id, lead ? (nodeOf.get(lead.chat) as string) : root.id);
+    parentOf.set(n.id, lead ? (nodeOf.get(lead.chat) as string) : originOf(n));
   }
-  // A task nobody follows sits with its project's other tasks, under the chat that follows most of them.
+  // A task nobody follows and no automation started sits with its project's other tasks, under the chat that follows most of them.
   const held = new Map<string, number>();
   for (const [id, at] of parentOf) {
     const n = nodes.get(id);
@@ -436,34 +438,24 @@ export function hierarchy(snapshot: OrchestrationSnapshot, now: number): Tree {
       n.unfollowed = true;
     }
   }
-  // What a run started hangs off its automation, and an automation off the one that called it, ahead of any follow.
-  for (const n of nodes.values()) {
-    const by = n.ref.kind === 'task' ? n.ref.task.byAutomation : null;
-    if (by && nodes.has(`auto:${by}`)) parentOf.set(n.id, `auto:${by}`);
-  }
+  const leadsTo = (from: string | undefined, to: string): boolean => {
+    for (let at = from, steps = 0; at && steps < nodes.size; at = parentOf.get(at), steps++) if (at === to) return true;
+    return false;
+  };
+  // An automation hangs off the one that called it, ahead of any follow.
   const calls = [...nodes.values()]
     .flatMap((n) => (n.ref.kind === 'auto' && n.ref.automation.calledBy ? [{ n, ...n.ref.automation.calledBy }] : []))
     .sort((a, b) => a.at - b.at);
   for (const { n, automation } of calls) {
     const caller = nodes.get(`auto:${automation}`);
     if (!caller) continue;
-    let leadsBack = false;
-    for (let at = caller.id, steps = 0; at !== root.id && steps < nodes.size; at = parentOf.get(at) ?? root.id, steps++)
-      if (at === n.id) leadsBack = true;
-    if (leadsBack) caller.loops = n.id;
+    if (leadsTo(caller.id, n.id)) caller.loops = n.id;
     else parentOf.set(n.id, caller.id);
   }
-  const reachesRoot = (id: string): boolean => {
-    const seen = new Set<string>();
-    for (let at = id; at !== root.id; at = parentOf.get(at) ?? root.id) {
-      if (seen.has(at)) return false;
-      seen.add(at);
-    }
-    return true;
-  };
+  const inLoop = (id: string): boolean => leadsTo(parentOf.get(id), id);
   for (const n of nodes.values()) {
-    if (n.kind === 'you') continue;
-    if (!reachesRoot(n.id)) parentOf.set(n.id, root.id);
+    if (inLoop(n.id)) parentOf.set(n.id, originOf(n));
+    if (inLoop(n.id)) parentOf.set(n.id, root.id);
   }
   for (const n of nodes.values()) {
     if (n.kind === 'you') continue;
