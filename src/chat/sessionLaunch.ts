@@ -92,7 +92,6 @@ export async function launch(
       sessionId: id,
       resume,
       ...(chosenMode && { mode: chosenMode }),
-      ...(resume && { model: session.info.model, effort: session.info.effort }),
       spawn: (spawn) => context.spawn(token, spawn),
       sink: driverSink(session, () => relaunch(session, context), login),
       preferences: { piApprovals: settings.piApprovals, acpCommand: settings.acpCommand },

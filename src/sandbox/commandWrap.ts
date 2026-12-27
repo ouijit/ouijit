@@ -3,8 +3,6 @@ import { getApiPort } from '../apiPort';
 import { typedPush } from '../ipc/helpers';
 import { getSessionSpawnContext } from '../sessions';
 import { getSandboxProvider } from './registry';
-import { shellJoin } from '../utils/shellQuote';
-import { sandboxForCommand } from './agentAccess';
 import { resolveSandbox } from './resolve';
 import type { SandboxBackendId, SandboxLaunch } from './types';
 
@@ -29,8 +27,7 @@ export async function wrapCommand(
   if (!context) throw new Error('This terminal is not one Ouijit is running');
   const provider = getSandboxProvider(backend);
   if (!provider) throw new Error(`No sandbox called ${backend}`);
-  const resolved = (await resolveSandbox({ projectPath: context.projectPath, placement: backend }))!;
-  const sandbox = sandboxForCommand(resolved, shellJoin(argv));
+  const sandbox = (await resolveSandbox({ projectPath: context.projectPath, placement: backend }))!;
   const [file, ...args] = argv;
 
   const spawn = {
@@ -38,7 +35,6 @@ export async function wrapCommand(
     taskId: context.taskId,
     worktreePath: context.worktreePath,
     settings: sandbox.settings,
-    agents: sandbox.agents,
     apiPort: getApiPort(),
   };
   const prepared = await provider.prepare({ ...spawn, cwd });

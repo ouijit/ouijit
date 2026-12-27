@@ -86,7 +86,6 @@ export async function sandboxLaunch(
     apiPort: getApiPort(),
     readPaths: target.readPaths,
     settings: target.sandbox.settings,
-    agents: target.sandbox.agents,
   };
   try {
     const prepared = await provider.prepare({ ...context, cwd: target.cwd });

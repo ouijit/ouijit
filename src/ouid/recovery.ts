@@ -251,7 +251,7 @@ function taskHasCommandRunning({ options }: TerminalRecord): boolean {
  */
 async function restartCommand(
   record: TerminalRecord,
-): Promise<{ command: string; cwd: string; env?: Record<string, string>; saved?: boolean }> {
+): Promise<{ command: string; cwd: string; env?: Record<string, string> }> {
   const { options } = record;
   const resume = chooseRecord(loadResumeState(record.ptyId));
   if (resume && resumeEnabled() && (!resume.cwdRequired || isDir(resume.cwd))) {
@@ -274,7 +274,6 @@ async function restartCommand(
       return {
         command: hook.command,
         cwd: options.cwd,
-        saved: true,
         env: taskHookVars({
           projectPath: options.projectPath || options.cwd,
           worktree: { path: options.worktreePath, branch: task.branch },
@@ -327,19 +326,13 @@ export async function restartTerminal(record: TerminalRecord): Promise<boolean> 
     if (!task || task.status === 'done') return (await forget(record, 'its task is done'), false);
   }
 
-  const { command, cwd, env, saved } = await restartCommand(record);
+  const { command, cwd, env } = await restartCommand(record);
   forgetResumeState(record.ptyId);
   states.delete(record.ptyId);
   const screen = loadScreen(record.ptyId);
   const preface = screen ? `${screen}\x1b[?1049l\x1b[0m${DIVIDER}` : '';
   const result = await spawnPty(
-    {
-      ...options,
-      ...(saved && { command }),
-      cwd,
-      ptyId: record.ptyId,
-      ...(env && { env: { ...options.env, ...env } }),
-    },
+    { ...options, cwd, ptyId: record.ptyId, ...(env && { env: { ...options.env, ...env } }) },
     record.sandbox,
     { command, preface },
   );

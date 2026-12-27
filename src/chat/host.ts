@@ -10,7 +10,6 @@ import {
   storedSnapshot,
 } from './sessionStore';
 import type { ChatSessionRow } from '../db/repos/chatRepo';
-import { sandboxForAgent } from '../sandbox/agentAccess';
 import { resolveSandbox } from '../sandbox/resolve';
 import { revokeToken } from '../apiAuth';
 import { removeUntouchedProjectProfile } from '../sandbox/nono/profile';
@@ -229,13 +228,10 @@ export class ChatHost {
     let stored = storedRow(id);
     const role = stored?.role ?? options.role ?? 'card';
     if ((options.role ?? 'card') !== role) throw new Error(`Session ${id} already exists in another role`);
-    const asked = async (agent: ChatAgentId) => {
-      const spec = await resolveSandbox({ projectPath: options.projectPath, placement: options.sandbox ?? 'none' });
-      return spec && sandboxForAgent(spec, agent);
-    };
-    if (stored && options.reconfigure) stored = reconfigured(stored, options.agent, await asked(options.agent));
+    const asked = () => resolveSandbox({ projectPath: options.projectPath, placement: options.sandbox ?? 'none' });
+    if (stored && options.reconfigure) stored = reconfigured(stored, options.agent, await asked());
     const agent = stored && isChatAgentId(stored.agent) ? stored.agent : options.agent;
-    const sandbox = stored ? storedSandbox(stored) : await asked(agent);
+    const sandbox = stored ? storedSandbox(stored) : await asked();
     const base: ChatSessionInfo = stored
       ? storedInfo(stored)
       : {

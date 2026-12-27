@@ -1,7 +1,6 @@
 import * as path from 'node:path';
 import { existsSync } from 'node:fs';
 import * as fs from 'node:fs/promises';
-import { NAMED_AGENT_IDS } from '../../agents/registry';
 import { getOuidDir, getOuijitDir } from '../../paths';
 import { getLogger } from '../../logger';
 import type { SandboxProvider } from '../provider';
@@ -16,6 +15,7 @@ import {
   ensureUnionProfile,
   missingPacks,
 } from './profile';
+import { agentsNeedingOwnProfile } from './launchedAgents';
 import { sandboxCacheEnv } from './cacheEnv';
 import { buildNonoLaunch } from './argv';
 import { sandboxCacheDir } from '../cacheDir';
@@ -89,7 +89,7 @@ export const nonoProvider: SandboxProvider = {
     if (seatbelt && checkout && existsSync(path.join(checkout, '.git', 'hooks')))
       guards.push(await ensureHooksGuardProfile(checkout));
     const agents = await Promise.all(
-      NAMED_AGENT_IDS.filter((id) => ctx.agents?.includes(id)).map((id) => ensureAgentProfile(getNonoPath(), id)),
+      agentsNeedingOwnProfile(launch).map((id) => ensureAgentProfile(getNonoPath(), id)),
     );
     const holdsOuid = (dir: string) => `${getOuidDir()}${path.sep}`.startsWith(path.join(dir, path.sep));
 

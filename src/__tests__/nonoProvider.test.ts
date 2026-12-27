@@ -105,12 +105,22 @@ describe('nonoProvider', () => {
     expect(reads).toEqual(['/Users/dev/code/proj/.git', '/Users/dev/.config/Ouijit']);
   });
 
-  test("Antigravity's profile is layered on only where the sandbox was given it", async () => {
-    const extended = async (agents?: string[]) =>
-      (await nonoProvider.wrapLaunch(launch, { ...ctx, agents })).args.includes('ouijit-antigravity');
-    expect(await extended(['antigravity'])).toBe(true);
-    expect(await extended([])).toBe(false);
-    expect(await extended()).toBe(false);
+  test('only a launch that runs agy gets what Antigravity needs', async () => {
+    const granted = async (over: Partial<SandboxLaunch>) =>
+      (await nonoProvider.wrapLaunch({ ...launch, ...over }, ctx)).args.includes('ouijit-antigravity');
+    const starting = (command: string) => granted({ env: { OUIJIT_STARTUP_COMMAND: command } });
+
+    expect(await granted({ file: '/Users/dev/.local/bin/agy', args: ['acp'] })).toBe(true);
+    expect(await granted({ file: '/bin/sh', args: ['-c', 'npm ci && agy -p "triage"'] })).toBe(true);
+    for (const command of ['agy -c', 'cd web; DEBUG=1 exec ~/.local/bin/agy -i "go"', '(agy)', 'npm ci &&\nagy']) {
+      expect(await starting(command), command).toBe(true);
+    }
+
+    expect(await granted({})).toBe(false);
+    expect(await granted({ file: '/bin/claude', args: ['--append-system-prompt', 'run agy'] })).toBe(false);
+    for (const command of ['claude "fix it; agy is broken"', "claude 'agy'", 'which agy', 'agy-helper', 'cat agy/x']) {
+      expect(await starting(command), command).toBe(false);
+    }
   });
 
   test('prepare rejects with a clear error when nono is not installed', async () => {

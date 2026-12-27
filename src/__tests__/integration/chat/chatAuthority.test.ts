@@ -31,12 +31,7 @@ import { decide, decisions, ended } from '../../../decisions';
 import { initCliPanels } from '../../../cliPanels';
 import { invoke, onPush } from '../../../ipc/helpers';
 import type { CliAskOp } from '../../../types';
-import {
-  CHAT_SETTING_KEYS,
-  HOME_CHAT_SETTING_KEYS,
-  taskOpeningKey,
-  type HomeChatState,
-} from '../../../chat/preferences';
+import { HOME_CHAT_SETTING_KEYS, type HomeChatState } from '../../../chat/preferences';
 import { transcriptText, type AskNode, type ChatSnapshot, type UserMessageNode } from '../../../chat/model';
 import { loadCassette, loadCassettes, replayingSpawn } from './cassette';
 import { writeFakeExecutable } from '../../fakeExecutable';
@@ -320,7 +315,6 @@ describe('what Chat can do', () => {
     expect((await api('PUT', `scripts/x?${project}`, script)).status).toBe(403);
     expect((await api('DELETE', `scripts/x?${project}`)).status).toBe(403);
     expect((await api('POST', `panels/${chat}/markdown`, { path: path.join(repo, 'README.md') })).status).toBe(403);
-    expect((await api('POST', 'sandbox/wrap', { argv: ['agy'], cwd: repo })).status).toBe(403);
 
     token = issueToken(chat, 'host');
     expect((await api('PUT', `hooks/start?${project}`, hook)).status).toBe(200);
@@ -347,42 +341,6 @@ describe('what Chat can do', () => {
     expect((await api('POST', `tasks/9/start?${project}`, { hookMode: 'run', hookSandbox: 'none' })).status).toBe(200);
     const push = pushes.findLast(([channel]) => channel === 'cli:task-started')?.[1] as Record<string, unknown>;
     expect(push).toMatchObject({ taskNumber: 9, sandbox: { provider: 'nono', settings: repo }, fromSandbox: true });
-
-    // Antigravity's login is outside its sandbox, so it can open no chat that has it.
-    await createTask(repo, 11, 'For Antigravity', { status: 'todo' });
-    for (const [route, body] of [
-      ['tasks/11/start', { hookMode: 'run', agent: 'antigravity' }],
-      ['chats', { agent: 'antigravity', task: 9 }],
-    ] as const) {
-      const outside = await api('POST', `${route}?${project}`, body);
-      expect(outside, route).toMatchObject({ status: 403, error: expect.stringMatching(/outside your sandbox/) });
-    }
-    // Nor can it put Chat on it, with instructions of its own.
-    expect((await api('PUT', 'chat-settings', { agent: 'antigravity' })).error).toMatch(/outside your sandbox/);
-    // Named or not: the project's own choice is said no to here too, not after the task has started.
-    await setGlobalSetting(CHAT_SETTING_KEYS.enabled, '1');
-    await setGlobalSetting(CHAT_SETTING_KEYS.taskAgent, 'antigravity');
-    await setGlobalSetting(taskOpeningKey(repo), JSON.stringify({ chatHooks: { review: { message: 'Look' } } }));
-    for (const [method, route, body] of [
-      ['POST', 'tasks/start', { name: 'Never made', hookMode: 'run' }],
-      ['POST', 'tasks/11/start', { hookMode: 'run' }],
-      ['PATCH', 'tasks/11/status', { status: 'in_progress', hookMode: 'run' }],
-      ['PATCH', 'tasks/11/status', { status: 'in_review', hookMode: 'run' }],
-      ['POST', 'chats', {}],
-    ] as const) {
-      const outside = await api(method, `${route}?${project}`, body);
-      expect(outside, route).toMatchObject({ status: 403, error: expect.stringMatching(/outside your sandbox/) });
-    }
-    expect((await getTaskByNumber(repo, 11))?.status).toBe('todo');
-    // Reopened, a task goes back to the chat it has.
-    await createTask(repo, 12, 'In review', { status: 'in_review', branch: 'T-12', worktreePath: worktree });
-    const reviewed = (await chatHost.start({ ...opening, taskId: 12, sandbox: 'nono' })).info.id;
-    expect((await api('PATCH', `tasks/12/status?${project}`, { status: 'in_progress' })).status).toBe(200);
-    await chatHost.stop(reviewed);
-    // A start that opens no chat needs no agent's login.
-    expect((await api('POST', `tasks/11/start?${project}`, { hookMode: 'skip' })).status).toBe(200);
-    await setGlobalSetting(CHAT_SETTING_KEYS.taskAgent, '');
-    await setGlobalSetting(CHAT_SETTING_KEYS.enabled, '');
 
     // It steers the agents in its sandbox, and not one on the host. The sibling's agent has exited here, so
     // getting as far as being told so is getting past the sandbox.

@@ -1,6 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { issueToken, revokeToken } from '../apiAuth';
-import { sandboxForCommand } from '../sandbox/agentAccess';
 import { hostEnv, ouijitSessionEnv, sandboxLaunch } from '../sessionEnv';
 import type { AutomationDefinition } from './definition';
 import { sandboxSpec, startIn } from './service';
@@ -25,8 +24,7 @@ export async function runCommand(
   extra: Record<string, string>,
   started: (child: ChildProcess) => void,
 ): Promise<CommandResult> {
-  const spec = await sandboxSpec(def);
-  const sandbox = spec && sandboxForCommand(spec, def.command!);
+  const sandbox = await sandboxSpec(def);
   const base = await hostEnv(sandbox);
   const token = issueToken(runId, sandbox ? 'sandbox' : 'host');
   try {

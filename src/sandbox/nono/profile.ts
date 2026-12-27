@@ -85,10 +85,12 @@ export function ensureUnionProfile(nonoPath: string): Promise<void> {
 
 /** The profile of an agent the shared one leaves out, to layer on a launch that runs it. */
 export function ensureAgentProfile(nonoPath: string, id: NamedAgentId): Promise<string> {
-  const { pack, firstRunFolders = [] }: NamedAgent['sandbox'] = NAMED_AGENTS[id].sandbox;
+  const { pack, openOrigins, firstRunFolders = [] }: NamedAgent['sandbox'] = NAMED_AGENTS[id].sandbox;
+  const { open_urls } = UNION_PROFILE;
   const profile = {
     meta: { name: `${OUIJIT_PROFILE_NAME}-${id}` },
     extends: [pack],
+    open_urls: { ...open_urls, allow_origins: [...new Set([...open_urls.allow_origins, ...openOrigins])] },
   };
   return oneAtATime(async () => {
     const root = nonoConfigRoot();
@@ -100,9 +102,6 @@ export function ensureAgentProfile(nonoPath: string, id: NamedAgentId): Promise<
     return profile.meta.name;
   });
 }
-
-/** Long enough for a slow network. Every other sandboxed start waits behind a pull. */
-const PULL_TIMEOUT_MS = 60_000;
 
 let installing: Promise<unknown> = Promise.resolve();
 
@@ -285,7 +284,7 @@ async function ensurePacks(nonoPath: string, root: string, packs: readonly strin
   for (const pack of toPull) {
     nonoLog.info('pulling nono agent pack', { pack });
     try {
-      await execFileAsync(nonoPath, ['pull', pack], { timeout: PULL_TIMEOUT_MS });
+      await execFileAsync(nonoPath, ['pull', pack]);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       nonoLog.error('failed to pull nono agent pack', { pack, error: message });

@@ -20,10 +20,6 @@ export type SandboxBackendId = Exclude<SandboxProviderId, 'none'>;
 export interface SandboxSpec {
   provider: SandboxBackendId;
   settings: string;
-  /** Agents it has the pack of beyond the shared profile's, by id. `agentAccess.ts` decides them. */
-  agents?: readonly string[];
-  /** Whether a sandboxed agent started it, so `agents` is the most it can have. */
-  inherited?: boolean;
 }
 
 /**
@@ -129,8 +125,6 @@ export interface SandboxSpawnContext {
   readPaths?: string[];
   /** Where its profile and launcher are kept: `SandboxSpec.settings`. */
   settings: string;
-  /** `SandboxSpec.agents`. */
-  agents?: readonly string[];
 }
 
 /** A concrete process launch (post shell-integration) that a wrapper transforms. */

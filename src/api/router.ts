@@ -53,7 +53,6 @@ import {
   type TaskOpening,
   type TaskRef,
   type WakeEvent,
-  type TaskSurface,
 } from '../chat/preferences';
 import {
   WORKTREE_MODES,
@@ -120,14 +119,7 @@ import {
 import { chatHost, ChatSessionNotFound } from '../chat/host';
 import { continuationPrompt } from '../chat/continuation';
 import { findTask } from '../chat/lookup';
-import {
-  CHAT_AGENT_IDS,
-  isChatAgentId,
-  transcriptText,
-  pendingRequests,
-  type ChatAgentId,
-  type ChatAnswer,
-} from '../chat/model';
+import { CHAT_AGENT_IDS, isChatAgentId, transcriptText, pendingRequests, type ChatAnswer } from '../chat/model';
 import {
   callerIsHomeChat,
   homeChatDir,
@@ -153,7 +145,6 @@ import {
   unfollow,
 } from '../chat/wake';
 import { sentElsewhere } from '../orchestration/service';
-import { hookTypeForTransition } from '../services/hookRun';
 import { addExistingProject, createAndRegisterProject } from '../services/projectRegistration';
 import { MAX_ICON_REQUEST_BYTES, clearProjectIcon, setProjectIcon } from '../projectIcons';
 import { tellAsker } from '../chat/decisions';
@@ -177,9 +168,6 @@ import type {
   SandboxCliAccess,
   SandboxProviderId,
   ProjectIconResult,
-  TaskMetadata,
-  HookType,
-  TaskStatus,
 } from '../types';
 import { SHELL_LABEL } from '../types';
 import {
@@ -191,6 +179,7 @@ import {
   sandboxCliAccessSettingKey,
   isSandboxBackendId,
   isSandboxProviderId,
+  sameSandbox,
   type SandboxPlacement,
   type SandboxSpec,
 } from '../sandbox/types';
@@ -206,7 +195,6 @@ import {
   seeAutomation,
   viewOf,
 } from '../automations/service';
-import { sandboxForAgent, settled, withinAccess, withinSandbox } from '../sandbox/agentAccess';
 import { resolveSandbox } from '../sandbox/resolve';
 import { sandboxCliAccessFor } from '../sandbox/cliAccess';
 import { isCaptureMode } from '../capture/captureMode';
@@ -530,8 +518,7 @@ const MAX_ASK_MESSAGE = 200;
 /** A sandboxed caller's own sandbox, which everything it starts runs in. */
 function callerSandbox(auth: SandboxCaller): SandboxSpec | null {
   if (!auth.sandboxed) return null;
-  const sandbox = auth.sandbox ?? getSessionSpawnContext(auth.ptyId)?.sandbox;
-  return sandbox ? settled(sandbox) : null;
+  return auth.sandbox ?? getSessionSpawnContext(auth.ptyId)?.sandbox ?? null;
 }
 
 function cliCaller(auth: SandboxCaller): CliCaller {
@@ -552,55 +539,6 @@ async function cliMove(r: Pick<ParsedRequest, 'auth' | 'body'>, project: string,
   return { ...control, ...cliCaller(r.auth), ...(decided && { sandbox: decided }) };
 }
 
-function refuseAgentOutsideSandbox(auth: SandboxCaller, agent: ChatAgentId): void {
-  const caller = callerSandbox(auth);
-  if (!caller) return;
-  try {
-    sandboxForAgent(caller, agent);
-  } catch (error) {
-    throw new HttpError(403, (error as Error).message);
-  }
-}
-
-/** Said here, as the window that opens the chat only finds that it did not start. */
-async function refuseChatOutsideSandbox({ auth, body }: ParsedRequest, projectPath: string): Promise<void> {
-  if (!auth.sandboxed) return;
-  const agent = isChatAgentId(body.agent) ? body.agent : (await describeTaskOpening(projectPath)).effectiveAgent;
-  refuseAgentOutsideSandbox(auth, agent);
-}
-
-/**
- * The same, for a move, wherever the window would open a new chat for it: not
- * for a terminal, for a chat the task already has in the caller's reach, or
- * where there is no hook to run.
- */
-async function refuseMoveOutsideSandbox(
-  r: ParsedRequest,
-  projectPath: string,
-  move: HookType,
-  task: TaskMetadata | null,
-  opensAs?: TaskSurface,
-): Promise<void> {
-  const caller = callerSandbox(r.auth);
-  if (!caller) return;
-  const { hookMode, agent, model, ...asked } = parseHookControl(r.body);
-  if (agent) return refuseAgentOutsideSandbox(r.auth, agent);
-  const [settings, opening] = await Promise.all([loadChatSettings(), loadTaskOpening(projectPath)]);
-  const surface = asked.surface ?? opensAs ?? (move === 'start' ? undefined : task?.surface) ?? opening.surface;
-  // Reopened with no chat to go back to, a task runs its start hook.
-  const { script, message } = opening.chatHooks[move === 'review' ? 'review' : 'start'];
-  const hookRuns = hookMode !== 'skip' && (hookMode === 'command' || !!script.trim() || !!message.trim());
-  if (!settings.enabled || surface !== 'chat' || (!hookRuns && !model)) return;
-  const existing =
-    task &&
-    (move === 'start'
-      ? chatHost.emptyTaskChat(projectPath, task.taskNumber)
-      : chatHost.latestForTask(projectPath, task.taskNumber)?.info);
-  // A review goes to the task's latest chat wherever that runs.
-  if (existing && (move === 'review' ? withinAccess : withinSandbox)(existing.sandbox, caller)) return;
-  refuseAgentOutsideSandbox(r.auth, taskChatAgent(opening, settings));
-}
-
 /** Where a session the caller opens runs: as asked, unless the caller is sandboxed. */
 async function openedSandbox(r: ParsedRequest, projectPath: string): Promise<{ sandbox?: SandboxPlacement }> {
   // What a sandboxed caller opens runs in its sandbox, which is on the machine it called from.
@@ -619,7 +557,7 @@ function emptyChatToReuse(r: ParsedRequest, projectPath: string, taskNumber: num
   if (r.body.agent !== undefined && r.body.agent !== empty.agent) return null;
   if (r.body.sandbox !== undefined) return null;
   const caller = callerSandbox(r.auth);
-  if (caller && !withinSandbox(empty.sandbox, caller)) return null;
+  if (caller && !sameSandbox(empty.sandbox, caller)) return null;
   return empty.id;
 }
 
@@ -688,7 +626,7 @@ function refuseOutsideOwnSandbox(r: ParsedRequest, id: string): void {
   const caller = callerSandbox(r.auth);
   const info = (caller || (r.auth.sandboxed && r.auth.forwarded)) && chatHost.snapshot(id)?.info;
   if (!info) return;
-  if (caller && withinSandbox(info.sandbox, caller)) return;
+  if (caller && sameSandbox(info.sandbox, caller)) return;
   const instead =
     info.taskId != null
       ? ` To work on its task, open a chat of your own: ouijit chat open --task ${info.taskId} --project ${info.projectPath}`
@@ -830,7 +768,7 @@ async function addShell(r: ParsedRequest, ptyId: string) {
 function refuseTerminalOutsideOwnSandbox(r: ParsedRequest, ptyId: string): void {
   if (!r.auth.sandboxed || ptyId === r.auth.ptyId) return;
   const own = callerSandbox(r.auth);
-  if (own && withinSandbox(getSessionSpawnContext(ptyId)?.sandbox, own)) return;
+  if (own && sameSandbox(getSessionSpawnContext(ptyId)?.sandbox, own)) return;
   throw new HttpError(403, `Terminal ${ptyId} runs outside your sandbox`);
 }
 
@@ -1253,13 +1191,12 @@ const routes: Route[] = [
   route(
     'POST',
     'tasks/start',
-    async (r) => {
+    (r) => {
       const project = requireProject(r.query);
       // Validate hook-control flags up front so a bad request fails before
       // any worktree is created. The values themselves are forwarded to the
       // renderer in the cli:task-started push below.
       parseHookControl(r.body);
-      await refuseMoveOutsideSandbox(r, project, 'start', null, callerIsHomeChat(r.auth.ptyId) ? 'chat' : undefined);
       return createTaskWorktree(
         project,
         r.body.name as string | undefined,
@@ -1273,12 +1210,10 @@ const routes: Route[] = [
   route(
     'POST',
     'tasks/:number/start',
-    async (r) => {
+    (r) => {
       const project = requireProject(r.query);
       const num = requireInt(r.segments[1], 'Task number');
       parseHookControl(r.body);
-      const task = await getTaskByNumber(project, num);
-      await refuseMoveOutsideSandbox(r, project, 'start', task, callerIsHomeChat(r.auth.ptyId) ? 'chat' : undefined);
       return beginTask(project, num, r.body.branchName as string | undefined);
     },
     true,
@@ -1299,10 +1234,8 @@ const routes: Route[] = [
       // the same hook-control flags as task-start. Validate them up front so a
       // bad hookMode fails before any status is written.
       if (status === 'in_progress' || status === 'in_review' || status === 'done') parseHookControl(r.body);
-      const before = await getTaskByNumber(project, num);
-      const move = before && hookTypeForTransition(before.status, status as TaskStatus);
-      if (move) await refuseMoveOutsideSandbox(r, project, move, before);
-      const closing = status === 'done' && before?.status !== 'done' ? chatsOnTask(project, num) : [];
+      const closing =
+        status === 'done' && (await getTaskByNumber(project, num))?.status !== 'done' ? chatsOnTask(project, num) : [];
       const result = await quietForChat(r, project, num, () =>
         setTaskStatusWithHooks(project, num, status as 'todo' | 'in_progress' | 'in_review' | 'done'),
       );
@@ -1623,7 +1556,6 @@ const routes: Route[] = [
   ),
 
   route('POST', 'sandbox/wrap', (r) => {
-    hostOnly(r);
     const { argv, cwd, backend } = r.body;
     if (!Array.isArray(argv) || argv.length === 0 || !argv.every((a) => typeof a === 'string')) {
       throw new HttpError(400, 'argv must be a non-empty array of strings');
@@ -1886,7 +1818,6 @@ const routes: Route[] = [
         const session = listSessions().find((s) => s.ptyId === reused);
         return session ? describeSession(session) : { sessionId: reused };
       }
-      await refuseChatOutsideSandbox(r, projectPath);
       const opening = generateId('pty');
       if (r.auth.ptyId && chatHost.isLive(r.auth.ptyId)) chatHost.openedBy(opening, r.auth.ptyId);
       const { ptyId } = await runTerminalOp({
@@ -2018,8 +1949,6 @@ const routes: Route[] = [
       const pinned = parsePinned(r.body.pinned);
 
       const before = await loadHomeChatSettings();
-      // Chat restarts on either, as the user's own.
-      if (agent !== undefined || instructions !== undefined) refuseAgentOutsideSandbox(r.auth, agent ?? before.agent);
       const launcherBefore = (await getCustomSandboxConfig(homeChatDir())).command ?? '';
       if (launcher !== undefined) {
         const saved = await setCustomSandboxConfig(homeChatDir(), { command: launcher });

@@ -1289,12 +1289,8 @@ export const ANTIGRAVITY_PLUGIN: Record<string, string> = {
     '[ -n "$OUIJIT_HOOK_BIN$OUIJIT_REFERENCE_FILE" ] || { printf "{}"; exit 0; }',
     'field() { printf "%s" "$input" | sed -n "s/.*\\"$1\\": *\\"\\([^\\"]*\\)\\".*/\\1/p"; }',
     '',
-    '# A turn is not over while a background job is to wake it. agy leaves out a server kept running.',
-    `case "$input" in *'"fullyIdle":false'*) set -- waiting ;; esac`,
-    '',
     '# A subagent has a conversation of its own, and ends before the turn does.',
-    'root="$(field rootConversationId)"',
-    'if [ -z "$root" ] || [ "$(field conversationId)" = "$root" ]; then',
+    'if [ "$(field conversationId)" = "$(field rootConversationId)" ]; then',
     '  case "$1" in',
     '    reference)',
     '      if [ -r "$OUIJIT_REFERENCE_FILE" ]; then',
@@ -1322,23 +1318,23 @@ export const AGY_WRAPPER = [
   '# ouijit-hook, and keeps the session in a process of its own.',
   buildWrapperResolver('antigravity'),
   '',
-  '# agy subcommands do not start a session here. One after a flag is taken for the',
-  "# flag's value, which costs nothing: they accept --no-server too.",
-  'case "${1:-}" in',
-  '  -h|--help|--version|acp|agent|agents|agentview|changelog|conversations|help|install|login|logout|mcp|mic-serve|models|plugin|plugins|remote-control|server|update|usage)',
-  '    exec "$REAL_BIN" "$@"',
-  '    ;;',
-  'esac',
+  '# agy subcommands do not start a session here.',
+  'for arg in "$@"; do',
+  '  case "$arg" in',
+  '    -h|--help|--version) exec "$REAL_BIN" "$@" ;;',
+  '    -*) continue ;;',
+  '    acp|agent|agents|agentview|changelog|conversations|help|install|login|logout|mcp|mic-serve|models|plugin|plugins|remote-control|server|update|usage)',
+  '      exec "$REAL_BIN" "$@"',
+  '      ;;',
+  '    *) break ;;',
+  '  esac',
+  'done',
   '',
   '# nono gives a sandbox access to ~/.gemini only where it was started for agy.',
-  '# Only a write tells: on Linux, `-w` does not see what the sandbox denies.',
-  'can_reach_gemini() {',
-  '  local probe',
-  '  probe="$(mktemp "$HOME/.gemini/antigravity-cli/.ouijit.XXXXXX" 2>/dev/null)" && rm -f "$probe"',
-  '}',
-  'if [ -n "$NONO_CAP_FILE" ] && ! can_reach_gemini; then',
+  'if [ -n "$NONO_CAP_FILE" ] && [ ! -w "$HOME/.gemini/antigravity-cli" ]; then',
   '  echo "ouijit: this sandbox was not started for Antigravity, so agy cannot reach its login or conversations." >&2',
-  '  echo "Start it from a chat, from a hook or script whose own command is agy, not a file or tool that runs it, or with \\`ouijit sandbox -- agy\\` in a terminal on the host." >&2',
+  '  echo "Start it from a hook or a chat, run \\`ouijit sandbox -- agy\\` in a terminal on the host, or add" >&2',
+  '  echo "\\"' + NAMED_AGENTS.antigravity.sandbox.pack + '\\" to extends in this project\'s sandbox profile." >&2',
   '  exit 1',
   'fi',
   '',
@@ -1356,15 +1352,7 @@ export const AGY_WRAPPER = [
   'needs_own_process "$@" && set -- --no-server "$@"',
   '',
   'export OUIJIT_REFERENCE_FILE="${OUIJIT_SANDBOX_REFERENCE_FILE:-$HOME/.config/Ouijit/ouijit-cli-reference.md}"',
-  '# One printing its answer may be a tool of the agent in this terminal, whose status it is not.',
-  'prints() {',
-  '  for arg in "$@"; do',
-  '    case "$arg" in -p|--print|--print=*|--prompt|--prompt=*) return 0 ;; esac',
-  '  done',
-  '  return 1',
-  '}',
-  'unset OUIJIT_HOOK_BIN',
-  'if [ -n "$OUIJIT_API_URL" ] && ! prints "$@"; then',
+  'if [ -n "$OUIJIT_API_URL" ]; then',
   '  export OUIJIT_HOOK_BIN="$HOME/.config/Ouijit/bin/ouijit-hook"',
   'fi',
   'exec "$REAL_BIN" "$@"',
@@ -1393,7 +1381,7 @@ const TERMINAL_INTEGRATIONS: Record<
 /**
  * Install the ouijit-hook helper script and the agents' wrappers into
  * ~/.config/Ouijit/bin/. The wrappers inject hooks at invocation time so we
- * never touch the agents' own settings, only add Antigravity a plugin.
+ * never touch the agents' own settings.
  */
 export function installWrapper(): void {
   try {
@@ -1418,17 +1406,9 @@ export function installWrapper(): void {
     for (const id of NAMED_AGENT_IDS) {
       const { wrapper, loads = [] } = TERMINAL_INTEGRATIONS[id];
       fs.writeFileSync(path.join(binDir, NAMED_AGENTS[id].command), wrapper, { mode: 0o755 });
-      try {
-        for (const file of loads) {
-          fs.mkdirSync(path.dirname(file.path()), { recursive: true });
-          fs.writeFileSync(file.path(), file.content, { mode: 0o644 });
-        }
-      } catch (err) {
-        // Antigravity's go in its own config folder, which may not be Ouijit's to write.
-        hookServerLog.warn('failed to write what a wrapper loads', {
-          agent: id,
-          error: err instanceof Error ? err.message : String(err),
-        });
+      for (const file of loads) {
+        fs.mkdirSync(path.dirname(file.path()), { recursive: true });
+        fs.writeFileSync(file.path(), file.content, { mode: 0o644 });
       }
     }
 

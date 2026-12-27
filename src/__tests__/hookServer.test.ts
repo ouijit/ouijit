@@ -23,7 +23,6 @@ import {
   CLI_REFERENCE,
 } from '../hookServer';
 import { getApiPort } from '../apiPort';
-import { getShellIntegrationDir } from '../shellIntegration';
 import { getCliReferencePath } from '../cliReferencePath';
 import { issueToken, revokeAllTokens } from '../apiAuth';
 import { writeFakeExecutable } from './fakeExecutable';
@@ -1722,11 +1721,9 @@ describe('Antigravity in a terminal', () => {
     expect(session.hook).toMatch(/\/\.config\/Ouijit\/bin\/ouijit-hook$/);
     expect(session.reference).toMatch(/\/ouijit-cli-reference\.md$/);
     expect(run(['-c']).argv).toEqual(['--no-server', '-c']);
-    expect(run(['--project', 'server', '-c']).argv).toEqual(['--no-server', '--project', 'server', '-c']);
     expect(run(['--server', '-c']).argv).toEqual(['--server', '-c']);
     // An agy from before the shared server refuses a flag it does not know.
     expect(run(['-c'], { STUB_HELP: 'Usage of agy:' }).argv).toEqual(['-c']);
-    expect(run(['-p', 'review this'], { OUIJIT_HOOK_BIN: '/outer' }).hook).toBe('');
     expect(run([], { OUIJIT_API_URL: '' })).toMatchObject({ argv: ['--no-server'], hook: '' });
     expect(run(['login', '--status'])).toMatchObject({ argv: ['login', '--status'], hook: '', reference: '' });
   });
@@ -1737,15 +1734,6 @@ describe('Antigravity in a terminal', () => {
     expect(refused.stderr).toContain('ouijit sandbox -- agy');
     fs.mkdirSync(path.join(root, '.gemini', 'antigravity-cli'), { recursive: true });
     expect(run([], { NONO_CAP_FILE: '/caps.json' }).argv).toEqual(['--no-server']);
-    expect(fs.readdirSync(path.join(root, '.gemini', 'antigravity-cli'))).toEqual([]);
-  });
-
-  test("a plugin folder Ouijit cannot write to leaves the other agents' setup alone", () => {
-    fs.rmSync(path.join(tmpHome, '.gemini'), { recursive: true });
-    fs.writeFileSync(path.join(tmpHome, '.gemini'), '');
-    fs.rmSync(getShellIntegrationDir(), { recursive: true, force: true });
-    installWrapper();
-    expect(fs.existsSync(getShellIntegrationDir())).toBe(true);
   });
 
   test('its plugin reports turns, hands over the CLI reference, and is silent for a subagent or outside Ouijit', () => {
@@ -1760,7 +1748,7 @@ describe('Antigravity in a terminal', () => {
     const text = 'a\ttab, a \\ backslash, "quotes", `ticks`, $HOME, 100%s and é\n\nouijit task list\n';
     fs.writeFileSync(reference, text);
     const ouijit = { OUIJIT_HOOK_BIN: path.join(root, 'hook'), OUIJIT_REFERENCE_FILE: reference };
-    const fire = (event: string, rootConversationId: string, env: Record<string, string>, fullyIdle = true) =>
+    const fire = (event: string, rootConversationId: string, env: Record<string, string>) =>
       JSON.parse(
         execFileSync('/bin/sh', ['-c', hooks[event][0].command], {
           cwd: plugin,
@@ -1769,7 +1757,6 @@ describe('Antigravity in a terminal', () => {
             conversationId: 'c1',
             lastUserInput: 'say "conversationId":"c2"',
             rootConversationId,
-            fullyIdle,
           }),
           encoding: 'utf8',
         }),
@@ -1779,7 +1766,6 @@ describe('Antigravity in a terminal', () => {
       injectSteps: [{ systemMessage: { systemMessage: text } }],
     });
     expect(fire('PreInvocation', 'c1', ouijit)).toEqual({});
-    expect(fire('Stop', 'c1', ouijit, false)).toEqual({});
     expect(fire('Stop', 'c1', ouijit)).toEqual({});
     for (const event of ['SessionStart', 'PreInvocation', 'Stop']) {
       expect(fire(event, 'parent', ouijit)).toEqual({});

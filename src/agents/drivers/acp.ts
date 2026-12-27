@@ -6,7 +6,6 @@ import type { AgentClient, AgentDriver, DriverContext, DriverSession, DriverSink
 import type {
   ChatCapabilities,
   ChatNode,
-  ChatCommand,
   ChatOption,
   FileChange,
   NodeStatus,
@@ -196,8 +195,7 @@ class AcpSession implements DriverSession {
     models: false,
     effort: false,
     modes: false,
-    // Every chat has the commands Ouijit runs itself.
-    commands: true,
+    commands: false,
     fork: false,
     rewind: false,
     compact: false,
@@ -237,12 +235,10 @@ class AcpSession implements DriverSession {
   private cwd = '';
   /** The id each setting has in the agent's `configOptions`, for one that lists its settings there. */
   private readonly configIds = new Map<Setting, string>();
-  private readonly current = new Map<Setting, string>();
-  private commands: ChatCommand[] = [];
   /** The instructions as the agent's own `_meta`, sent with each session in place of the tagged preamble. */
   private systemPrompt: Json | undefined;
 
-  async open({ cwd, resume, mode, model, effort }: DriverContext): Promise<void> {
+  async open(cwd: string, resume: DriverContext['resume']): Promise<void> {
     this.cwd = cwd;
     const init = await this.rpc.request<Json>('initialize', {
       protocolVersion: PROTOCOL_VERSION,
@@ -255,47 +251,27 @@ class AcpSession implements DriverSession {
     if (this.instructions) {
       this.systemPrompt = this.systemPromptMeta?.((agent._meta ?? {}) as Json, this.instructions);
     }
+    let response: Json;
     if (resume && !resume.fork && agent.loadSession === true) {
       this.sessionId = resume.agentSessionId;
       this.replaying = true;
-      await this.rpc.request<Json>(
-        'session/load',
-        { sessionId: this.sessionId, ...this.sessionParams() },
-        this.applySettings,
-      );
+      response = await this.rpc.request<Json>('session/load', {
+        sessionId: this.sessionId,
+        ...this.sessionParams(),
+      });
       this.replaying = false;
       this.sink.history(this.replayed.splice(0));
     } else {
-      const response = await this.rpc.request<Json>('session/new', this.sessionParams(), this.applySettings);
+      response = await this.rpc.request<Json>('session/new', this.sessionParams());
       this.sessionId = String(response.sessionId);
     }
     // A loaded conversation was told already, in its first message.
     if (resume && !resume.fork) this.instructions = '';
     this.sink.session({ agentSessionId: this.sessionId });
-    if (resume) await this.restoreSettings({ mode, model, effort });
+    this.applyModes(response.modes as Json | undefined);
+    this.applyModels(response.models as Json | undefined);
+    this.applyConfigOptions(response.configOptions);
   }
-
-  /** Puts back what the chat had, over the defaults a new or loaded session starts with. */
-  private async restoreSettings(before: Partial<Record<Setting, string>>): Promise<void> {
-    // In this order: a mode can bring a model, and a model its efforts. An agent
-    // can name those only after it answers, so once one is sent, so are the rest.
-    let sent = false;
-    for (const setting of ['mode', 'model', 'effort'] as const) {
-      const value = before[setting];
-      if (value === undefined || (!sent && value === this.current.get(setting))) continue;
-      sent = true;
-      await this.setConfig(setting, value).catch((error) =>
-        this.sink.log('a chat could not keep a setting', { setting, error: String(error) }),
-      );
-    }
-  }
-
-  /** Some agents answer `session/load` with null. */
-  private readonly applySettings = (response: Json | null): void => {
-    this.applyModes(response?.modes as Json | undefined);
-    this.applyModels(response?.models as Json | undefined);
-    this.applyConfigOptions(response?.configOptions);
-  };
 
   private sessionParams(): Json {
     return { cwd: this.cwd, mcpServers: [], ...(this.systemPrompt && { _meta: this.systemPrompt }) };
@@ -305,14 +281,12 @@ class AcpSession implements DriverSession {
   private applyConfigOptions(configOptions: unknown): void {
     if (!Array.isArray(configOptions)) return;
     this.configIds.clear();
-    this.current.clear();
     const found: Partial<Record<Setting, { value?: string; options: ChatOption[] }>> = {};
     for (const config of configOptions as Json[]) {
       const setting = SETTING_CATEGORIES[String(config.category)];
       const options = selectOptions(config.options);
       if (!setting || found[setting] || options.length === 0) continue;
       this.configIds.set(setting, String(config.id));
-      if (typeof config.currentValue === 'string') this.current.set(setting, config.currentValue);
       found[setting] = {
         value: typeof config.currentValue === 'string' ? config.currentValue : undefined,
         options,
@@ -331,8 +305,6 @@ class AcpSession implements DriverSession {
       ...(found.mode && { mode: found.mode.value, modes: found.mode.options }),
       effort: found.effort?.value,
       efforts: found.effort?.options ?? [],
-      // Sent again because whether `/effort` is among them may have changed.
-      commands: this.commands,
     });
   }
 
@@ -342,11 +314,12 @@ class AcpSession implements DriverSession {
   private async setConfig(setting: Setting, value: string): Promise<boolean> {
     const configId = this.configIds.get(setting);
     if (!configId) return false;
-    await this.rpc.request<Json>(
-      'session/set_config_option',
-      { sessionId: this.sessionId, configId, value },
-      this.applySettings,
-    );
+    const response = await this.rpc.request<Json>('session/set_config_option', {
+      sessionId: this.sessionId,
+      configId,
+      value,
+    });
+    this.applyConfigOptions(response.configOptions);
     return true;
   }
 
@@ -451,19 +424,21 @@ class AcpSession implements DriverSession {
         return;
       case 'available_commands_update': {
         const commands = Array.isArray(update.availableCommands) ? (update.availableCommands as Json[]) : [];
-        this.commands = commands.map((command) => ({
-          name: String(command.name),
-          description: typeof command.description === 'string' ? command.description : undefined,
-          argumentHint:
-            typeof (command.input as Json | undefined)?.hint === 'string'
-              ? String((command.input as Json).hint)
-              : undefined,
-        }));
-        this.sink.session({ commands: this.commands });
+        this.capabilities = { ...this.capabilities, commands: commands.length > 0 };
+        this.sink.session({
+          capabilities: this.capabilities,
+          commands: commands.map((command) => ({
+            name: String(command.name),
+            description: typeof command.description === 'string' ? command.description : undefined,
+            argumentHint:
+              typeof (command.input as Json | undefined)?.hint === 'string'
+                ? String((command.input as Json).hint)
+                : undefined,
+          })),
+        });
         return;
       }
       case 'current_mode_update':
-        if (this.current.has('mode')) this.current.set('mode', String(update.currentModeId));
         this.sink.session({ mode: String(update.currentModeId) });
         return;
       case 'config_option_update':
@@ -508,9 +483,7 @@ class AcpSession implements DriverSession {
     if (update.status !== undefined) node.status = toolStatus(update.status);
     if (update.rawInput !== undefined) {
       node.input = update.rawInput;
-      const input = update.rawInput as Json;
-      // agy names it `CommandLine`.
-      const command = input.command ?? input.CommandLine;
+      const command = (update.rawInput as Json).command;
       if (node.tool === 'command' && typeof command === 'string') node.command = command;
     }
     if (update.content !== undefined) {
@@ -617,15 +590,14 @@ class AcpSession implements DriverSession {
   }
 
   async clear(): Promise<void> {
-    const before = Object.fromEntries(this.current);
-    const response = await this.rpc.request<Json>('session/new', this.sessionParams(), this.applySettings);
+    const response = await this.rpc.request<Json>('session/new', this.sessionParams());
     this.sessionId = String(response.sessionId);
     this.instructions = this.initialInstructions;
     this.stream = null;
     this.tools.clear();
     this.sink.reset();
     this.sink.session({ agentSessionId: this.sessionId });
-    await this.restoreSettings(before);
+    this.applyConfigOptions(response.configOptions);
   }
 
   async interrupt(): Promise<void> {
@@ -694,7 +666,7 @@ export async function startAcpSession(
     });
   });
   try {
-    await session.open(context);
+    await session.open(context.cwd, context.resume);
   } catch (error) {
     await session.close();
     throw new Error(tail() || (error instanceof Error ? error.message : String(error)));

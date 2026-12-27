@@ -7,8 +7,7 @@ import { startRunner, startShell } from '../components/terminal/terminalActions'
 import { panelLabel, type TerminalPanel } from '../components/terminal/panelTypes';
 import { bufferText } from '../components/terminal/terminalText';
 import { projectDefaultSandbox } from '../stores/projectDataStore';
-import { withinSandbox } from '../sandbox/agentAccess';
-import { isActiveSandbox, type SandboxPlacement, type SandboxSpec } from '../sandbox/types';
+import { isActiveSandbox, sameSandbox, type SandboxPlacement, type SandboxSpec } from '../sandbox/types';
 import {
   TERMINAL_READY_WAIT_MS,
   type CliPanelInfo,
@@ -135,7 +134,7 @@ function read(instance: RegisteredTerminal, op: CliPanelOp): CliPanelRead | stri
     panel.shell &&
     op.readerSandbox !== undefined &&
     !(panel.askedBy && panel.askedBy === op.readerPtyId) &&
-    (!op.readerSandbox || !withinSandbox(runsIn(panel.sandbox, instance.projectPath), op.readerSandbox))
+    (!op.readerSandbox || !sameSandbox(runsIn(panel.sandbox, instance.projectPath), op.readerSandbox))
   ) {
     return `The shell ${panel.id} runs outside your sandbox`;
   }

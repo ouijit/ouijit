@@ -14,29 +14,14 @@ vi.mock('../../../ptyManager', () => ({
   getPtyTaskContext: () => null,
 }));
 
-/**
- * An ACP agent that cannot load an old conversation, and answers each prompt
- * with its text and one tool call. Given `--settings` it has two models, one of
- * them with a reasoning effort.
- */
+/** An ACP agent that cannot load an old conversation, and answers each prompt with its text and one tool call. */
 const AGENT = `
 const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...message }) + '\\n');
-let model = 'fast';
-const settings = () => process.argv.includes('--settings') ? { configOptions: [
-  { id: 'm', category: 'model', currentValue: model, options: [{ value: 'fast' }, { value: 'deep' }] },
-  ...(model === 'deep' ? [{ id: 'e', category: 'thought_level', currentValue: 'low', options: [{ value: 'low' }] }] : []),
-] } : {};
 const update = (update) => send({ method: 'session/update', params: { sessionId: 's', update } });
 require('readline').createInterface({ input: process.stdin }).on('line', (line) => {
   const message = JSON.parse(line);
   if (message.method === 'initialize') send({ id: message.id, result: { protocolVersion: 1, agentCapabilities: {} } });
-  else if (message.method === 'session/new') {
-    model = 'fast';
-    send({ id: message.id, result: { sessionId: 's', ...settings() } });
-  } else if (message.method === 'session/set_config_option') {
-    if (message.params.configId === 'm') model = message.params.value;
-    send({ id: message.id, result: settings() });
-  }
+  else if (message.method === 'session/new') send({ id: message.id, result: { sessionId: 's' } });
   else if (message.method === 'session/prompt') {
     const said = message.params.prompt.map((block) => block.text ?? '').join('').split(/[\\n>]/).at(-1);
     update({ sessionUpdate: 'tool_call', toolCallId: 'call-1', title: 'echo ' + said, kind: 'execute', status: 'completed' });
@@ -93,23 +78,9 @@ test('a chat whose agent started again over a fresh conversation keeps every ear
   ]);
 });
 
-test('/effort is offered only while the model has one, and a chat cleared or started again keeps the model picked', async () => {
-  await setGlobalSetting('chat:acpCommand', `${process.execPath} ${path.join(dir, 'agent.js')} --settings`);
-  const id = 'pty-settings';
-  await chatHost.start({ id, agent: 'acp', projectPath: dir, cwd: dir, taskId: null });
-  const info = () => chatHost.snapshot(id)!.info;
-  const commands = () => info().commands.map((command) => command.name);
-  expect(info().model).toBe('fast');
-  expect(commands()).toContain('clear');
-  expect(commands()).not.toContain('effort');
-
-  await chatHost.setModel(id, 'deep');
-  expect(commands()).toContain('effort');
-  expect(info().capabilities.commands).toBe(true);
-  await chatHost.prompt(id, { text: '/clear' });
-  await expect.poll(() => info()).toMatchObject({ model: 'deep', effort: 'low', status: 'idle' });
-
-  await chatHost.stop(id);
-  await chatHost.start({ id, agent: 'acp', projectPath: dir, cwd: dir, taskId: null });
-  expect(info()).toMatchObject({ model: 'deep', effort: 'low' });
+test('a chat whose agent lists no reasoning effort does not offer /effort', async () => {
+  await chatHost.start({ id: 'pty-no-effort', agent: 'acp', projectPath: dir, cwd: dir, taskId: null });
+  const names = chatHost.snapshot('pty-no-effort')!.info.commands.map((command) => command.name);
+  expect(names).toContain('clear');
+  expect(names).not.toContain('effort');
 });
