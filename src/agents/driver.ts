@@ -138,7 +138,6 @@ export interface DriverProbe {
 
 export interface AgentDriver {
   readonly id: ChatAgentId;
-  readonly label: string;
   probe(): Promise<DriverProbe>;
   start(context: DriverContext): Promise<DriverSession>;
   /**

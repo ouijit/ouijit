@@ -2,22 +2,11 @@ import { useState, type FormEvent, type KeyboardEvent, type MouseEvent, type Rea
 import { Icon } from '../terminal/Icon';
 import { ContextMenu } from '../ui/ContextMenu';
 import { MenuPopover } from '../ui/Menu';
+import { namedAgent } from '../../agents/registry';
 import { CHAT_AGENT_LABELS } from '../../chat/preferences';
-import type { ChatAgentId, ChatSessionInfo, McpAction, McpServer, McpServerSpec } from '../../chat/model';
+import type { ChatSessionInfo, McpAction, McpServer, McpServerSpec } from '../../chat/model';
 
 type Scope = 'user' | 'project';
-
-/** Where each agent keeps a server, as the form tells the user before they add one. */
-const SAVED_IN: Record<ChatAgentId, Record<Scope, string> | undefined> = {
-  claude: { user: 'Saved in your Claude Code settings.', project: 'Saved to .mcp.json in this folder.' },
-  codex: { user: 'Saved in ~/.codex/config.toml.', project: 'Saved to .codex/config.toml in this folder.' },
-  opencode: { user: 'Saved in your opencode config.', project: 'Saved to opencode.json in this folder.' },
-  pi: { user: 'Saved in ~/.pi/agent/mcp.json.', project: 'Saved to .pi/mcp.json in this folder.' },
-  acp: undefined,
-};
-
-/** Codex and Pi trust a project whole; Claude approves one server at a time. */
-const TRUSTS_PROJECT = new Set<ChatAgentId>(['codex', 'pi']);
 
 const STATE_LABELS: Record<McpServer['state'], string> = {
   connected: 'Connected',
@@ -186,7 +175,7 @@ function ServerRow({ cardId, info, server }: { cardId: string; info: ChatSession
       ? { label: 'Sign in', act: { kind: 'sign-in', name: server.name } as const }
       : server.state === 'needs-approval'
         ? {
-            label: TRUSTS_PROJECT.has(agent) ? 'Trust project' : 'Approve',
+            label: namedAgent(agent)?.mcp.trustsWholeProject ? 'Trust project' : 'Approve',
             act: { kind: 'approve', name: server.name } as const,
           }
         : null;
@@ -337,7 +326,7 @@ function AddServer({ cardId, info, onDone }: { cardId: string; info: ChatSession
           </div>
         </div>
       )}
-      <span className="-mt-1.5 text-[12px] text-text-tertiary">{SAVED_IN[info.agent]?.[scope]}</span>
+      <span className="-mt-1.5 text-[12px] text-text-tertiary">{namedAgent(info.agent)?.mcp.savedIn[scope]}</span>
       {error && <p className="m-0 text-[12px] leading-snug text-error break-words">{error}</p>}
       <div className="flex justify-end gap-2">
         <button type="button" className="btn-secondary btn-compact" onClick={onDone}>

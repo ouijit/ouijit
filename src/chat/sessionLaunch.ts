@@ -1,7 +1,7 @@
 import * as fs from 'node:fs';
 import { getAllProjects, getGlobalSetting, setGlobalSetting } from '../db';
 import { getWorktreesRoot } from '../paths';
-import { CHAT_SETTING_KEYS, parseChatSettings } from './preferences';
+import { CHAT_AGENT_LABELS, CHAT_SETTING_KEYS, parseChatSettings } from './preferences';
 import { issueToken, revokeToken } from '../apiAuth';
 import { hostEnv, ouijitSessionEnv, sandboxLaunch } from '../sessionEnv';
 import { sandboxCliAccessFor, sandboxReferenceEnv } from '../sandbox/cliAccess';
@@ -67,10 +67,11 @@ export async function launch(
     if (!noSandbox && session.info.unsandboxed) session.emit({ type: 'session', patch: { unsandboxed: undefined } });
     const probe = await context.probe(session.info.agent);
     if (!probe.installed || probe.problem) {
-      throw new Error(probe.problem ?? `${driver.label} is not installed`);
+      throw new Error(probe.problem ?? `${CHAT_AGENT_LABELS[session.info.agent]} is not installed`);
     }
     login = probe.login;
-    if (probe.loggedIn === false) throw new AgentLoggedOut(`${driver.label} is not logged in.`);
+    if (probe.loggedIn === false)
+      throw new AgentLoggedOut(`${CHAT_AGENT_LABELS[session.info.agent]} is not logged in.`);
     session.emit({ type: 'session', patch: { agentVersion: probe.version } });
     const stored = new Map<string, string | undefined>();
     await Promise.all(
@@ -110,7 +111,7 @@ export async function launch(
     }
     if (chosenMode) session.emit({ type: 'session', patch: { mode: chosenMode, pendingMode: null } });
     if (session.launchModel) {
-      await chooseModel(session, driver.label, session.launchModel);
+      await chooseModel(session, CHAT_AGENT_LABELS[session.info.agent], session.launchModel);
       session.launchModel = undefined;
     }
     session.emit({

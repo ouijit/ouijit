@@ -1,7 +1,8 @@
 import { randomUUID, type UUID } from 'node:crypto';
+import { oneOf } from '../agents/registry';
 import { getGlobalSetting, setGlobalSetting } from '../db';
 import { currentHealth } from '../healthCheck';
-import { resolveLensAgent, type LensAgent } from './lensAgents';
+import { LENS_AGENTS, resolveLensAgent, type LensAgent } from './lensAgents';
 import type { LensInput, LensSummary } from './lensTypes';
 
 export type { LensInput, LensSummary } from './lensTypes';
@@ -110,7 +111,8 @@ export async function resolveLensRun(
 
   const agent = await resolveLensAgentFor(projectPath);
   if (!agent) {
-    return { error: 'No supported agent is installed. A lens is written by Claude Code, Codex or pi.' };
+    const writers = oneOf(LENS_AGENTS.map((each) => each.label));
+    return { error: `No supported agent is installed. A lens is written by ${writers}.` };
   }
 
   return { lens, agent };

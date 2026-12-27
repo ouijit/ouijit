@@ -16,6 +16,7 @@ import {
   type TaskStatus,
   type TaskMetadata,
 } from './db';
+import { NAMED_AGENT_IDS, NAMED_AGENTS } from './agents/registry';
 import { listWorktrees, startTask } from './worktree';
 import type { TaskWithWorkspace, TaskWorktreeResult, WorktreeInfo } from './types';
 import { getCachedHealth } from './healthCheck';
@@ -95,10 +96,12 @@ export async function beginTask(
   // Surface a non-fatal warning if no supported coding agent is on PATH. The
   // kanban / open terminal handlers route these to a one-time toast.
   const health = getCachedHealth();
-  if (health && !health.claude && !health.codex && !health.pi && !health.opencode) {
+  if (health && !NAMED_AGENT_IDS.some((id) => health[id])) {
+    const names = NAMED_AGENT_IDS.map((id) => NAMED_AGENTS[id].installName);
+    const anyOfThem = new Intl.ListFormat('en', { type: 'disjunction' }).format(names);
     result.warnings = [
       ...(result.warnings ?? []),
-      'No coding agent found on PATH. Install Claude Code (claude.com/claude-code), Codex, Pi (pi.dev), or opencode (opencode.ai) to use AI workflows in this terminal.',
+      `No coding agent found on PATH. Install ${anyOfThem} to use AI workflows in this terminal.`,
     ];
   }
 

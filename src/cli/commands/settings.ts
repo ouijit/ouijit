@@ -7,7 +7,9 @@ import type { Command } from 'commander';
 import { get, post, put, del, projectQuery } from '../api';
 import { printJson, printError, readBody } from '../output';
 import { parseSandboxFlag } from '../sandboxFlag';
+import { oneOf } from '../../agents/registry';
 import { CHAT_AGENT_IDS, isChatAgentId } from '../../chat/model';
+import { LENS_AGENTS } from '../../lens/lensAgents';
 
 const AGENT_VALUES = CHAT_AGENT_IDS.join('|');
 const PLACE_VALUES = 'host|nono|custom';
@@ -159,7 +161,7 @@ Examples:
   lensAgent
     .command('set')
     .description('Choose the agent')
-    .argument('<agent>', 'claude, codex or pi; auto for the first one installed')
+    .argument('<agent>', `${oneOf(LENS_AGENTS.map((agent) => agent.id))}; auto for the first one installed`)
     .action(async (agent: string) => {
       printJson(await put(await project('/api/lens-agent'), { agent }));
     });

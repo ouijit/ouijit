@@ -5,6 +5,7 @@ import { readFileSync, rmSync } from 'node:fs';
 import { createHash, randomBytes } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import { NAMED_AGENT_IDS, NAMED_AGENTS } from '../../agents/registry';
 import { getLogger } from '../../logger';
 import { getOuidDir, getOuidSocketDir, resolveBundledResourceDir } from '../../paths';
 
@@ -14,20 +15,24 @@ const nonoLog = getLogger().scope('nono');
 /** The name Ouijit's composed profile resolves under (`nono run --profile ouijit`). */
 export const OUIJIT_PROFILE_NAME = 'ouijit';
 
+/** By id rather than in the registry's order, so the profile written to the user's nono config stays the same. */
+const SANDBOXED = [...NAMED_AGENT_IDS].sort();
+const SANDBOXES = SANDBOXED.map((id) => NAMED_AGENTS[id].sandbox);
+
 /**
  * nono agent packs the union profile inherits from. Every supported agent's
  * profile is unioned so any of them authenticates and runs under one profile,
  * with no per-task opt-in. These must be pulled from the registry before the
  * profile resolves; `ensureUnionProfile` pulls any that are missing.
  */
-const PROFILE_PACKAGES = ['nolabs-ai/claude', 'nolabs-ai/codex', 'nolabs-ai/opencode', 'nolabs-ai/pi'] as const;
+const PROFILE_PACKAGES = SANDBOXES.map((sandbox) => sandbox.pack);
 
 /**
  * Ouijit's composed sandbox profile. `extends` unions nono's per-agent packs
  * (filesystem grants, runtime groups, keychain access) so a task shell can run
  * any supported agent and authenticate through the OS keychain. `open_urls` is
  * the one field nono does not union across parents (it replaces rather than
- * appends), so the OAuth origins of all four agents are merged here explicitly.
+ * appends), so the OAuth origins of every agent are merged here explicitly.
  *
  * Per-task grants (the worktree, the repo's git dir, the hook-server port) are
  * NOT in the profile — those are layered on as `nono run` flags at spawn time,
@@ -37,20 +42,13 @@ const UNION_PROFILE = {
   meta: {
     name: OUIJIT_PROFILE_NAME,
     description:
-      'Ouijit task sandbox: unions nono per-agent profiles (claude, codex, opencode, pi) so any supported agent ' +
+      `Ouijit task sandbox: unions nono per-agent profiles (${SANDBOXED.join(', ')}) so any supported agent ` +
       'authenticates and runs in place on a task worktree. Ouijit layers the worktree and git grants on top at spawn time.',
   },
   extends: ['default', ...PROFILE_PACKAGES],
   workdir: { access: 'readwrite' },
   open_urls: {
-    allow_origins: [
-      'https://claude.ai',
-      'https://claude.com',
-      'https://api.anthropic.com',
-      'https://platform.claude.com',
-      'https://auth.openai.com',
-      'https://github.com',
-    ],
+    allow_origins: [...new Set(SANDBOXES.flatMap((sandbox) => sandbox.openOrigins))],
     allow_localhost: true,
   },
 } as const;

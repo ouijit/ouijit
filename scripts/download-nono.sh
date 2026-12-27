@@ -48,8 +48,8 @@ else
   echo "nono v${NONO_VERSION} installed to $DEST/nono"
 fi
 
-# Vendor the agent packs the union profile inherits (claude, codex, opencode,
-# pi) so the first sandboxed launch needs no network. The `packages/` tree is
+# Vendor the agent packs the union profile inherits, each one the registry in
+# src/agents names, so the first sandboxed launch needs no network. The `packages/` tree is
 # bundled together with its `lockfile.json`: nono verifies every pack against
 # the lockfile on each real `nono run` (artifact digests + the Sigstore trust
 # bundle, all offline), and a pack directory with no lockfile entry is a hard
@@ -67,8 +67,17 @@ fi
 SHARE="$RESOURCES/share"
 PACKS_DIR="$SHARE/nono/packages/nolabs-ai"
 LOCKFILE="$SHARE/nono/packages/lockfile.json"
-PACKS="claude codex opencode pi"
-if [ -f "$LOCKFILE" ] && [ -d "$PACKS_DIR/claude" ] && [ -d "$PACKS_DIR/codex" ] && [ -d "$PACKS_DIR/opencode" ] && [ -d "$PACKS_DIR/pi" ]; then
+PACKS="$(cd "$(dirname "$0")" && node --input-type=module -e "
+import { NAMED_AGENTS } from './agents.mjs';
+console.log(Object.values(NAMED_AGENTS).map(({ sandbox }) => sandbox.pack.replace('nolabs-ai/', '')).sort().join(' '));
+")"
+vendored() {
+  [ -f "$LOCKFILE" ] || return 1
+  for pack in $PACKS; do
+    [ -d "$PACKS_DIR/$pack" ] || return 1
+  done
+}
+if vendored; then
   echo "nono agent packs already vendored"
 else
   echo "Vendoring nono agent packs into $SHARE/nono/packages..."
