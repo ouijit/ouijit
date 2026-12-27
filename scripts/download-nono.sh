@@ -65,11 +65,11 @@ fi
 # copy-install performs no wiring, and the record would otherwise bake this
 # machine's paths into every install.
 SHARE="$RESOURCES/share"
-PACKS_DIR="$SHARE/nono/packages/nolabs-ai"
+PACKS_DIR="$SHARE/nono/packages"
 LOCKFILE="$SHARE/nono/packages/lockfile.json"
 PACKS="$(cd "$(dirname "$0")" && node --input-type=module -e "
 import { NAMED_AGENTS } from './agents.mjs';
-console.log(Object.values(NAMED_AGENTS).map(({ sandbox }) => sandbox.pack.replace('nolabs-ai/', '')).sort().join(' '));
+console.log(Object.values(NAMED_AGENTS).map(({ sandbox }) => sandbox.pack).join(' '));
 ")"
 vendored() {
   [ -f "$LOCKFILE" ] || return 1
@@ -86,13 +86,14 @@ else
   PACKS_TMP="$(mktemp -d)"
   trap 'rm -rf "$PACKS_TMP"' EXIT
   for pack in $PACKS; do
-    if env -u XDG_CONFIG_HOME HOME="$PACKS_TMP" "$DEST/nono" pull "nolabs-ai/$pack" --silent; then
+    if env -u XDG_CONFIG_HOME HOME="$PACKS_TMP" "$DEST/nono" pull "$pack" --silent; then
       # Replace, don't merge: cp -R into an existing dir keeps files deleted
       # upstream, leaving the vendored tree out of sync with the lockfile.
       rm -rf "$PACKS_DIR/$pack"
-      cp -R "$PACKS_TMP/.config/nono/packages/nolabs-ai/$pack" "$PACKS_DIR/"
+      mkdir -p "$(dirname "$PACKS_DIR/$pack")"
+      cp -R "$PACKS_TMP/.config/nono/packages/$pack" "$PACKS_DIR/$pack"
     else
-      echo "Warning: failed to vendor nolabs-ai/$pack; first launch will pull it at runtime"
+      echo "Warning: failed to vendor $pack; first launch will pull it at runtime"
     fi
   done
   TMP_LOCKFILE="$PACKS_TMP/.config/nono/packages/lockfile.json"

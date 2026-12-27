@@ -760,7 +760,7 @@ ouijit pr draft add $PR --file src/api.ts --line 88 \\
 `;
 
 /**
- * Bash snippet that resolves the real `${binaryName}` binary on PATH while
+ * Bash snippet that resolves the agent's real binary on PATH while
  * defending against exec'ing back into this wrapper. Shared by the agents'
  * wrappers (all of which install into `~/.config/Ouijit/bin` and shadow a tool
  * of the same name on PATH).
@@ -777,7 +777,8 @@ ouijit pr draft add $PR --file src/api.ts --line 88 \\
  * Comparing candidates by inode (`-ef`) collapses every spelling onto the same
  * identity check.
  */
-function buildWrapperResolver(binaryName: string): string {
+function buildWrapperResolver(id: NamedAgentId): string {
+  const binaryName = NAMED_AGENTS[id].command;
   return [
     'WRAPPER_DIR="$(cd "$(dirname "$0")" && pwd)"',
     'WRAPPER_SELF="$WRAPPER_DIR/$(basename "$0")"',

@@ -97,7 +97,7 @@ export async function beginTask(
   // kanban / open terminal handlers route these to a one-time toast.
   const health = getCachedHealth();
   if (health && !NAMED_AGENT_IDS.some((id) => health[id])) {
-    const names = NAMED_AGENT_IDS.map((id) => NAMED_AGENTS[id].installName);
+    const names = Object.values(NAMED_AGENTS).map(({ label, site }) => (site ? `${label} (${site})` : label));
     const anyOfThem = new Intl.ListFormat('en', { type: 'disjunction' }).format(names);
     result.warnings = [
       ...(result.warnings ?? []),

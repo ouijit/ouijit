@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { oneOf } from '../../agents/registry';
+import { oneOf } from '../../utils/oneOf';
 import type { HealthStatus } from '../../healthCheck';
 import { LENS_AGENTS, resolveLensAgent } from '../../lens/lensAgents';
 import { Icon } from '../terminal/Icon';

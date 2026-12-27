@@ -1,5 +1,5 @@
 import { randomUUID, type UUID } from 'node:crypto';
-import { oneOf } from '../agents/registry';
+import { oneOf } from '../utils/oneOf';
 import { getGlobalSetting, setGlobalSetting } from '../db';
 import { currentHealth } from '../healthCheck';
 import { LENS_AGENTS, resolveLensAgent, type LensAgent } from './lensAgents';

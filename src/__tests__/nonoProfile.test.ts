@@ -25,7 +25,9 @@ vi.mock('../paths', () => ({
 }));
 
 const PACKS = Object.values(NAMED_AGENTS)
-  .map((agent) => agent.sandbox.pack)
+  .map((agent) => agent.sandbox)
+  .filter((sandbox) => sandbox.inSharedProfile)
+  .map((sandbox) => sandbox.pack)
   .sort();
 const NONO = '/opt/bin/nono';
 

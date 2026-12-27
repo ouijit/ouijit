@@ -4,7 +4,8 @@
  */
 
 import type { Command } from 'commander';
-import { CHAT_AGENT_IDS, oneOf } from '../../agents/registry';
+import { CHAT_AGENT_IDS } from '../../agents/registry';
+import { oneOf } from '../../utils/oneOf';
 import { del, get, post, put, projectQuery } from '../api';
 import { printError, printJson, readBody } from '../output';
 import { startRefusal } from '../chatStart';

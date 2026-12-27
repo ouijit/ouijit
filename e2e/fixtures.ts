@@ -11,6 +11,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { execFile, execSync, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
+import { writeFakeExecutable } from '../src/__tests__/fakeExecutable';
 import { NAMED_AGENTS } from '../src/agents/registry';
 import { connectOuid } from '../src/ouid/secret';
 import { MAIN, launchableElectron } from './launchable.cjs';
@@ -194,16 +195,10 @@ cd '${home}' && HOME='${home}' exec '${process.execPath}' '${relay}' /bin/sh -c 
  */
 const agentPath = [path.join(__dirname, 'fixtures', 'bin'), failingAgents(), process.env.PATH].join(path.delimiter);
 
-/** Links to one script, as macOS checks each new executable file on its first run. */
 function failingAgents(): string {
-  const dir = path.join(__dirname, '..', '.vite-e2e', 'agents');
-  fs.mkdirSync(dir, { recursive: true });
+  const dir = fs.mkdtempSync(path.join(runDir, 'agents-'));
   for (const { command } of Object.values(NAMED_AGENTS)) {
-    try {
-      fs.symlinkSync(path.join(__dirname, 'fixtures', 'failing-agent'), path.join(dir, command));
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
-    }
+    writeFakeExecutable(path.join(dir, command), '#!/bin/sh\nexit 1\n');
   }
   return dir;
 }

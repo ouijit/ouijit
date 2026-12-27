@@ -7,7 +7,7 @@ import type { Command } from 'commander';
 import { get, post, put, del, projectQuery } from '../api';
 import { printJson, printError, readBody } from '../output';
 import { parseSandboxFlag } from '../sandboxFlag';
-import { oneOf } from '../../agents/registry';
+import { oneOf } from '../../utils/oneOf';
 import { CHAT_AGENT_IDS, isChatAgentId } from '../../chat/model';
 import { LENS_AGENTS } from '../../lens/lensAgents';
 

@@ -16,12 +16,12 @@ const nonoLog = getLogger().scope('nono');
 export const OUIJIT_PROFILE_NAME = 'ouijit';
 
 /** By id rather than in the registry's order, so the profile written to the user's nono config stays the same. */
-const SANDBOXED = [...NAMED_AGENT_IDS].sort();
+const SANDBOXED = NAMED_AGENT_IDS.filter((id) => NAMED_AGENTS[id].sandbox.inSharedProfile).sort();
 const SANDBOXES = SANDBOXED.map((id) => NAMED_AGENTS[id].sandbox);
 
 /**
- * nono agent packs the union profile inherits from. Every supported agent's
- * profile is unioned so any of them authenticates and runs under one profile,
+ * nono agent packs the union profile inherits from. Every agent's profile that
+ * the registry says is shared is unioned so any of them authenticates and runs under one profile,
  * with no per-task opt-in. These must be pulled from the registry before the
  * profile resolves; `ensureUnionProfile` pulls any that are missing.
  */

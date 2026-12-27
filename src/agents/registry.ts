@@ -10,18 +10,19 @@ export interface NamedAgent {
   label: string;
   /** Its binary, and so the name of the wrapper Ouijit puts ahead of it on PATH. */
   command: string;
-  /** How the warning that no agent is installed names it. */
-  installName: string;
+  /** Where to get it, for the warning that no agent is installed. */
+  site: string | null;
   /** What the hook dialogs suggest where this agent is installed and no earlier one with examples is. */
   hookExamples: { prompt: (text: string) => string; continue: string } | null;
   /** Slash commands only its own terminal UI has. In a chat, one neither here nor in the chat's menu is a message. */
   terminalOnlyCommands: readonly string[];
+  /** Null where a chat cannot manage its MCP servers. */
   mcp: {
     /** Where it keeps a server, as the form says before the user adds one. */
     savedIn: { user: string; project: string };
     /** Whether approving a project's server trusts the whole project, rather than that server. */
     trustsWholeProject: boolean;
-  };
+  } | null;
   /**
    * How it writes a lens. Null for an agent that cannot do all three of:
    *
@@ -36,8 +37,13 @@ export interface NamedAgent {
    */
   lens: LensPreset | null;
   sandbox: {
-    /** The nono pack Ouijit's sandbox profile inherits, and ships so the first launch needs no network. */
+    /** Its nono pack, shipped so the first launch needs no network. */
     pack: string;
+    /**
+     * Whether every sandbox gets what the pack grants, whichever agent runs in
+     * it. False for a pack that grants what the other agents should not reach.
+     */
+    inSharedProfile: boolean;
     /** The origins that pack lets it open. nono keeps only one parent's, so the profile lists them itself. */
     openOrigins: readonly string[];
   };
@@ -60,7 +66,7 @@ export const NAMED_AGENTS = {
   claude: {
     label: 'Claude Code',
     command: 'claude',
-    installName: 'Claude Code (claude.com/claude-code)',
+    site: 'claude.com/claude-code',
     hookExamples: { prompt: (text) => `claude "${text}"`, continue: 'claude -c' },
     terminalOnlyCommands: [
       'login',
@@ -104,6 +110,7 @@ export const NAMED_AGENTS = {
     },
     sandbox: {
       pack: 'nolabs-ai/claude',
+      inSharedProfile: true,
       openOrigins: [
         'https://claude.ai',
         'https://claude.com',
@@ -115,7 +122,7 @@ export const NAMED_AGENTS = {
   codex: {
     label: 'Codex',
     command: 'codex',
-    installName: 'Codex',
+    site: null,
     hookExamples: null,
     terminalOnlyCommands: ['login', 'logout', 'status', 'approvals', 'diff', 'mention', 'resume', 'quit', 'exit'],
     mcp: {
@@ -140,12 +147,12 @@ export const NAMED_AGENTS = {
       ],
       schemaVia: 'file',
     },
-    sandbox: { pack: 'nolabs-ai/codex', openOrigins: ['https://auth.openai.com'] },
+    sandbox: { pack: 'nolabs-ai/codex', inSharedProfile: true, openOrigins: ['https://auth.openai.com'] },
   },
   pi: {
     label: 'Pi',
     command: 'pi',
-    installName: 'Pi (pi.dev)',
+    site: 'pi.dev',
     hookExamples: null,
     terminalOnlyCommands: [
       'login',
@@ -191,13 +198,14 @@ export const NAMED_AGENTS = {
     },
     sandbox: {
       pack: 'nolabs-ai/pi',
+      inSharedProfile: true,
       openOrigins: ['https://auth.openai.com', 'https://claude.ai', 'https://github.com'],
     },
   },
   opencode: {
     label: 'opencode',
     command: 'opencode',
-    installName: 'opencode (opencode.ai)',
+    site: 'opencode.ai',
     hookExamples: { prompt: (text) => `opencode --prompt "${text}"`, continue: 'opencode -c' },
     terminalOnlyCommands: ['themes', 'editor', 'sessions', 'share', 'unshare', 'exit'],
     mcp: {
@@ -207,6 +215,7 @@ export const NAMED_AGENTS = {
     lens: null,
     sandbox: {
       pack: 'nolabs-ai/opencode',
+      inSharedProfile: true,
       openOrigins: ['https://auth.openai.com', 'https://claude.ai', 'https://github.com'],
     },
   },
@@ -228,9 +237,4 @@ export function isChatAgentId(value: unknown): value is ChatAgentId {
 /** Undefined for `acp`, which is whatever the user's command starts. */
 export function namedAgent(id: ChatAgentId): NamedAgent | undefined {
   return id === 'acp' ? undefined : NAMED_AGENTS[id];
-}
-
-/** `a, b or c`. */
-export function oneOf(words: readonly string[]): string {
-  return [words.slice(0, -1).join(', '), ...words.slice(-1)].filter(Boolean).join(' or ');
 }

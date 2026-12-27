@@ -54,6 +54,7 @@ export async function launch(
   context: LaunchContext,
 ): Promise<void> {
   const driver = getDriver(session.info.agent);
+  const agentLabel = CHAT_AGENT_LABELS[session.info.agent];
   const id = session.info.id;
   stopLaunchWatch(session);
   session.emit({
@@ -67,11 +68,10 @@ export async function launch(
     if (!noSandbox && session.info.unsandboxed) session.emit({ type: 'session', patch: { unsandboxed: undefined } });
     const probe = await context.probe(session.info.agent);
     if (!probe.installed || probe.problem) {
-      throw new Error(probe.problem ?? `${CHAT_AGENT_LABELS[session.info.agent]} is not installed`);
+      throw new Error(probe.problem ?? `${agentLabel} is not installed`);
     }
     login = probe.login;
-    if (probe.loggedIn === false)
-      throw new AgentLoggedOut(`${CHAT_AGENT_LABELS[session.info.agent]} is not logged in.`);
+    if (probe.loggedIn === false) throw new AgentLoggedOut(`${agentLabel} is not logged in.`);
     session.emit({ type: 'session', patch: { agentVersion: probe.version } });
     const stored = new Map<string, string | undefined>();
     await Promise.all(
@@ -111,7 +111,7 @@ export async function launch(
     }
     if (chosenMode) session.emit({ type: 'session', patch: { mode: chosenMode, pendingMode: null } });
     if (session.launchModel) {
-      await chooseModel(session, CHAT_AGENT_LABELS[session.info.agent], session.launchModel);
+      await chooseModel(session, agentLabel, session.launchModel);
       session.launchModel = undefined;
     }
     session.emit({

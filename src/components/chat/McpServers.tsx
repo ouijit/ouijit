@@ -175,7 +175,7 @@ function ServerRow({ cardId, info, server }: { cardId: string; info: ChatSession
       ? { label: 'Sign in', act: { kind: 'sign-in', name: server.name } as const }
       : server.state === 'needs-approval'
         ? {
-            label: namedAgent(agent)?.mcp.trustsWholeProject ? 'Trust project' : 'Approve',
+            label: namedAgent(agent)?.mcp?.trustsWholeProject ? 'Trust project' : 'Approve',
             act: { kind: 'approve', name: server.name } as const,
           }
         : null;
@@ -326,7 +326,7 @@ function AddServer({ cardId, info, onDone }: { cardId: string; info: ChatSession
           </div>
         </div>
       )}
-      <span className="-mt-1.5 text-[12px] text-text-tertiary">{namedAgent(info.agent)?.mcp.savedIn[scope]}</span>
+      <span className="-mt-1.5 text-[12px] text-text-tertiary">{namedAgent(info.agent)?.mcp?.savedIn[scope]}</span>
       {error && <p className="m-0 text-[12px] leading-snug text-error break-words">{error}</p>}
       <div className="flex justify-end gap-2">
         <button type="button" className="btn-secondary btn-compact" onClick={onDone}>

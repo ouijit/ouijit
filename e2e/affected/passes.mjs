@@ -28,7 +28,6 @@ const SURROUNDINGS = [
   'scripts/download-nono.sh',
   'scripts/agents.mjs',
   'scripts/importLeaf.mjs',
-  'src/agents/registry.ts',
   'scripts/build-holder.mjs',
   'scripts/build-ouid-payload.mjs',
   'src/ouid/cliExecutable.mjs',
