@@ -3,7 +3,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { writeFakeExecutable } from './fakeExecutable';
 
-export const AGENT_BINARIES = ['claude', 'codex', 'pi', 'opencode'];
+export const AGENT_BINARIES = ['claude', 'codex', 'pi', 'opencode', 'agy'];
 
 export function realAgentMessage(binary: string): string {
   return `test reached the real ${binary} CLI; use a fake`;
@@ -28,6 +28,7 @@ const AGENT_CONFIG = [
   '.codex/auth.json',
   '.pi/agent/auth.json',
   '.local/share/opencode/auth.json',
+  '.gemini/antigravity-unified-session',
 ];
 if (process.env.RECORD_CASSETTES === '1') {
   for (const entry of AGENT_CONFIG) {

@@ -63,7 +63,7 @@ Examples:
     .option('--task <number>', 'the task, which must already be started; omitted, a chat on the project')
     .option('--prompt <text>', 'its first message, sent once the agent is up, or - to read it from stdin')
     .option('--from <chat-id>', 'another chat on the task, whose conversation so far it starts from')
-    .option('--agent <agent>', 'claude, codex, pi, opencode or acp; omitted, the chat setting')
+    .option('--agent <agent>', 'claude, codex, pi, opencode, antigravity or acp; omitted, the chat setting')
     .option(
       '--model <id>',
       'the model, chosen before its first message; an id the agent lacks fails, listing those it has',

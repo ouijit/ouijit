@@ -5,9 +5,9 @@
  * Leaf module: no imports, so a renderer can share it.
  */
 
-export type ChatAgentId = 'claude' | 'codex' | 'pi' | 'opencode' | 'acp';
+export type ChatAgentId = 'claude' | 'codex' | 'pi' | 'opencode' | 'antigravity' | 'acp';
 
-export const CHAT_AGENT_IDS: readonly ChatAgentId[] = ['claude', 'codex', 'pi', 'opencode', 'acp'];
+export const CHAT_AGENT_IDS: readonly ChatAgentId[] = ['claude', 'codex', 'pi', 'opencode', 'antigravity', 'acp'];
 
 export function isChatAgentId(value: unknown): value is ChatAgentId {
   return typeof value === 'string' && (CHAT_AGENT_IDS as readonly string[]).includes(value);

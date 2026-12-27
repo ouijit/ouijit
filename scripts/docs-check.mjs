@@ -218,9 +218,9 @@ if (!cliReference) fail('Could not extract CLI_REFERENCE from src/hookServer.ts 
 const harnessSection = readme.match(/## Agents\n([\s\S]*?)(?=\n## |$)/)?.[1] ?? '';
 
 for (const wrapper of wrappers) {
-  // Wrapper names are binary names (claude, codex, pi, opencode); the README
+  // Wrapper names are binary names (claude, codex, pi, opencode, agy); the README
   // lists product names, so match case-insensitively on the link text.
-  const pattern = { claude: /claude code/i, codex: /codex/i, pi: /\bpi\b/i, opencode: /opencode/i }[wrapper];
+  const pattern = { claude: /claude code/i, codex: /codex/i, pi: /\bpi\b/i, opencode: /opencode/i, agy: /antigravity/i }[wrapper];
   if (!pattern)
     fail(
       `New wrapper ${wrapper.toUpperCase()}_WRAPPER in hookServer.ts — add it to this check and to the README harness list.`,

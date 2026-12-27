@@ -120,7 +120,7 @@ describe('settings commands', () => {
   test('a bad or empty set is refused before anything is sent', async () => {
     expect(await refused('tasks', 'set')).toContain('Nothing to set');
     expect(await refused('tasks', 'set', '--surface', 'window')).toContain('terminal or chat');
-    expect(await refused('tasks', 'set', '--agent', 'gpt')).toContain('claude|codex|pi|opencode|acp');
+    expect(await refused('tasks', 'set', '--agent', 'gpt')).toContain('claude|codex|pi|opencode|antigravity|acp');
     expect(await refused('sandbox', 'set', '--default', 'vm')).toContain('host|nono|custom');
     expect(await refused('chat', 'set', '--enable', '--disable')).toContain('not both');
     expect(await refused('chat', 'set', '--wake', 'taskMoved')).toContain('<event>=on');

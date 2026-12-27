@@ -7,6 +7,7 @@ export const CHAT_AGENT_LABELS: Record<ChatAgentId, string> = {
   codex: 'Codex',
   pi: 'Pi',
   opencode: 'opencode',
+  antigravity: 'Antigravity',
   acp: 'ACP agent',
 };
 

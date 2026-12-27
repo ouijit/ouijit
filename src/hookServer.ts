@@ -288,7 +288,7 @@ ouijit task set-status <number> done --hook-command "<cmd>" # run a one-off comm
 ouijit task bulk-set-status <status> <n1> <n2>...           # set status on many tasks in parallel (in_progress/in_review/done all take --run-hook/--skip-hook/--hook-command)
 ouijit task start <number> --run-hook --sandbox custom      # start, create-and-start, set-status and bulk-set-status all take --sandbox host|nono|custom, overriding the hook's own sandbox for that run
 ouijit task start <number> --surface chat                   # start and create-and-start take --surface terminal|chat, overriding the chat setting for that task
-ouijit task start <number> --agent codex --run-hook        # start and create-and-start take --agent claude|codex|pi|opencode|acp: a chat with that agent, sent the chat start hook's message
+ouijit task start <number> --agent codex --run-hook        # start and create-and-start take --agent claude|codex|pi|opencode|antigravity|acp: a chat with that agent, sent the chat start hook's message
 ouijit task start <number> --model sonnet --run-hook       # start, create-and-start and chat open take --model <id>: chosen before the first message; an id the agent lacks fails, listing those it has
 ouijit task set-name <number> <new name>
 ouijit task set-description <number> <text>   # or - to read it from stdin
@@ -387,7 +387,7 @@ ouijit chat list                              # → running chats [{id, agent, s
 ouijit chat open --task <n> [--prompt "<first message>"]  # a chat on a started task, behind what's on screen → {sessionId, ...}
                                               # the task's chat with nothing sent to it yet takes the prompt instead of a new one
 ouijit chat open [--prompt "<first message>"] # without --task, a chat on the project, in its sidebar as New chat opens one
-                                              # --prompt - reads it from stdin; --model <id>; --agent claude|codex|pi|opencode|acp
+                                              # --prompt - reads it from stdin; --model <id>; --agent claude|codex|pi|opencode|antigravity|acp
                                               # and --sandbox host|nono|custom, omitted, as the task menu's New chat
                                               # --from <chat-id>, with --task, starts it on that chat's conversation so far
 ouijit chat read [session-id]                 # → {info, nodes, seq, text, unread, pending} — defaults to this card
@@ -457,7 +457,7 @@ ouijit sandbox --custom -- <command> [args]   # in the Custom sandbox
 
 ## Settings (what the Settings page sets; each set changes only the flags given)
 ouijit settings tasks get                     # → {surface, agent, effectiveAgent}
-ouijit settings tasks set [--surface terminal|chat] [--agent default|claude|codex|pi|opencode|acp]
+ouijit settings tasks set [--surface terminal|chat] [--agent default|claude|codex|pi|opencode|antigravity|acp]
                                               # where new tasks open; --agent default follows the app's task agent
 ouijit settings worktree get                  # → {mode, branchFrom}
 ouijit settings worktree set [--mode quick-start|clean-checkout] [--branch-from <branch>]
@@ -534,7 +534,7 @@ ouijit automation create "<name>" [--instructions -] [--run '<cmd>']   # at leas
   [--on task-moved|turn-ended|asked|hook-failed|pr-changed                  # Ouijit events, each with its filters:
      [--in <project>|any] [--to <column>] [--hook <type>] [--change review-requested|reviewed|commented|checks|merged] [--mine]]...
   [--endpoint [--url [--listen machine|tailnet]] [--keep-running "<cmd>"]]  # called by automation trigger, a URL, a kept command
-  [--machine <name>] [--start-in <folder>] [--sandbox host|nono|custom] [--agent claude|codex|pi|opencode|acp]
+  [--machine <name>] [--start-in <folder>] [--sandbox host|nono|custom] [--agent claude|codex|pi|opencode|antigravity|acp]
   [--cap <n>] [--time-limit <minutes>] [--paused]
 ouijit automation create "<name>" --trial ...         # a draft and one trial run; nothing is active until the user creates it
 ouijit automation list [--standalone] [--machine <name>]   # → [{id, name, project, folder, state, next, last, needsYou, waitingOn, failingUnseen}]
@@ -1250,6 +1250,117 @@ export const OPENCODE_WRAPPER = [
   '',
 ].join('\n');
 
+// ── Antigravity plugin + wrapper ─────────────────────────────────────
+// agy reads hooks only from files, none of them named by a flag, so they go in
+// a plugin of Ouijit's own. It does nothing without what the wrapper exports.
+// It is placed rather than installed with `agy plugin install`, which would
+// need agy here first, and again each time these files change.
+
+/** Where agy loads a user's plugins from. */
+export function getAntigravityPluginDir(): string {
+  return path.join(os.homedir(), '.gemini', 'config', 'plugins', 'ouijit');
+}
+
+const antigravityHook = (action: string) => [{ type: 'command', command: `sh ./ouijit.sh ${action}` }];
+
+export const ANTIGRAVITY_PLUGIN: Record<string, string> = {
+  'plugin.json': `${JSON.stringify(
+    {
+      name: 'ouijit',
+      version: '1.0.0',
+      description: 'Reports status to Ouijit terminals. Does nothing outside them.',
+    },
+    null,
+    2,
+  )}\n`,
+  'hooks.json': `${JSON.stringify(
+    {
+      ouijit: {
+        SessionStart: antigravityHook('reference'),
+        PreInvocation: antigravityHook('thinking'),
+        Stop: antigravityHook('ready'),
+      },
+    },
+    null,
+    2,
+  )}\n`,
+  'ouijit.sh': [
+    '#!/bin/sh',
+    '# Ouijit Antigravity plugin - reports session status to the terminal and gives',
+    '# the session the Ouijit CLI reference. Ouijit writes this file at each start.',
+    'input="$(cat)"',
+    'field() { printf "%s" "$input" | sed -n "s/.*\\"$1\\": *\\"\\([^\\"]*\\)\\".*/\\1/p"; }',
+    '',
+    '# A subagent has a conversation of its own, and ends before the turn does.',
+    'if [ "$(field conversationId)" = "$(field rootConversationId)" ]; then',
+    '  case "$1" in',
+    '    reference)',
+    '      if [ -r "$OUIJIT_REFERENCE_FILE" ]; then',
+    `        printf '{"injectSteps":[{"systemMessage":{"systemMessage":"'`,
+    '        tr -d "\\000-\\010\\013-\\037" < "$OUIJIT_REFERENCE_FILE" |',
+    `          sed -e 's/\\\\/\\\\\\\\/g' -e 's/"/\\\\"/g' -e "s/$(printf '\\t')/\\\\\\\\t/g" |`,
+    '          awk \'{ printf "%s\\\\n", $0 }\'',
+    `        printf '"}}]}'`,
+    '        exit 0',
+    '      fi',
+    '      ;;',
+    '    thinking|ready)',
+    '      [ -n "$OUIJIT_HOOK_BIN" ] && "$OUIJIT_HOOK_BIN" status "status=$1" >/dev/null 2>&1',
+    '      ;;',
+    '  esac',
+    'fi',
+    "printf '{}'",
+    '',
+  ].join('\n'),
+};
+
+export const AGY_WRAPPER = [
+  '#!/bin/bash',
+  '# Ouijit agy wrapper - points the Ouijit plugin at the CLI reference and',
+  '# ouijit-hook, and keeps the session in a process of its own.',
+  buildWrapperResolver('agy'),
+  '',
+  '# agy subcommands do not start a session here.',
+  'for arg in "$@"; do',
+  '  case "$arg" in',
+  '    -h|--help|--version) exec "$REAL_BIN" "$@" ;;',
+  '    -*) continue ;;',
+  '    acp|agent|agents|agentview|changelog|conversations|help|install|login|logout|mcp|mic-serve|models|plugin|plugins|remote-control|server|update|usage)',
+  '      exec "$REAL_BIN" "$@"',
+  '      ;;',
+  '    *) break ;;',
+  '  esac',
+  'done',
+  '',
+  '# nono gives a sandbox access to ~/.gemini only where it was started for agy.',
+  'if [ -n "$NONO_CAP_FILE" ] && [ ! -w "$HOME/.gemini/antigravity-cli" ]; then',
+  '  echo "ouijit: this sandbox was not started for Antigravity, so agy cannot reach its login or conversations." >&2',
+  '  echo "Start it from a hook or a chat, run \\`ouijit sandbox -- agy\\` in a terminal on the host, or add" >&2',
+  '  echo "\\"nolabs-ai/antigravity\\" to extends in this project\'s sandbox profile." >&2',
+  '  exit 1',
+  'fi',
+  '',
+  '# agy can run sessions in one background server shared by every terminal, with',
+  '# whichever terminal started it as its env and sandbox. --no-server gives this',
+  '# terminal its own.',
+  'needs_own_process() {',
+  '  for arg in "$@"; do',
+  '    case "$arg" in',
+  '      --no-server|--no-server=*|--server|--server=*|--hub|--hub=*) return 1 ;;',
+  '    esac',
+  '  done',
+  '  [[ "$("$REAL_BIN" --help 2>&1)" == *--no-server* ]]',
+  '}',
+  'needs_own_process "$@" && set -- --no-server "$@"',
+  '',
+  'export OUIJIT_REFERENCE_FILE="${OUIJIT_SANDBOX_REFERENCE_FILE:-$HOME/.config/Ouijit/ouijit-cli-reference.md}"',
+  'if [ -n "$OUIJIT_API_URL" ]; then',
+  '  export OUIJIT_HOOK_BIN="$HOME/.config/Ouijit/bin/ouijit-hook"',
+  'fi',
+  'exec "$REAL_BIN" "$@"',
+  '',
+].join('\n');
+
 /**
  * Install the ouijit-hook helper script and claude wrapper into
  * ~/.config/Ouijit/bin/. The wrapper injects hooks via --settings
@@ -1292,6 +1403,12 @@ export function installWrapper(): void {
     fs.writeFileSync(path.join(binDir, 'opencode'), OPENCODE_WRAPPER, { mode: 0o755 });
     fs.mkdirSync(getOpencodePluginDir(), { recursive: true });
     fs.writeFileSync(getOpencodePluginPath(), OPENCODE_PLUGIN, { mode: 0o644 });
+
+    fs.writeFileSync(path.join(binDir, 'agy'), AGY_WRAPPER, { mode: 0o755 });
+    fs.mkdirSync(getAntigravityPluginDir(), { recursive: true });
+    for (const [name, content] of Object.entries(ANTIGRAVITY_PLUGIN)) {
+      fs.writeFileSync(path.join(getAntigravityPluginDir(), name), content, { mode: 0o644 });
+    }
 
     // Write per-shell integration scripts (re-fix PATH after shell init,
     // emit OSC 133 exit codes). Each provider owns its own files.

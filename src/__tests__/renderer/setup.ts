@@ -347,6 +347,7 @@ const mockApi = {
       codex: true,
       pi: true,
       opencode: true,
+      antigravity: true,
       nono: false,
       gh: true,
       ghVersionOk: true,

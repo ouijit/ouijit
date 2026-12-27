@@ -66,6 +66,7 @@ describe('healthCheck', () => {
       codex: true,
       pi: true,
       opencode: true,
+      antigravity: true,
       nono: true,
       gitVersion: '2.39.5',
       ...GH_ABSENT,
@@ -87,6 +88,7 @@ describe('healthCheck', () => {
       codex: false,
       pi: false,
       opencode: false,
+      antigravity: false,
       nono: false,
       gitVersion: undefined,
       ...GH_ABSENT,
@@ -109,6 +111,7 @@ describe('healthCheck', () => {
       codex: true,
       pi: false,
       opencode: false,
+      antigravity: false,
       nono: false,
       gitVersion: '2.41.0',
       ...GH_ABSENT,
@@ -131,6 +134,7 @@ describe('healthCheck', () => {
       codex: false,
       pi: true,
       opencode: false,
+      antigravity: false,
       nono: false,
       gitVersion: '2.42.0',
       ...GH_ABSENT,
@@ -153,10 +157,21 @@ describe('healthCheck', () => {
       codex: false,
       pi: false,
       opencode: true,
+      antigravity: false,
       nono: false,
       gitVersion: '2.43.0',
       ...GH_ABSENT,
     });
+  });
+
+  test('finds Antigravity by its command, agy', async () => {
+    execFileMock.mockImplementation((cmd: string, args: string[], cb: ExecFileCallback) => {
+      if (cmd === 'which' && args[0] === 'agy') cb(null, '/opt/homebrew/bin/agy\n', '');
+      else cb(new Error(`unexpected ${cmd} ${args.join(' ')}`));
+    });
+
+    const { checkHealth } = await import('../healthCheck');
+    expect(await checkHealth()).toMatchObject({ antigravity: true, claude: false, opencode: false });
   });
 
   test('caches result and exposes via getCachedHealth', async () => {
@@ -175,6 +190,7 @@ describe('healthCheck', () => {
       codex: false,
       pi: false,
       opencode: false,
+      antigravity: false,
       nono: false,
       gitVersion: '2.40.0',
       ...GH_ABSENT,

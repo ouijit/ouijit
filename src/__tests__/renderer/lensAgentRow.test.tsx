@@ -15,6 +15,7 @@ const HEALTH = {
   codex: true,
   pi: true,
   opencode: true,
+  antigravity: false,
   nono: false,
   gh: true,
   ghVersionOk: true,

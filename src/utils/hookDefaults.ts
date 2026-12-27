@@ -20,9 +20,16 @@ const OPENCODE_DEFAULTS: Partial<Record<HookType, string>> = {
   review: `opencode --prompt "${REVIEW_PROMPT}"`,
 };
 
+const ANTIGRAVITY_DEFAULTS: Partial<Record<HookType, string>> = {
+  start: `agy -i "${START_PROMPT}"`,
+  continue: 'agy -c',
+  review: `agy -i "${REVIEW_PROMPT}"`,
+};
+
 function getHookCommandDefault(hookType: HookType, health: HealthStatus | null): string {
-  const useOpenCode = !!health?.opencode && !health.claude;
-  return (useOpenCode && OPENCODE_DEFAULTS[hookType]) || DEFAULTS[hookType];
+  if (!health || health.claude) return DEFAULTS[hookType];
+  const defaults = health.opencode ? OPENCODE_DEFAULTS : health.antigravity ? ANTIGRAVITY_DEFAULTS : DEFAULTS;
+  return defaults[hookType] ?? DEFAULTS[hookType];
 }
 
 export function useHookCommandDefault(hookType: HookType): string {

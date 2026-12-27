@@ -8,7 +8,14 @@ import type { SandboxLaunch, SandboxProviderStatus, SandboxSpawnContext } from '
 import { getNonoPath, isNonoInstalled, checkPlatformSupport } from './binary';
 import { sandboxGitGrants } from '../gitDir';
 import { getNonoProfile } from './config';
-import { ensureHooksGuardProfile, ensureOuidGuardProfile, ensureUnionProfile, missingPacks } from './profile';
+import {
+  ensureAntigravityProfile,
+  ensureHooksGuardProfile,
+  ensureOuidGuardProfile,
+  ensureUnionProfile,
+  missingPacks,
+} from './profile';
+import { runsAntigravity } from './antigravity';
 import { sandboxCacheEnv } from './cacheEnv';
 import { buildNonoLaunch } from './argv';
 import { sandboxCacheDir } from '../cacheDir';
@@ -81,6 +88,7 @@ export const nonoProvider: SandboxProvider = {
     const guards = seatbelt ? [await ensureOuidGuardProfile()] : [];
     if (seatbelt && checkout && existsSync(path.join(checkout, '.git', 'hooks')))
       guards.push(await ensureHooksGuardProfile(checkout));
+    const agents = runsAntigravity(launch) ? [await ensureAntigravityProfile(getNonoPath())] : [];
     const holdsOuid = (dir: string) => `${getOuidDir()}${path.sep}`.startsWith(path.join(dir, path.sep));
 
     nonoLog.info('wrapping launch under nono', {
@@ -97,7 +105,7 @@ export const nonoProvider: SandboxProvider = {
       wrapperDir: getOuijitDir(),
       cacheDir,
       profile: profile.path,
-      extends: guards,
+      extends: [...agents, ...guards],
       // nono skips a grant for a missing path but stops on one it may not look at. A guarded one is left to it
       // unlooked-at: the caller grants one only in a folder ouid has been let into.
       readPaths: ctx.readPaths?.filter((dir) => isProtected(dir) || (existsSync(dir) && (seatbelt || !holdsOuid(dir)))),

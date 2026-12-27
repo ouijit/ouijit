@@ -18,7 +18,7 @@ import type { spawnAgentProcess } from '../../../agents';
 import { listTrash, purgeChat } from '../../../trash';
 import { _resetCacheForTesting, getChatRepo, setGlobalSetting } from '../../../db';
 import { taskKey } from '../../../chat/preferences';
-import { NO_CAPABILITIES, pendingRequests } from '../../../chat/model';
+import { AGENT_TERMINAL_COMMANDS, NO_CAPABILITIES, pendingRequests } from '../../../chat/model';
 import type { ChatAgentId, ChatNode, ChatSnapshot, RequestNode, ToolCallNode } from '../../../chat/model';
 import {
   loadCassette,
@@ -45,10 +45,13 @@ beforeAll(() => {
   fs.writeFileSync(getCliReferencePath(), CLI_REFERENCE);
   if (recording) return;
   fakeBin = fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-agents-'));
-  for (const agent of ['claude', 'codex', 'pi', 'opencode'] as const) {
+  for (const agent of ['claude', 'codex', 'pi', 'opencode', 'antigravity'] as const) {
     if (!fs.existsSync(cassettePath(agent))) continue;
     const { version } = loadCassette(agent);
-    writeFakeExecutable(path.join(fakeBin, agent), `#!/bin/sh\necho "${version ?? '99.0.0'}"\n`);
+    writeFakeExecutable(
+      path.join(fakeBin, AGENT_TERMINAL_COMMANDS[agent]!),
+      `#!/bin/sh\necho "${version ?? '99.0.0'}"\n`,
+    );
   }
   process.env.PATH = `${fakeBin}:${originalPath}`;
   // Claude's history import reads its session files in-process rather than
@@ -132,7 +135,7 @@ function kinds(nodes: ChatNode[]): string[] {
   return nodes.map((node) => node.kind);
 }
 
-describe.each(['claude', 'codex', 'pi', 'opencode', 'acp'] as const)('%s in chat', (agent) => {
+describe.each(['claude', 'codex', 'pi', 'opencode', 'antigravity', 'acp'] as const)('%s in chat', (agent) => {
   const available = recording || fs.existsSync(cassettePath(agent));
 
   test.skipIf(!available)(
@@ -875,7 +878,7 @@ describe('pi with approvals on', () => {
   );
 });
 
-describe.each(['claude', 'codex', 'pi', 'opencode', 'acp'] as const)('%s told about Ouijit', (agent) => {
+describe.each(['claude', 'codex', 'pi', 'opencode', 'antigravity', 'acp'] as const)('%s told about Ouijit', (agent) => {
   const name = `${agent}-cli`;
   const available = recording || fs.existsSync(cassettePath(name));
 
@@ -910,7 +913,7 @@ describe.each(['claude', 'codex', 'pi', 'opencode', 'acp'] as const)('%s told ab
   );
 });
 
-describe.each(['claude', 'codex', 'pi', 'opencode', 'acp'] as const)('%s cleared', (agent) => {
+describe.each(['claude', 'codex', 'pi', 'opencode', 'antigravity', 'acp'] as const)('%s cleared', (agent) => {
   const name = `${agent}-clear`;
   const available = recording || fs.existsSync(cassettePath(name));
 
@@ -962,6 +965,38 @@ describe.each(['claude', 'codex', 'pi', 'opencode', 'acp'] as const)('%s cleared
   );
 });
 
+describe('antigravity settings', () => {
+  const name = 'antigravity-settings';
+  const available = recording || fs.existsSync(cassettePath(name));
+
+  test.skipIf(!available)(
+    'its model, thinking level and mode are listed and can be changed before the first message',
+    async () => {
+      const cwd = repo();
+      const probe = recording ? await getDriver('antigravity').probe() : null;
+      const host = new ChatHost({
+        spawnProcess: recording
+          ? recordingSpawn(name, 'antigravity', probe?.version)
+          : replayingSpawn(loadCassettes(name)),
+      });
+      const id = 'pty-settings-antigravity';
+      await host.start({ id, agent: 'antigravity', projectPath: cwd, cwd, taskId: null });
+      const { info } = host.snapshot(id)!;
+      expect(info.capabilities).toMatchObject({ models: true, effort: true, modes: true });
+      expect(info.modes.map((mode) => mode.id)).toContain('plan');
+
+      const model = info.models.find((option) => option.id !== info.model)!;
+      await host.setModel(id, model.id);
+      const effort = host.snapshot(id)!.info.efforts.find((option) => option.id !== info.effort)!;
+      await host.setEffort(id, effort.id);
+      await host.setMode(id, 'plan');
+      expect(host.snapshot(id)!.info).toMatchObject({ model: model.id, effort: effort.id, mode: 'plan' });
+      await host.stop(id);
+    },
+    timeout * 2,
+  );
+});
+
 /** A 64×64 PNG of one solid colour, so the only thing to say about it is the colour. */
 function solidPng(file: string, [r, g, b]: [number, number, number]): void {
   const crcTable = Array.from({ length: 256 }, (_, n) => {
@@ -1000,7 +1035,7 @@ function solidPng(file: string, [r, g, b]: [number, number, number]): void {
   );
 }
 
-describe.each(['claude', 'codex', 'pi', 'opencode', 'acp'] as const)('%s seeing an image', (agent) => {
+describe.each(['claude', 'codex', 'pi', 'opencode', 'antigravity', 'acp'] as const)('%s seeing an image', (agent) => {
   const name = `${agent}-image`;
   const available = recording || fs.existsSync(cassettePath(name));
 

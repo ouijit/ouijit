@@ -294,6 +294,7 @@ export const AGENT_TERMINAL_COMMANDS: Partial<Record<ChatAgentId, string>> = {
   codex: 'codex',
   pi: 'pi',
   opencode: 'opencode',
+  antigravity: 'agy',
 };
 
 const TERMINAL_ONLY_COMMANDS: Partial<Record<ChatAgentId, string[]>> = {

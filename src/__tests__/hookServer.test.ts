@@ -3,7 +3,7 @@ import * as http from 'node:http';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as os from 'node:os';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { transformSync } from 'esbuild';
 
@@ -18,6 +18,8 @@ import {
   PI_EXTENSION,
   OPENCODE_WRAPPER,
   OPENCODE_PLUGIN,
+  AGY_WRAPPER,
+  ANTIGRAVITY_PLUGIN,
   CLI_REFERENCE,
 } from '../hookServer';
 import { getApiPort } from '../apiPort';
@@ -1663,3 +1665,112 @@ function fakeEventSubscription() {
     },
   };
 }
+
+describe('Antigravity in a terminal', () => {
+  let root: string;
+  let plugin: string;
+
+  beforeEach(() => {
+    root = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-wrapper-test-'));
+    _testHomedir = tmpHome;
+    installWrapper();
+    plugin = path.join(tmpHome, '.gemini', 'config', 'plugins', 'ouijit');
+    for (const dir of ['wrapper', 'stub']) fs.mkdirSync(path.join(root, dir));
+    writeFakeExecutable(path.join(root, 'wrapper', 'agy'), AGY_WRAPPER);
+    writeFakeExecutable(
+      path.join(root, 'stub', 'agy'),
+      [
+        '#!/bin/bash',
+        'if [ "$1" = "--help" ]; then echo "$STUB_HELP" >&2; exit 0; fi',
+        'printf "%s\\n" "$@"',
+        'printf "HOOK:%s\\nREF:%s\\n" "$OUIJIT_HOOK_BIN" "$OUIJIT_REFERENCE_FILE"',
+        '',
+      ].join('\n'),
+    );
+  });
+  afterEach(() => {
+    _testHomedir = '';
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  const run = (args: string[], env: Record<string, string> = {}) => {
+    const result = spawnSync(path.join(root, 'wrapper', 'agy'), args, {
+      env: {
+        PATH: `${root}/wrapper:${root}/stub:/usr/bin:/bin`,
+        HOME: root,
+        OUIJIT_API_URL: 'http://stub',
+        STUB_HELP: '  --no-server    Run with an embedded language server',
+        ...env,
+      },
+      encoding: 'utf8',
+    });
+    const lines = result.stdout.split('\n').filter(Boolean);
+    const value = (name: string) => lines.find((line) => line.startsWith(name))?.slice(name.length);
+    return {
+      argv: lines.filter((line) => !/^(HOOK|REF):/.test(line)),
+      hook: value('HOOK:'),
+      reference: value('REF:'),
+      stderr: result.stderr,
+      status: result.status,
+    };
+  };
+
+  test('a session runs in a process of its own and reports to Ouijit, and a subcommand is left alone', () => {
+    const session = run(['-i', 'fix the bug']);
+    expect(session.argv).toEqual(['--no-server', '-i', 'fix the bug']);
+    expect(session.hook).toMatch(/\/\.config\/Ouijit\/bin\/ouijit-hook$/);
+    expect(session.reference).toMatch(/\/ouijit-cli-reference\.md$/);
+    expect(run(['-c']).argv).toEqual(['--no-server', '-c']);
+    expect(run(['--server', '-c']).argv).toEqual(['--server', '-c']);
+    // An agy from before the shared server refuses a flag it does not know.
+    expect(run(['-c'], { STUB_HELP: 'Usage of agy:' }).argv).toEqual(['-c']);
+    expect(run([], { OUIJIT_API_URL: '' })).toMatchObject({ argv: ['--no-server'], hook: '' });
+    expect(run(['login', '--status'])).toMatchObject({ argv: ['login', '--status'], hook: '', reference: '' });
+  });
+
+  test('in a sandbox that was not started for it, it says how to start one that is', () => {
+    const refused = run([], { NONO_CAP_FILE: '/caps.json' });
+    expect(refused).toMatchObject({ status: 1, argv: [] });
+    expect(refused.stderr).toContain('ouijit sandbox -- agy');
+    fs.mkdirSync(path.join(root, '.gemini', 'antigravity-cli'), { recursive: true });
+    expect(run([], { NONO_CAP_FILE: '/caps.json' }).argv).toEqual(['--no-server']);
+  });
+
+  test('its plugin reports turns, hands over the CLI reference, and is silent for a subagent or outside Ouijit', () => {
+    expect(fs.readdirSync(plugin).sort()).toEqual(Object.keys(ANTIGRAVITY_PLUGIN).sort());
+    const hooks = JSON.parse(fs.readFileSync(path.join(plugin, 'hooks.json'), 'utf8')).ouijit as Record<
+      string,
+      { command: string }[]
+    >;
+    const reported = path.join(root, 'reported');
+    writeFakeExecutable(path.join(root, 'hook'), '#!/bin/sh\necho "$@" >> "${0%/*}/reported"\n');
+    const reference = path.join(root, 'reference.md');
+    const text = 'a\ttab, a \\ backslash, "quotes", `ticks`, $HOME, 100%s and é\n\nouijit task list\n';
+    fs.writeFileSync(reference, text);
+    const ouijit = { OUIJIT_HOOK_BIN: path.join(root, 'hook'), OUIJIT_REFERENCE_FILE: reference };
+    const fire = (event: string, rootConversationId: string, env: Record<string, string>) =>
+      JSON.parse(
+        execFileSync('/bin/sh', ['-c', hooks[event][0].command], {
+          cwd: plugin,
+          env: { PATH: '/usr/bin:/bin', ...env },
+          input: JSON.stringify({
+            conversationId: 'c1',
+            lastUserInput: 'say "conversationId":"c2"',
+            rootConversationId,
+          }),
+          encoding: 'utf8',
+        }),
+      );
+
+    expect(fire('SessionStart', 'c1', ouijit)).toEqual({
+      injectSteps: [{ systemMessage: { systemMessage: text } }],
+    });
+    expect(fire('PreInvocation', 'c1', ouijit)).toEqual({});
+    expect(fire('Stop', 'c1', ouijit)).toEqual({});
+    for (const event of ['SessionStart', 'PreInvocation', 'Stop']) {
+      expect(fire(event, 'parent', ouijit)).toEqual({});
+      expect(fire(event, 'c1', {})).toEqual({});
+    }
+    expect(fs.readFileSync(reported, 'utf8')).toBe('status status=thinking\nstatus status=ready\n');
+  });
+});

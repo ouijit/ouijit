@@ -1,7 +1,7 @@
 import { terminalInstances } from '../components/terminal/terminalRegistry';
 
 /**
- * Route agent hook status (claude / codex / pi / opencode) to the terminal it
+ * Route agent hook status (claude / codex / pi / opencode / agy) to the terminal it
  * names.
  *
  * Install once for the life of the renderer: a push arriving while the

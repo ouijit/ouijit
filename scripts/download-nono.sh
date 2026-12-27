@@ -49,7 +49,7 @@ else
 fi
 
 # Vendor the agent packs the union profile inherits (claude, codex, opencode,
-# pi) so the first sandboxed launch needs no network. The `packages/` tree is
+# pi), and the one an Antigravity launch adds, so the first sandboxed launch needs no network. The `packages/` tree is
 # bundled together with its `lockfile.json`: nono verifies every pack against
 # the lockfile on each real `nono run` (artifact digests + the Sigstore trust
 # bundle, all offline), and a pack directory with no lockfile entry is a hard
@@ -67,8 +67,8 @@ fi
 SHARE="$RESOURCES/share"
 PACKS_DIR="$SHARE/nono/packages/nolabs-ai"
 LOCKFILE="$SHARE/nono/packages/lockfile.json"
-PACKS="claude codex opencode pi"
-if [ -f "$LOCKFILE" ] && [ -d "$PACKS_DIR/claude" ] && [ -d "$PACKS_DIR/codex" ] && [ -d "$PACKS_DIR/opencode" ] && [ -d "$PACKS_DIR/pi" ]; then
+PACKS="claude codex opencode pi antigravity"
+if [ -f "$LOCKFILE" ] && [ -d "$PACKS_DIR/claude" ] && [ -d "$PACKS_DIR/codex" ] && [ -d "$PACKS_DIR/opencode" ] && [ -d "$PACKS_DIR/pi" ] && [ -d "$PACKS_DIR/antigravity" ]; then
   echo "nono agent packs already vendored"
 else
   echo "Vendoring nono agent packs into $SHARE/nono/packages..."

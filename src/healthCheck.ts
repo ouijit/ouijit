@@ -18,6 +18,7 @@ export interface HealthStatus {
   codex: boolean;
   pi: boolean;
   opencode: boolean;
+  antigravity: boolean;
   nono: boolean;
   gitVersion?: string;
   /** `gh` is on PATH. The GitHub panel needs it; nothing else does. */
@@ -46,8 +47,8 @@ async function detectGit(): Promise<{ ok: boolean; version?: string }> {
  *
  * `which codex` finds `~/.config/Ouijit/bin/codex` whether or not codex is
  * installed: that file is ours, a shell script that goes looking for the real
- * binary and only fails once it is run. Probing through it reports all four
- * agents present on a machine that has none of them.
+ * binary and only fails once it is run. Probing through it reports every
+ * agent present on a machine that has none of them.
  */
 export function withoutWrapperDir(pathValue: string, wrapperDir: string): string {
   return pathValue
@@ -70,12 +71,13 @@ async function detectAgent(binary: string): Promise<boolean> {
 export async function checkHealth(): Promise<HealthStatus> {
   await userEnvLoaded();
   const on = process.env.PATH;
-  const [git, claude, codex, pi, opencode, nono, gh] = await Promise.all([
+  const [git, claude, codex, pi, opencode, antigravity, nono, gh] = await Promise.all([
     detectGit(),
     detectAgent('claude'),
     detectAgent('codex'),
     detectAgent('pi'),
     detectAgent('opencode'),
+    detectAgent('agy'),
     isNonoInstalled(),
     probeGh(),
   ]);
@@ -85,6 +87,7 @@ export async function checkHealth(): Promise<HealthStatus> {
     codex,
     pi,
     opencode,
+    antigravity,
     nono,
     gitVersion: git.version,
     gh: gh.installed,
@@ -98,6 +101,7 @@ export async function checkHealth(): Promise<HealthStatus> {
     codex: cached.codex,
     pi: cached.pi,
     opencode: cached.opencode,
+    antigravity: cached.antigravity,
     nono: cached.nono,
     gitVersion: cached.gitVersion,
     gh: cached.gh,

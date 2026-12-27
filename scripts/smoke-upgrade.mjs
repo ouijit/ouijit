@@ -88,7 +88,7 @@ function setUp() {
   // Electron's safeStorage and ouid's Keychain find the login keychain under HOME.
   fs.symlinkSync(path.join(os.homedir(), 'Library', 'Keychains'), path.join(home, 'Library', 'Keychains'));
   fs.mkdirSync(bin);
-  for (const agent of ['claude', 'codex', 'pi', 'opencode']) {
+  for (const agent of ['claude', 'codex', 'pi', 'opencode', 'agy']) {
     fs.writeFileSync(path.join(bin, agent), '#!/bin/sh\necho "stand-in: no real agent here" >&2\nexit 97\n', {
       mode: 0o755,
     });

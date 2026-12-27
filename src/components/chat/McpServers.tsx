@@ -13,6 +13,7 @@ const SAVED_IN: Record<ChatAgentId, Record<Scope, string> | undefined> = {
   codex: { user: 'Saved in ~/.codex/config.toml.', project: 'Saved to .codex/config.toml in this folder.' },
   opencode: { user: 'Saved in your opencode config.', project: 'Saved to opencode.json in this folder.' },
   pi: { user: 'Saved in ~/.pi/agent/mcp.json.', project: 'Saved to .pi/mcp.json in this folder.' },
+  antigravity: undefined,
   acp: undefined,
 };
 

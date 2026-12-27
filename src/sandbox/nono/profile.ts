@@ -15,8 +15,8 @@ const nonoLog = getLogger().scope('nono');
 export const OUIJIT_PROFILE_NAME = 'ouijit';
 
 /**
- * nono agent packs the union profile inherits from. Every supported agent's
- * profile is unioned so any of them authenticates and runs under one profile,
+ * nono agent packs the union profile inherits from. Each agent's
+ * profile but Antigravity's is unioned so any of them authenticates and runs under one profile,
  * with no per-task opt-in. These must be pulled from the registry before the
  * profile resolves; `ensureUnionProfile` pulls any that are missing.
  */
@@ -27,7 +27,7 @@ const PROFILE_PACKAGES = ['nolabs-ai/claude', 'nolabs-ai/codex', 'nolabs-ai/open
  * (filesystem grants, runtime groups, keychain access) so a task shell can run
  * any supported agent and authenticate through the OS keychain. `open_urls` is
  * the one field nono does not union across parents (it replaces rather than
- * appends), so the OAuth origins of all four agents are merged here explicitly.
+ * appends), so the OAuth origins of those agents are merged here explicitly.
  *
  * Per-task grants (the worktree, the repo's git dir, the hook-server port) are
  * NOT in the profile — those are layered on as `nono run` flags at spawn time,
@@ -71,6 +71,20 @@ function nonoConfigRoot(): string {
   return path.join(base, 'nono');
 }
 
+/**
+ * Antigravity's pack is not in the union: it grants all of `~/.gemini`, where
+ * Gemini CLI keeps its login, so only a launch that runs `agy` gets it.
+ */
+const ANTIGRAVITY_PACKAGE = 'nolabs-ai/antigravity';
+const ANTIGRAVITY_PROFILE = {
+  meta: { name: `${OUIJIT_PROFILE_NAME}-antigravity` },
+  extends: [ANTIGRAVITY_PACKAGE],
+  open_urls: {
+    allow_origins: [...UNION_PROFILE.open_urls.allow_origins, 'https://accounts.google.com'],
+    allow_localhost: true,
+  },
+};
+
 let ensured: Promise<void> | undefined;
 
 /**
@@ -81,8 +95,31 @@ let ensured: Promise<void> | undefined;
  * Rethrows on failure so `prepare` surfaces a clear reason.
  */
 export function ensureUnionProfile(nonoPath: string): Promise<void> {
-  ensured ??= installUnionProfile(nonoPath).finally(() => (ensured = undefined));
+  ensured ??= oneAtATime(() => installUnionProfile(nonoPath)).finally(() => (ensured = undefined));
   return ensured;
+}
+
+/** Installs what a launch running `agy` adds to the project's profile, and names it. */
+export function ensureAntigravityProfile(nonoPath: string): Promise<string> {
+  return oneAtATime(async () => {
+    const root = nonoConfigRoot();
+    await ensurePacks(nonoPath, root, [ANTIGRAVITY_PACKAGE]);
+    await writeProfile(root, ANTIGRAVITY_PROFILE);
+    // nono skips a grant for a folder that is not there, and a first run makes these.
+    for (const dir of ['antigravity-cli', path.join('config', 'projects')]) {
+      await fs.mkdir(path.join(os.homedir(), '.gemini', dir), { recursive: true });
+    }
+    return ANTIGRAVITY_PROFILE.meta.name;
+  });
+}
+
+let installing: Promise<unknown> = Promise.resolve();
+
+/** Every install reads and rewrites the one lockfile. */
+function oneAtATime<T>(install: () => Promise<T>): Promise<T> {
+  const next = installing.then(install);
+  installing = next.catch(() => undefined);
+  return next;
 }
 
 /** The registry packs a profile inherits, through others of the user's, that are not installed. */
@@ -114,8 +151,8 @@ export async function missingPacks(profile: string, seen = new Set<string>()): P
  */
 export async function installUnionProfile(nonoPath: string): Promise<void> {
   const root = nonoConfigRoot();
-  await ensurePacks(nonoPath, root);
-  await writeProfile(root);
+  await ensurePacks(nonoPath, root, PROFILE_PACKAGES);
+  await writeProfile(root, UNION_PROFILE);
 }
 
 /**
@@ -198,13 +235,13 @@ async function writeLockfile(file: string, lockfile: NonoLockfile): Promise<void
  * nono's registry. Packs are platform-independent JSON, so the bundled tree
  * is valid on every OS.
  */
-async function ensurePacks(nonoPath: string, root: string): Promise<void> {
+async function ensurePacks(nonoPath: string, root: string, packs: readonly string[]): Promise<void> {
   const packagesDir = path.join(root, 'packages');
   const lockfilePath = path.join(packagesDir, 'lockfile.json');
   const { lockfile, corrupt } = await readLockfile(lockfilePath);
 
   const missing: string[] = [];
-  for (const pack of PROFILE_PACKAGES) {
+  for (const pack of packs) {
     const locked = lockfile?.packages[pack] !== undefined;
     if (!locked || !(await pathExists(path.join(packagesDir, pack)))) missing.push(pack);
   }
@@ -361,11 +398,11 @@ export function nonoProfilesDir(): string {
   return path.join(nonoConfigRoot(), 'profiles');
 }
 
-/** Write the union profile JSON, skipping the write when the file already matches. */
-async function writeProfile(root: string): Promise<void> {
+/** Write one of Ouijit's profiles, skipping the write when the file already matches. */
+async function writeProfile(root: string, profile: { meta: { name: string } }): Promise<void> {
   const profilesDir = path.join(root, 'profiles');
-  const file = path.join(profilesDir, `${OUIJIT_PROFILE_NAME}.json`);
-  const desired = `${JSON.stringify(UNION_PROFILE, null, 2)}\n`;
+  const file = path.join(profilesDir, `${profile.meta.name}.json`);
+  const desired = `${JSON.stringify(profile, null, 2)}\n`;
 
   try {
     if ((await fs.readFile(file, 'utf8')) === desired) return;
@@ -374,5 +411,5 @@ async function writeProfile(root: string): Promise<void> {
   }
   await fs.mkdir(profilesDir, { recursive: true });
   await fs.writeFile(file, desired, 'utf8');
-  nonoLog.info('wrote nono union profile', { file });
+  nonoLog.info('wrote nono profile', { file });
 }

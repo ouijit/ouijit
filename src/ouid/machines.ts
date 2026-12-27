@@ -1003,7 +1003,7 @@ function hearNews(machine: Machine, news: FollowerNews): void {
 /** Over what the other ouid keeps, so nothing it still hands over on a reconnect is told again. */
 const MAX_SEEN_NEWS = 500;
 
-const PROBED_AGENTS: ChatAgentId[] = ['claude', 'codex', 'pi', 'opencode'];
+const PROBED_AGENTS: ChatAgentId[] = ['claude', 'codex', 'pi', 'opencode', 'antigravity'];
 
 /** An agent signed in to or out of there after connecting is only seen by asking again. */
 export async function refreshMachineAgents(): Promise<void> {
