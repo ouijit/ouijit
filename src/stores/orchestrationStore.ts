@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { applyPatch } from '../orchestration/patch';
 import type { OrchestrationMessage, OrchestrationSnapshot } from '../orchestration/types';
 import { onResync } from '../services/serverResync';
+import { isFrozenForCapture } from '../capture/frozen';
 import type { ViewState } from '../components/orchestration/graph';
 import type { ZoomDirection } from '../types';
 
@@ -76,6 +77,7 @@ const leases = new Map<string, ReturnType<typeof setInterval>>();
 let listening = false;
 
 async function watch(lease: string): Promise<void> {
+  if (isFrozenForCapture()) return;
   try {
     const snapshot = await window.api.orchestration.watch(lease);
     if (!leases.has(lease)) return;
@@ -105,6 +107,7 @@ function listen(): void {
   if (listening) return;
   listening = true;
   window.api.orchestration.onPatch((patch) => {
+    if (isFrozenForCapture()) return;
     const { snapshot } = useOrchestrationStore.getState();
     if (!snapshot) return;
     const next = applyPatch(snapshot, patch);

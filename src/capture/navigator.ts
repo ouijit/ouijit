@@ -10,6 +10,7 @@
 import log from 'electron-log/renderer';
 import { useAppStore } from '../stores/appStore';
 import { useProjectStore } from '../stores/projectStore';
+import { useExperimentalStore } from '../stores/experimentalStore';
 import { useTerminalStore, DEFAULT_DISPLAY_STATE } from '../stores/terminalStore';
 import { useCanvasStore } from '../stores/canvasStore';
 import { PANEL_SPLIT_DEFAULT, useUIStore } from '../stores/uiStore';
@@ -24,11 +25,14 @@ import { terminalInstances } from '../components/terminal/terminalRegistry';
 import { useChatStore } from '../stores/chatStore';
 import { useHomeChatStore } from '../stores/homeChatStore';
 import { useWaitingStore } from '../stores/waitingStore';
+import { useOrchestrationStore } from '../stores/orchestrationStore';
+import { useAutomationStore } from '../stores/automationStore';
 import type {
   CaptureAskSeed,
   CaptureChatSeed,
   CaptureHomeChatSeed,
   CaptureNavigatePayload,
+  CaptureOverviewSeed,
   CaptureTerminalSeed,
 } from './types';
 
@@ -71,7 +75,8 @@ function seedTerminal(projectPath: string, seed: CaptureTerminalSeed): void {
   }
 }
 
-function seedChat(projectPath: string, seed: CaptureChatSeed): void {
+function seedChat(sceneProject: string, seed: CaptureChatSeed): void {
+  const projectPath = seed.projectPath ?? sceneProject;
   useChatStore.getState().adopt({ info: { ...seed.info, projectPath }, nodes: seed.nodes, seq: 0 });
   if (terminalInstances.has(seed.ptyId)) return;
   useTerminalStore.getState().addTerminal(projectPath, seed.ptyId, {
@@ -142,12 +147,6 @@ async function waitFor<T>(get: () => T | null | undefined, timeoutMs = 5000): Pr
   return null;
 }
 
-async function clickWhenPresent(selector: string, timeoutMs = 5000): Promise<void> {
-  const button = await waitFor(() => document.querySelector<HTMLButtonElement>(selector), timeoutMs);
-  if (button) button.click();
-  else captureLog.warn('control never appeared', { selector });
-}
-
 /**
  * The composing state is internal to DiffPanel, so the only way to open the
  * note composer is the reader's own gesture: the plus button is only built
@@ -196,6 +195,26 @@ async function openDiffNoteComposer(note: { path: string; lineText: string; body
   row.dispatchEvent(new MouseEvent('mouseout', { bubbles: true, relatedTarget: document.body }));
 }
 
+const overviewSessions: string[] = [];
+
+/** Opens the panel beside Chat, drawing the seeded snapshot in place of what is running. */
+async function openOverview(chatId: string, seed: CaptureOverviewSeed): Promise<void> {
+  freezeForCapture();
+  useOrchestrationStore.setState({ snapshot: seed.snapshot, server: 'live' });
+  useHomeChatStore.setState({ following: seed.following });
+  const host = await waitFor(() => terminalInstances.get(chatId));
+  if (!host) return;
+  if (!host.panels.some((panel) => panel.kind === 'overview')) host.addOverviewPanel();
+}
+
+/** Ends the sessions the overview scene opened, which the other scenes' boards would show. */
+function closeOverviewSessions(): void {
+  for (const id of overviewSessions.splice(0)) {
+    useTerminalStore.getState().removeTerminal(id);
+    terminalInstances.delete(id);
+  }
+}
+
 async function waitForProject(projectPath: string, timeoutMs = 10_000): Promise<boolean> {
   const start = Date.now();
   while (Date.now() - start < timeoutMs) {
@@ -217,6 +236,9 @@ export function installCaptureNavigator(): void {
     // Scenes run in sequence against one renderer, so close what an earlier
     // scene opened before staging the next one.
     useUIStore.getState().setPaletteOpen(false);
+    if (payload.scene !== 'overview') closeOverviewSessions();
+    if (!payload.ask) useWaitingStore.setState({ items: [] });
+    useUIStore.setState({ sidebarShown: payload.sidebar ?? true });
     useUIStore.getState().setPanelSplit(payload.panelSplit ?? PANEL_SPLIT_DEFAULT);
     for (const term of terminalInstances.values()) {
       term.setDiffPanelOpen(false);
@@ -275,13 +297,7 @@ export function installCaptureNavigator(): void {
         if (term && target) {
           app.showTerminal(target);
           term.setDiffPanelOpen(true);
-          // The toggle outlives the pane, so each scene has to ask for the
-          // side it wants rather than assume the default.
-          await clickWhenPresent(
-            payload.scene === 'diff'
-              ? 'button[aria-label="Hide the file list"]'
-              : 'button[aria-label="Show the file list"]',
-          );
+          useUIStore.getState().setDiffFileListCollapsed(payload.scene === 'diff');
           if (payload.diffNote) await openDiffNoteComposer(payload.diffNote);
         }
         break;
@@ -311,6 +327,12 @@ export function installCaptureNavigator(): void {
       // Both stores are seeded and frozen: the panel loads on mount, and this
       // machine has neither `gh` nor a Linear key to answer with.
       case 'issues': {
+        useExperimentalStore.setState((state) => ({
+          flagsByProject: {
+            ...state.flagsByProject,
+            [projectPath]: { ...state.flagsByProject[projectPath], github: true, linear: true },
+          },
+        }));
         app.openPage(projectPath, 'pull-requests');
         if (payload.issues) {
           freezeForCapture();
@@ -345,17 +367,33 @@ export function installCaptureNavigator(): void {
         }
         break;
       }
-      case 'home-chat':
-        if (payload.homeChat) {
+      case 'overview':
+        if (payload.homeChat && payload.overview) {
           await seedHomeChat(projectPath, payload.homeChat);
-          for (const seed of payload.chatSeeds ?? []) seedChat(projectPath, seed);
+          for (const seed of payload.chatSeeds ?? []) {
+            seedChat(projectPath, seed);
+            overviewSessions.push(seed.ptyId);
+          }
           app.select({ kind: 'chat' });
-          await clickWhenPresent('[aria-label="Following"] > button[aria-expanded="false"]');
-          const planPath = payload.homeChat.plan?.path;
-          const host = planPath ? await waitFor(() => terminalInstances.get(payload.homeChat!.info.id)) : null;
-          if (host && planPath && !host.panels.some((p) => p.kind === 'plan')) host.addPlanPanel(planPath);
+          await openOverview(payload.homeChat.info.id, payload.overview);
         }
         break;
+      case 'automation': {
+        const automation = await waitFor(() =>
+          useAutomationStore.getState().automations.find((a) => a.name === payload.automation),
+        );
+        if (automation)
+          app.select({
+            kind: 'automation',
+            folder: automation.folder,
+            run: null,
+          });
+        else
+          captureLog.warn('automation never appeared', {
+            name: payload.automation,
+          });
+        break;
+      }
       case 'canvas':
         projectStore.setTerminalLayout('canvas');
         app.showProjectTerminals(projectPath);

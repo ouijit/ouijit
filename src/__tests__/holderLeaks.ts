@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { leftovers, settled } from '../../scripts/tests/leftovers.mjs';
 
 interface Holder {
   pid: number;
@@ -44,13 +45,23 @@ export async function endLeftHolders(runDir: string): Promise<void> {
   throw new Error(`The run left terminal holders running; they have been ended:\n${list}`);
 }
 
+/** Throws if anything the run started is still running, other than its own workers. */
+export async function noneLeft(runDir: string): Promise<void> {
+  await settled(runDir);
+  const left = leftovers(runDir);
+  await endLeftHolders(runDir).catch(() => undefined);
+  if (left.length === 0) return;
+  const list = left.map(({ pid, command }) => `  ${pid} ${command.slice(0, 300)}`).join('\n');
+  throw new Error(`The run left these processes behind:\n${list}`);
+}
+
 /**
  * Global setup for a suite: the run's temporary directories go in one of its
- * own, and a holder still running at the end for a terminal there fails the
- * run. Other runs and the app may have holders running meanwhile, so only
- * this run's count.
+ * own, and a process still running at the end that belongs to it fails the
+ * run. Other runs and the app have theirs running meanwhile, so only this
+ * run's count.
  */
-export function guardHolders(prefix: string): { runDir: string; teardown: () => Promise<void> } {
+export function guardRun(prefix: string): { runDir: string; teardown: () => Promise<void> } {
   // Under /tmp rather than macOS's per-user temp folder, whose length leaves sockets beneath it over sun_path's 104 bytes.
   const runDir = fs.realpathSync(fs.mkdtempSync(path.join('/tmp', prefix)));
   process.env.TMPDIR = runDir;
@@ -58,7 +69,7 @@ export function guardHolders(prefix: string): { runDir: string; teardown: () => 
     runDir,
     async teardown() {
       try {
-        await endLeftHolders(runDir);
+        await noneLeft(runDir);
       } finally {
         fs.rmSync(runDir, { recursive: true, force: true });
       }

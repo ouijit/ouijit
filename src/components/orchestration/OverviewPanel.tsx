@@ -136,6 +136,10 @@ function describe(n: GNode): string {
 const markTransform = (p: Point, view: Point, zoom: number) =>
   `translate(${((p.x - view.x) * zoom - 8).toFixed(2)}px, ${((p.y - view.y) * zoom - 8).toFixed(2)}px) scale(${MARK_SCALE * zoom})`;
 
+type Box = Pick<Hit, 'x' | 'y' | 'w' | 'h'>;
+
+const within = (b: Box, p: Point) => p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h;
+
 const clampZoom = (z: number) => Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, z));
 
 interface Scene extends Motion {
@@ -318,6 +322,18 @@ export function OverviewPanel({ panelId }: { panelId: string }) {
     box.scrollTop = held.world.y * view.zoom - held.at.y;
   }, [view.zoom]);
 
+  const hover = useRef({
+    on: null as string | null,
+    timer: 0 as ReturnType<typeof setTimeout> | 0,
+    seen: -Infinity,
+    leave: 0 as ReturnType<typeof setTimeout> | 0,
+    /**
+     * Where the open card's node was when the pointer came to it, in window coordinates. Working agents reorder a
+     * group's rows, resize words and move columns under a resting pointer, so leaving the node means leaving this.
+     */
+    held: null as Box | null,
+  });
+
   /** To `next`, keeping what is under `at`, a point in the panel, where it is. */
   const zoomTo = useCallback(
     (next: number, at?: Point) => {
@@ -325,6 +341,7 @@ export function OverviewPanel({ panelId }: { panelId: string }) {
       const was = viewOf(panelId).zoom;
       const z = clampZoom(next);
       if (!box || z === was) return;
+      hover.current.held = null;
       const point = at ?? { x: box.clientWidth / 2, y: box.clientHeight / 2 };
       anchor.current = {
         world: { x: (box.scrollLeft + point.x) / was, y: (box.scrollTop + point.y) / was },
@@ -349,6 +366,7 @@ export function OverviewPanel({ panelId }: { panelId: string }) {
     if (!box) return;
     // A trackpad pinch arrives as a wheel with Control held, so it and Command or Control with the wheel are one gesture.
     const onWheel = (e: WheelEvent) => {
+      hover.current.held = null;
       if (!e.ctrlKey && !e.metaKey) return;
       e.preventDefault();
       const r = box.getBoundingClientRect();
@@ -369,14 +387,7 @@ export function OverviewPanel({ panelId }: { panelId: string }) {
 
   const marked = useMemo(() => (tree ? [...tree.nodes.values()].filter((n) => n.kind !== 'you') : []), [tree]);
 
-  const hover = useRef({
-    on: null as string | null,
-    timer: 0 as ReturnType<typeof setTimeout> | 0,
-    seen: -Infinity,
-    leave: 0 as ReturnType<typeof setTimeout> | 0,
-  });
-
-  const clientBox = (hit: Pick<Hit, 'x' | 'y' | 'w' | 'h'>) => {
+  const clientBox = (hit: Box) => {
     const box = scroller.current?.getBoundingClientRect();
     const sx = scroller.current?.scrollLeft ?? 0;
     const sy = scroller.current?.scrollTop ?? 0;
@@ -384,7 +395,7 @@ export function OverviewPanel({ panelId }: { panelId: string }) {
     return { x: (box?.left ?? 0) + hit.x * z - sx, y: (box?.top ?? 0) + hit.y * z - sy, w: hit.w * z, h: hit.h * z };
   };
 
-  const ownBox = (n: GNode): Pick<Hit, 'x' | 'y' | 'w' | 'h'> => {
+  const ownBox = (n: GNode): Box => {
     const own = scene.hits.filter((h) => h.own && h.node === n);
     const p = scene.place.get(n.id) ?? lay?.spots.get(n.id) ?? { x: 0, y: 0 };
     if (!own.length) return { x: p.x - 19, y: p.y - 19, w: 38, h: 38 };
@@ -396,36 +407,51 @@ export function OverviewPanel({ panelId }: { panelId: string }) {
   const hideCard = useCallback(() => {
     clearTimeout(hover.current.timer);
     clearTimeout(hover.current.leave);
+    hover.current.held = null;
     setCard((c) => {
       if (c) hover.current.seen = performance.now();
       return null;
     });
   }, []);
 
-  const rest = (key: string | null, node: GNode | null, at: Pick<Hit, 'x' | 'y' | 'w' | 'h'> | null, extra = 0) => {
+  const stay = (id: string) => {
+    hover.current.on = id;
+    clearTimeout(hover.current.timer);
+    clearTimeout(hover.current.leave);
+  };
+
+  const rest = (key: string | null, node: GNode | null, at: Hit | null, extra = 0) => {
     const h = hover.current;
-    if (key === h.on && !extra) {
-      if (key) clearTimeout(h.leave);
+    const area = node && at && (at.own ? ownBox(node) : at);
+    if (area && !extra && card?.node.id === key) {
+      h.held = clientBox(area);
+      stay(card.node.id);
       return;
     }
+    if (key === h.on && !extra) return;
     h.on = key;
     clearTimeout(h.timer);
-    if (!key || !node || !at) {
-      clearTimeout(h.leave);
+    clearTimeout(h.leave);
+    if (!node || !at || !area) {
       h.leave = setTimeout(hideCard, LEAVE_GRACE);
       return;
     }
-    clearTimeout(h.leave);
     const again = card != null || performance.now() - h.seen < AGAIN_WITHIN;
-    if (card && card.node.id !== key) setCard(null);
+    if (card && card.node.id !== key) {
+      h.held = null;
+      setCard(null);
+    }
     h.timer = setTimeout(
       () => {
-        const box = clientBox(at);
-        setCard({ node, anchor: box, clearance: node.children.length ? 44 : 6 });
+        h.held = clientBox(area);
+        setCard({ node, anchor: clientBox(at), clearance: node.children.length ? 44 : 6 });
       },
       (again ? REST_AGAIN : REST) + extra,
     );
   };
+
+  const onHeld = (e: React.PointerEvent) =>
+    hover.current.held != null && within(hover.current.held, { x: e.clientX, y: e.clientY });
 
   const pointAt = (clientX: number, clientY: number): Point | null => {
     const box = scroller.current;
@@ -444,7 +470,7 @@ export function OverviewPanel({ panelId }: { panelId: string }) {
     if (!m) return null;
     for (let i = scene.hits.length - 1; i >= 0; i--) {
       const h = scene.hits[i];
-      if (m.x >= h.x && m.x <= h.x + h.w && m.y >= h.y && m.y <= h.y + h.h) return h;
+      if (within(h, m)) return h;
     }
     return null;
   };
@@ -459,6 +485,10 @@ export function OverviewPanel({ panelId }: { panelId: string }) {
     wake();
     const hit = hitAt(e.target, m);
     setCursor(foldable(hit));
+    if (card && onHeld(e)) {
+      stay(card.node.id);
+      return;
+    }
     const node = hit?.node && hasCard(hit.node) ? hit.node : null;
     rest(node?.id ?? null, node, hit);
   };
@@ -588,7 +618,12 @@ export function OverviewPanel({ panelId }: { panelId: string }) {
             },
           }}
           onEnter={() => clearTimeout(hover.current.leave)}
-          onLeave={() => {
+          onLeave={(e) => {
+            // The card can grow over a resting pointer and move off it again as its details load.
+            if (onHeld(e)) {
+              stay(card.node.id);
+              return;
+            }
             hover.current.on = null;
             hover.current.leave = setTimeout(hideCard, LEAVE_GRACE);
           }}

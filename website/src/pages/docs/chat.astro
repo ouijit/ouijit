@@ -15,14 +15,19 @@ import { Screenshot } from '../../components/site/Screenshot';
 
   <h2>The main chat</h2>
   <p>
-    It lives under <strong>Chats</strong> in the sidebar and reaches every project. Describe the work, or point it
+    Start one with the pencil at the top of the sidebar. It reaches every project. Describe the work, or point it
     at a GitHub or Linear issue, and it can split it into tasks across your projects, start them, move them and
     read what their agents are doing. A larger piece of work in one project it can hand to a
     <a href="#project-chat">chat on that project</a>, which plans and runs that project's tasks while the main
     chat follows it. It follows the tasks it starts, and a message arrives when one
     changes column, finishes a turn, waits on an approval, or a hook fails. Choose which under
     <strong>Settings &rarr; Chat</strong>. When something has to run on your computer, it asks, and you press Run or Decline.
-    Start a new conversation from the sidebar. Each keeps its own folder for notes and files.
+    The sidebar's <strong>Chats</strong> view lists your conversations, and <strong>Pin to top</strong> in a chat's menu
+    keeps it above every project. Each keeps its own folder for notes and files.
+  </p>
+  <p>
+    Open <a href="/docs/panels/#overview">Overview</a> beside a chat to see everything it has set going. Ask it for work
+    that repeats, and it drafts an <a href="/docs/automations/">automation</a> for you to create.
   </p>
 
   <h2>Tasks as chats</h2>
@@ -41,6 +46,16 @@ import { Screenshot } from '../../components/site/Screenshot';
     <strong>New chat</strong> in a project's menu, or the chat button beside the terminal button when no task is
     on screen, opens a chat in the project's own checkout, with no task. Ask it how something works without
     naming the project first. With a task on screen, that button opens the chat in the task.
+  </p>
+
+  <h2>Writing and reading</h2>
+  <p>
+    Enter sends a message and Shift+Enter adds a line. If you would rather Enter added a line, set <strong>Settings
+    &rarr; Chat &rarr; Send messages with</strong> to <code>⌘ Enter</code>, or <code>Ctrl Enter</code> on Linux.
+  </p>
+  <p>
+    What an agent does between replies folds into one line. Open it while the agent works to follow its newest steps;
+    <strong>Show earlier</strong> goes back through the rest.
   </p>
 
   <h2>Carrying a conversation on</h2>

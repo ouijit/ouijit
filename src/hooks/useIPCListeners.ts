@@ -1,5 +1,4 @@
 import { listenForFullscreen } from '../components/fullscreen';
-import { listenForUpdateStatus } from '../components/updateStatus';
 import { useEffect } from 'react';
 import { useAppStore } from '../stores/appStore';
 import { SANDBOX_LABELS, type CliMove, type HookType, type TaskStatus, type TaskWithWorkspace } from '../types';
@@ -175,20 +174,6 @@ export function useIPCListeners() {
     const cleanups: Array<() => void> = [];
 
     cleanups.push(listenForFullscreen());
-
-    // App update available (Linux — macOS uses native Squirrel dialog)
-    cleanups.push(
-      window.api.onUpdateAvailable((info) => {
-        useProjectStore.getState().addToast(`Version ${info.version} is available`, {
-          type: 'info',
-          persistent: true,
-          actionLabel: 'Download',
-          onAction: () => window.api.openExternal(info.url),
-        });
-      }),
-    );
-
-    cleanups.push(listenForUpdateStatus());
 
     cleanups.push(
       window.api.onSandboxLaunchFailed(({ provider, exitCode, error }) => {

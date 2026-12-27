@@ -5,6 +5,7 @@ import { invoke, invokeChannels, onPush, send, sendChannels } from '../ipc/helpe
 import { getLogger } from '../logger';
 import { encode, GENERATION, LineReader, type Hello } from './wire';
 import { ouidId } from './identity';
+import { ensureSecret, sameSecret } from './secret';
 
 const serverLog = getLogger().scope('ouid');
 
@@ -66,11 +67,16 @@ export function hello(options: ServeOptions): Hello {
   };
 }
 
-/** Serve one client over any duplex stream: a socket connection, or stdin/stdout for a bridge. */
+/**
+ * Serve one client over any duplex stream. Before it shows `secret` it hears
+ * only the hello, which holds nothing private and lets an app of another
+ * version say which this is.
+ */
 export function serveStream(
   input: NodeJS.ReadableStream,
   output: NodeJS.WritableStream & { writableLength?: number; writableNeedDrain?: boolean; destroy?: () => void },
   options: ServeOptions,
+  secret: string,
 ): () => void {
   const { stallMs, maxBytes } = options.backlog ?? { stallMs: STALL_MS, maxBytes: MAX_BACKLOG };
   // A stream reports progress only as whole writes finish, and batches what is
@@ -106,10 +112,25 @@ export function serveStream(
     heldBytes += bytes.length;
     pump();
   };
-  const unsubscribe = onPush((channel, args) => write(encode({ push: channel, args })));
-  const stop = () => unsubscribe();
+  let unsubscribe: (() => void) | null = null;
+  let stopped = false;
+  const stop = () => {
+    stopped = true;
+    unsubscribe?.();
+  };
   const reader = new LineReader(input);
   reader.on('message', (message) => {
+    if (stopped) return;
+    if (!unsubscribe) {
+      if (message && typeof message === 'object' && 'auth' in message && sameSecret(message.auth, secret)) {
+        unsubscribe = onPush((channel, args) => write(encode({ push: channel, args })));
+        return;
+      }
+      serverLog.warn('refused a client without the secret');
+      stop();
+      output.destroy?.();
+      return;
+    }
     if ('call' in message) {
       if (options.closing?.()) return;
       const route = options.route ?? invoke;
@@ -142,10 +163,12 @@ export function serveStream(
 }
 
 export function listen(socketPath: string, options: ServeOptions): Promise<net.Server> {
+  // A client reads it before it connects, so it is there before the socket is.
+  ensureSecret();
   return new Promise((resolve, reject) => {
     const server = net.createServer((socket) => {
       socket.on('error', () => socket.destroy());
-      serveStream(socket, socket, options);
+      serveStream(socket, socket, options, ensureSecret());
     });
     server.once('error', reject);
     const old = process.umask(0o077);

@@ -17,9 +17,11 @@ import { generateId } from '../utils/ids';
 import { isProtected } from '../protectedPaths';
 import { resolveSandbox } from '../sandbox/resolve';
 import type { SandboxPlacement } from '../sandbox/types';
+import type { CardLayout, CardState } from '../types';
 import { pushRaw } from '../ipc/helpers';
 import { getLogger } from '../logger';
 import {
+  getActiveSessions,
   getPtyPid,
   getPtyResumeToken,
   isPtyActive,
@@ -33,6 +35,7 @@ import { hostEnv } from '../sessionEnv';
 import { getWrapperBinDir } from '../paths';
 import { taskHookVars } from '../utils/hookEnvVars';
 import { liveChatsAtLastStop, trackLiveChats, type LiveChat } from './drain';
+import { setCardState } from './cards';
 import { endProjectSessions, projectGone } from './sessions';
 import {
   applyReport,
@@ -76,12 +79,11 @@ export function recover(envLoaded: Promise<unknown>): { terminals: Promise<void>
     await endProjectSessions(projectGone);
     const { terminals: fromStable } = await stable;
     if (lost.length || fromStable.length) await envLoaded;
-    for (const record of [...lost, ...fromStable]) await restartTerminal(record);
-    onPtyLost((record) =>
-      setTimeout(() => {
-        if (!stopping) void restartTerminal(record);
-      }, LOST_DELAY_MS),
-    );
+    await restartTerminals(lost);
+    for (const { record, card } of fromStable) {
+      if (await restartTerminal(record)) setCardState(record.ptyId, card);
+    }
+    restartLostTerminals();
   })();
   return {
     terminals,
@@ -100,16 +102,22 @@ interface StableSnapshotTerminal {
   sandboxProvider?: SandboxPlacement;
   surface?: 'chat';
   label: string | null;
+  recencyRank?: number;
+  ui?: CardLayout;
 }
 
 /**
  * The terminals and chats an app from before ouid had open when it quit, as it
  * does to update to this one: it could not keep them running, so they start
- * again as ones a reboot ended do, once, terminals in the sandbox they ran in
- * and chats on their conversations. One in a folder macOS asks about is left
- * for its task to open, as this server has no grant for it yet.
+ * again, once, with their panels and tags: terminals as shells in the sandbox
+ * they ran in, as that app brought them back, and chats on their
+ * conversations. One in a folder macOS asks about is left for its task to
+ * open, as this server has no grant for it yet.
  */
-async function stableAppSessions(): Promise<{ terminals: TerminalRecord[]; chats: LiveChat[] }> {
+async function stableAppSessions(): Promise<{
+  terminals: { record: TerminalRecord; card: CardState }[];
+  chats: LiveChat[];
+}> {
   const stored = await getGlobalSetting(STABLE_SNAPSHOT_KEY);
   if (!stored) return { terminals: [], chats: [] };
   deleteGlobalSetting(STABLE_SNAPSHOT_KEY);
@@ -119,26 +127,32 @@ async function stableAppSessions(): Promise<{ terminals: TerminalRecord[]; chats
   } catch {
     return { terminals: [], chats: [] };
   }
-  const chats = open.flatMap((t) => (t.surface === 'chat' && t.ptyId ? [{ id: t.ptyId, midTurn: false }] : []));
+  const now = Date.now();
+  const cardOf = (t: StableSnapshotTerminal): CardState => ({ ui: t.ui, focusedAt: now - (t.recencyRank ?? 0) });
+  const chats = open.flatMap((t) => {
+    if (t.surface !== 'chat' || !t.ptyId) return [];
+    setCardState(t.ptyId, { ...cardOf(t), chat: true });
+    return [{ id: t.ptyId, midTurn: false }];
+  });
   const terminals = await Promise.all(
     open
       .filter((t) => t.surface !== 'chat' && !isProtected(t.worktreePath ?? t.projectPath))
-      .map(
-        async (t): Promise<TerminalRecord> =>
-          ({
-            ptyId: generateId('pty'),
-            options: {
-              cwd: t.worktreePath ?? t.projectPath,
-              projectPath: t.projectPath,
-              ...(t.taskNumber != null && { taskId: t.taskNumber }),
-              ...(t.worktreePath && { worktreePath: t.worktreePath }),
-              ...(t.label && { label: t.label }),
-              cols: 80,
-              rows: 24,
-            },
-            sandbox: await resolveSandbox({ projectPath: t.projectPath, placement: t.sandboxProvider ?? 'none' }),
-          }) as TerminalRecord,
-      ),
+      .map(async (t) => ({
+        card: cardOf(t),
+        record: {
+          ptyId: generateId('pty'),
+          options: {
+            cwd: t.worktreePath ?? t.projectPath,
+            projectPath: t.projectPath,
+            ...(t.taskNumber != null && { taskId: t.taskNumber }),
+            ...(t.worktreePath && { worktreePath: t.worktreePath }),
+            ...(t.label && { label: t.label }),
+            cols: 80,
+            rows: 24,
+          },
+          sandbox: await resolveSandbox({ projectPath: t.projectPath, placement: t.sandboxProvider ?? 'none' }),
+        } as TerminalRecord,
+      })),
   );
   return { terminals, chats };
 }
@@ -219,7 +233,22 @@ function isDir(dir: string | null | undefined): dir is string {
   }
 }
 
-/** What a restarted terminal runs: its program's resume command, else its task's continue hook, else a shell. */
+/** Whether a terminal on this one's task already runs a command, so its continue hook would start a second agent there. */
+function taskHasCommandRunning({ options }: TerminalRecord): boolean {
+  return getActiveSessions().some(
+    (s) =>
+      !s.isRunner &&
+      !!s.command &&
+      s.taskId === options.taskId &&
+      s.projectPath === (options.projectPath || options.cwd),
+  );
+}
+
+/**
+ * What a restarted terminal runs: its program's resume command, else, if it was
+ * started with a command and no other terminal on its task runs one, the task's
+ * continue hook, else a shell.
+ */
 async function restartCommand(
   record: TerminalRecord,
 ): Promise<{ command: string; cwd: string; env?: Record<string, string> }> {
@@ -236,7 +265,7 @@ async function restartCommand(
       };
     }
   }
-  if (options.taskId != null && options.worktreePath) {
+  if (options.taskId != null && options.worktreePath && record.command && !taskHasCommandRunning(record)) {
     const [hook, task] = await Promise.all([
       getHook(options.projectPath || options.cwd, 'continue'),
       getTaskByNumber(options.projectPath || options.cwd, options.taskId),
@@ -255,6 +284,30 @@ async function restartCommand(
     }
   }
   return { command: '', cwd: options.cwd };
+}
+
+/** One at a time, those with a program to resume first, as a task's continue hook runs only where no program is back on it. */
+async function restartTerminals(records: TerminalRecord[]): Promise<void> {
+  const resumable = (record: TerminalRecord) => (chooseRecord(loadResumeState(record.ptyId)) ? 0 : 1);
+  for (const record of [...records].sort((a, b) => resumable(a) - resumable(b))) await restartTerminal(record);
+}
+
+/** Terminals whose holders go while ouid runs; ones that go together start again together. */
+function restartLostTerminals(): void {
+  let waiting: TerminalRecord[] = [];
+  let restarting = Promise.resolve();
+  onPtyLost((record) => {
+    waiting.push(record);
+    if (waiting.length > 1) return;
+    setTimeout(() => {
+      const lost = waiting;
+      waiting = [];
+      if (stopping) return;
+      restarting = restarting
+        .then(() => restartTerminals(lost))
+        .catch((error: unknown) => recoveryLog.error('terminals not restarted', { error: String(error) }));
+    }, LOST_DELAY_MS);
+  });
 }
 
 /**

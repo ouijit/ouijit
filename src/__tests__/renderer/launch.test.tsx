@@ -1,8 +1,9 @@
 import { describe, test, expect, vi } from 'vitest';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { Launch, Launching } from '../../App';
 import { connectToOuid, launched, useLaunchStore } from '../../stores/launchStore';
 import { useAppStore } from '../../stores/appStore';
+import { ISSUES_URL } from '../../constants/links';
 import type { LaunchTimes, Project, TaskWithWorkspace } from '../../types';
 
 vi.mock('../../components/terminal/terminalReact', () => ({
@@ -39,15 +40,32 @@ describe('launch', () => {
 
     // An ouid that does not answer turns the loader into what failed and where its log is, until main says it recovered.
     const failed = vi.mocked(window.api.onOuidFailed).mock.calls.at(-1)![0];
-    act(() => failed({ reason: 'unanswered', logPath: '~/Library/Application Support/ouijit/ouid/ouid.out.log' }));
+    act(() =>
+      failed({
+        reason: 'unanswered',
+        logPath: '~/Library/Application Support/ouijit/ouid/ouid.out.log',
+      }),
+    );
     expect(screen.queryByRole('status')).toBeNull();
-    expect(screen.getByRole('alert').textContent).toBe(
-      "Ouijit's background service isn't answeringIts log is at ~/Library/Application Support/ouijit/ouid/ouid.out.log",
-    );
+    const alert = screen.getByRole('alert');
+    expect(alert.textContent).toContain("Ouijit's background service isn't answering");
+    expect(alert.textContent).toContain('Update Ouijit, or restart your computer.');
+    expect(alert.textContent).toContain('~/Library/Application Support/ouijit/ouid/ouid.out.log');
+    fireEvent.click(within(alert).getByRole('button', { name: 'Report an Issue' }));
+    expect(window.api.openExternal).toHaveBeenLastCalledWith(ISSUES_URL);
+
+    // Updating is a way out of it, so what a check finds shows here, without the app.
+    fireEvent.click(within(alert).getByRole('button', { name: 'Check for Updates' }));
+    expect(window.api.checkForUpdates).toHaveBeenCalledTimes(1);
+    act(() => vi.mocked(window.api.onUpdateStatus).mock.calls.at(-1)![0]({ kind: 'checking' }));
+    expect(screen.getByText('Checking for updates…')).toBeTruthy();
+    act(() => vi.mocked(window.api.onUpdateStatus).mock.calls.at(-1)![0]({ kind: 'done' }));
+    act(() => vi.mocked(window.api.onUpdateAvailable).mock.calls.at(-1)![0]({ version: '1.14.1', url: 'https://x' }));
+    expect(screen.getByText('Version 1.14.1 is available')).toBeTruthy();
+
     act(() => failed({ reason: 'newer', version: '1.13.0+1765000000000' }));
-    expect(screen.getByRole('alert').textContent).toBe(
-      "Ouijit's background service is newer than this app (1.13.0)Update Ouijit to use it.",
-    );
+    expect(screen.getByRole('alert').textContent).toContain('is newer than this app (1.13.0)');
+    expect(screen.getByRole('button', { name: 'Check for Updates' })).toBeTruthy();
     act(() => failed(null));
     expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.getByRole('status', { name: 'Starting Ouijit' })).toBeTruthy();

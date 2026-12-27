@@ -18,7 +18,7 @@ import {
   ShellBody,
   type PanelTabFixture,
 } from '../../demo/MockPanels';
-import { CHAT_TITLE, PLAN, PREVIEW, PROJECT } from '../../demo/heroStories';
+import { PLAN, PREVIEW } from '../../demo/story';
 import { useGrowIn } from './useGrowIn';
 
 /**
@@ -56,12 +56,12 @@ const PAGE_TAB: PanelTabFixture = {
   body: (
     <PreviewBody
       fixture={{
-        url: 'localhost:4321/1.12',
+        url: `localhost:4321${PREVIEW.path}`,
         title: PREVIEW.title,
         page: (
           <iframe
             title={PREVIEW.title}
-            src={PREVIEW.frame}
+            src={PREVIEW.path}
             tabIndex={-1}
             loading="lazy"
             className="absolute top-0 left-0 border-0 origin-top-left"
@@ -106,6 +106,8 @@ const TICKS = 7;
 /* A part driven home: fast, a hair past, and back. */
 const THUNK = 'cubic-bezier(0.3, 1.12, 0.45, 1)';
 /* A part eased into place, for what moves between strokes. */
+/** The least the chat is laid out at in a row of the homepage, before it is scaled to its panel. */
+const LOOP_FIT = { width: 440, height: 400 };
 /** Finished cycles the chat keeps above the current one. */
 const HISTORY = 2;
 const GLIDE = 'cubic-bezier(0.4, 0, 0.2, 1)';
@@ -284,15 +286,30 @@ function LoopChat({ loop }: { loop: Loop }) {
     if (!el || !frame) return;
     /* Scaled with a transform, not zoom: zoom skews the scroll metrics the chat pins itself to the bottom by. */
     const fit = () => {
+      el.style.width = el.style.height = frame.style.height = '';
+      if (rows.matches) {
+        /* rows.css gives the frame its height; the chat is laid out to that shape. */
+        const { clientWidth: w, clientHeight: h } = frame;
+        const z = Math.min(w / LOOP_FIT.width, h / LOOP_FIT.height);
+        el.style.setProperty('--lz', String(z));
+        el.style.width = `${w / z}px`;
+        el.style.height = `${h / z}px`;
+        return;
+      }
       const style = getComputedStyle(el);
       const z = Math.min(1.1, frame.clientWidth / parseFloat(style.width));
       el.style.setProperty('--lz', String(z));
       frame.style.height = `${parseFloat(style.height) * z}px`;
     };
+    const rows = matchMedia('(min-width: 1101px)');
     fit();
     const ro = new ResizeObserver(fit);
     ro.observe(frame);
-    return () => ro.disconnect();
+    rows.addEventListener('change', fit);
+    return () => {
+      ro.disconnect();
+      rows.removeEventListener('change', fit);
+    };
   }, [root]);
 
   /* The chat keeps enough finished cycles that what it drops is always scrolled out of sight; the ask leads until then. */
@@ -313,7 +330,7 @@ function LoopChat({ loop }: { loop: Loop }) {
             kind: 'task',
             key: `loop-${b.task}`,
             name: b.title,
-            project: PROJECT.name,
+            project: 'ouijit',
             status: reached(loop, 6, n) ? 'done' : inReview ? 'in_review' : 'in_progress',
             state: inReview ? (reached(loop, 5, n) ? 'ready' : 'unread') : 'thinking',
             ...(working ? { background: 1 + ((n + loop.sub + cycle) % 3), backgroundTurn: true } : {}),
@@ -330,6 +347,19 @@ function LoopChat({ loop }: { loop: Loop }) {
         composer={{ usage: { used: 31_000, window: 200_000 }, busy: beat !== 2 }}
       />
     </div>
+  );
+}
+
+/** A command that wraps between words: a browser would break a flag after its hyphens. */
+function Command({ line }: { line: string }) {
+  return line.split(/(--[\w-]+)/).map((part, i) =>
+    i % 2 ? (
+      <span key={i} className="whitespace-nowrap">
+        {part}
+      </span>
+    ) : (
+      part
+    ),
   );
 }
 
@@ -352,7 +382,7 @@ function LoopPhrase({ seen, i }: { seen: boolean; i: number }) {
         <i className="ct-run-marker" aria-hidden="true" />
         {commandsOf(loop.cycle).map((line, k) => (
           <code key={k} className={k === loop.beat ? 'is-on' : undefined}>
-            {line}
+            <Command line={line} />
           </code>
         ))}
       </div>
@@ -373,7 +403,7 @@ const STEERED: ChatFixtureNode[] = [
     kind: 'user',
     id: 'steer',
     text: 'Check the other integration tests for the same afterEach.',
-    from: { name: 'Chat', detail: CHAT_TITLE, chat: true },
+    from: { name: 'Chat', detail: 'Release', chat: true },
   },
   { kind: 'said', id: 'found', text: 'Two more files remove their tmpdir before pruning the worktree. Fixing both.' },
   {
@@ -393,8 +423,8 @@ const STEERED: ChatFixtureNode[] = [
 
 const PHRASES: Phrase[] = [
   {
-    say: 'Pull up the release page.',
-    runs: ['ouijit panel open browser localhost:4321/1.12'],
+    say: 'Pull up the automations docs.',
+    runs: ['ouijit panel open browser localhost:4321/docs/automations/'],
     does: (
       <Piece height={230}>
         <MockTabbedPanel tabs={[PLAN_TAB, PAGE_TAB]} active="page" />
@@ -443,7 +473,9 @@ export default function BridgeTile() {
           <p className="ct-phrase-say">{p.say}</p>
           <div className="ct-phrase-runs">
             {p.runs.map((line) => (
-              <code key={line}>{line}</code>
+              <code key={line}>
+                <Command line={line} />
+              </code>
             ))}
           </div>
           <div className="ct-phrase-does" inert>

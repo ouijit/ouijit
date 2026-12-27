@@ -19,7 +19,7 @@ import { promisify } from 'node:util';
 import { ouidSocketPathFor } from '../paths';
 import { installDecision, stampsFor, type Stamps } from './installs';
 import { bootoutJob, localLabel } from './launch';
-import { connectSocket } from './wire';
+import { connectOuid } from './secret';
 import { registerWithLaunchServices } from '../macAppBundle';
 
 const execFileAsync = promisify(execFile);
@@ -151,7 +151,7 @@ export async function uninstallLocal(userData: string): Promise<void> {
   const label = localLabel(userData);
   if (process.platform === 'darwin') await bootoutJob(label);
   const socket = ouidSocketPathFor(userData);
-  const connection = await connectSocket(socket, { timeoutMs: 2000 }).catch(() => null);
+  const connection = await connectOuid(userData, { timeoutMs: 2000 }).catch(() => null);
   if (connection) {
     await connection.invoke('ouid:stop-for-update', []).catch(() => undefined);
     connection.close();

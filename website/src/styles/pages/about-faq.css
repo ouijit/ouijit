@@ -14,3 +14,30 @@
   margin-top: 56px;
   font-size: 13px;
 }
+
+/* Wide screens: each question beside its answer. */
+@media (min-width: 1800px) {
+  .af-page {
+    --ct-measure: 1160px;
+  }
+
+  .af-page .af-body {
+    max-width: none;
+  }
+
+  .af-item {
+    display: grid;
+    grid-template-columns: 340px minmax(0, 700px);
+    column-gap: 120px;
+    margin-bottom: 48px;
+  }
+
+  .af-item h2,
+  .af-body > :first-child h2 {
+    margin: 0;
+  }
+
+  .af-page .af-foot {
+    margin-left: 460px;
+  }
+}

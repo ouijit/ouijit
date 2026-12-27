@@ -6,14 +6,14 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { OuidClient } from '../ouid/client';
-import { connect, encode, GENERATION, LineReader, type Hello } from '../ouid/wire';
+import { connect, connectSocket, encode, GENERATION, LineReader, type Connection, type Hello } from '../ouid/wire';
 
 const servers: net.Server[] = [];
 afterEach(() => {
   for (const server of servers.splice(0)) server.close();
 });
 
-function serve(version: string): Promise<string> {
+function serve(version: string): Promise<() => Promise<Connection>> {
   const socket = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'ouid-client-')), 'ouid.sock');
   const hello: Hello = {
     generation: GENERATION,
@@ -32,7 +32,7 @@ function serve(version: string): Promise<string> {
     });
   });
   servers.push(server);
-  return new Promise((resolve) => server.listen(socket, () => resolve(socket)));
+  return new Promise((resolve) => server.listen(socket, () => resolve(() => connectSocket(socket))));
 }
 
 describe('the app’s client of ouid', () => {
@@ -58,10 +58,13 @@ describe('the app’s client of ouid', () => {
     const dying = net.createServer((connection) => connection.end());
     await new Promise<void>((resolve) => dying.listen(socket, resolve));
     let starts = 0;
-    const client = new OuidClient(socket, async () => {
-      starts++;
-      dying.close();
-    });
+    const client = new OuidClient(
+      () => connectSocket(socket),
+      async () => {
+        starts++;
+        dying.close();
+      },
+    );
     client.send('echo', ['hi']);
     await vi.waitFor(() => expect(starts).toBe(1));
     client.close();

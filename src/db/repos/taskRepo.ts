@@ -69,11 +69,14 @@ export class TaskRepo {
       .get(projectPath, branch) as TaskRow | undefined;
   }
 
-  /** The task whose worktree is `dir` or holds it. */
+  /**
+   * The task whose worktree is `dir` or holds it. Older versions could record
+   * the project folder as a task's worktree, which it never is.
+   */
   getByWorktreeDir(dir: string): TaskRow | undefined {
     return this.db
       .prepare(
-        `${SELECT_TASK} WHERE ${LIVE} AND (worktree_path = ?
+        `${SELECT_TASK} WHERE ${LIVE} AND worktree_path <> project_path AND (worktree_path = ?
            OR substr(?, 1, length(worktree_path) + 1) = worktree_path || '/')`,
       )
       .get(dir, dir) as TaskRow | undefined;

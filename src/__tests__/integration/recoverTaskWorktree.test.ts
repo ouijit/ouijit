@@ -8,8 +8,8 @@ import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import * as os from 'node:os';
 import { execSync } from 'node:child_process';
-import { checkTaskWorktree, recoverTaskWorktree } from '../../worktree';
-import { createTask, getTaskByNumber, _resetCacheForTesting } from '../../db';
+import { checkTaskWorktree, createTodoTask, recoverTaskWorktree, startTask } from '../../worktree';
+import { getTaskByNumber, createTask, setTaskName, _resetCacheForTesting } from '../../db';
 
 let tmpDir: string;
 let repoDir: string;
@@ -59,6 +59,25 @@ describe('checkTaskWorktree', () => {
     expect(await checkTaskWorktree(repoDir, 2)).toEqual({ status: 'missing', branchExists: false });
     expect(await checkTaskWorktree(repoDir, 99)).toEqual({ status: 'missing', branchExists: false });
   });
+});
+
+test('starting a renamed task whose worktree is gone goes back to the branch its commits are on', async () => {
+  await createTodoTask(repoDir, 'Fix login');
+  const first = await startTask(repoDir, 1);
+  execSync('git commit --allow-empty -m "Add work"', {
+    cwd: first.worktreePath,
+  });
+  await setTaskName(repoDir, 1, 'Fix sign-in');
+  await fs.rm(first.worktreePath!, { recursive: true, force: true });
+
+  const again = await startTask(repoDir, 1);
+  expect(again.task!.branch).toBe(first.task!.branch);
+  expect(
+    execSync('git log -1 --format=%s', {
+      cwd: again.worktreePath,
+      encoding: 'utf8',
+    }).trim(),
+  ).toBe('Add work');
 });
 
 describe('recoverTaskWorktree', () => {

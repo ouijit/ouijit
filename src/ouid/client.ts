@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { getLogger } from '../logger';
-import { ConnectionLost, connectSocket, type Connection, type Hello } from './wire';
+import { ConnectionLost, type Connection, type Hello } from './wire';
 
 const clientLog = getLogger().scope('ouid:client');
 
@@ -38,7 +38,7 @@ export class OuidClient {
   refused: Hello | null = null;
 
   constructor(
-    private readonly socketPath: string,
+    private readonly connect: () => Promise<Connection>,
     private readonly start: () => Promise<void>,
     private readonly accepts: (hello: Hello) => boolean = () => true,
     private readonly callWaitMs = CALL_WAIT_MS,
@@ -128,7 +128,7 @@ export class OuidClient {
       for (;;) {
         if (this.closed) return;
         try {
-          const connection = await connectSocket(this.socketPath, { timeoutMs: 5000 });
+          const connection = await this.connect();
           if (!this.accepts(connection.hello)) {
             this.refused = connection.hello;
             connection.close();

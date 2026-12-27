@@ -7,6 +7,7 @@ import type { Duplex } from 'node:stream';
  *
  *   client: {"id":1,"call":"<channel>","args":[...],"rid":"<uuid>"}  → server: {"id":1,"ok":<value>} | {"id":1,"error":"..."}
  *   client: {"send":"<channel>","args":[...]}          (no reply)
+ *   client, first: {"auth":"<secret>"}                 (no reply; src/ouid/secret.ts)
  *
  * `rid`, optional, names one call across the connections a client retries it
  * on; an ouid answers a repeat with the first run's result rather than run it again.
@@ -40,6 +41,7 @@ export interface Hello {
 export type Message =
   | { id: number; call: string; args: unknown[]; rid?: string }
   | { send: string; args: unknown[] }
+  | { auth: string }
   | { id: number; ok: unknown }
   | { id: number; error: string }
   | { push: string; args: unknown[] }
@@ -105,11 +107,17 @@ export interface Connection {
   close(): void;
 }
 
+export interface ConnectOptions {
+  timeoutMs?: number;
+  /** The install's secret. A bridge shows its own ouid's, so a client over one has none to give. */
+  secret?: string;
+}
+
 /** A client over any duplex stream: a Unix socket, or an SSH session bridged to one. */
 export function connect(
   input: NodeJS.ReadableStream | Duplex,
   output: NodeJS.WritableStream | Duplex,
-  { timeoutMs = 15_000 }: { timeoutMs?: number } = {},
+  { timeoutMs = 15_000, secret }: ConnectOptions = {},
 ): Promise<Connection> {
   return new Promise((resolve, reject) => {
     const reader = new LineReader(input);
@@ -144,6 +152,8 @@ export function connect(
     input.on('error', failed);
     // An SSH session's stdin fails on its own, with EPIPE once ssh has gone; a stream error nobody hears ends the process.
     if (output !== input) output.on('error', failed);
+
+    if (secret) output.write(encode({ auth: secret }));
 
     // An answer only settles a promise: the caller's next step, and an Electron
     // reply waiting on it, run after this tick. A push handed on in the same
@@ -206,7 +216,7 @@ export function connect(
   });
 }
 
-export function connectSocket(socketPath: string, options?: { timeoutMs?: number }): Promise<Connection> {
+export function connectSocket(socketPath: string, options?: ConnectOptions): Promise<Connection> {
   return new Promise((resolve, reject) => {
     const socket = net.connect(socketPath);
     socket.once('error', reject);
