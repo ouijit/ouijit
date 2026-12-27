@@ -17,6 +17,7 @@ import { getDriver } from '../../../chat/drivers';
 import { _resetCacheForTesting } from '../../../db';
 import type { ChatAgentId, ChatSnapshot, McpServer } from '../../../chat/model';
 import { cassettePath, loadCassette, loadCassettes, recording, recordingSpawn, replayingSpawn } from './cassette';
+import { NAMED_AGENT_IDS, NAMED_AGENTS } from '../../../agents/registry';
 import { writeFakeExecutable } from '../../fakeExecutable';
 
 /** A stdio MCP server with one tool, needing nothing installed, that leaves a mark beside itself when it starts. */
@@ -44,7 +45,6 @@ process.stdin.on('data', (chunk) => {
 });
 `;
 
-const AGENTS = ['claude', 'codex', 'opencode', 'pi'] as const;
 const timeout = recording ? 120_000 : 20_000;
 const saved: Record<string, string | undefined> = {};
 const ISOLATED = ['PATH', 'CLAUDE_CONFIG_DIR', 'CODEX_HOME', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'PI_CODING_AGENT_DIR'];
@@ -56,10 +56,10 @@ beforeAll(() => {
   for (const key of ISOLATED) saved[key] = process.env[key];
   if (recording) return;
   const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-agents-'));
-  for (const agent of AGENTS) {
+  for (const agent of NAMED_AGENT_IDS) {
     if (!fs.existsSync(cassettePath(`mcp-${agent}`))) continue;
     const { version } = loadCassette(`mcp-${agent}`);
-    writeFakeExecutable(path.join(bin, agent), `#!/bin/sh\necho "${version ?? '99.0.0'}"\n`);
+    writeFakeExecutable(path.join(bin, NAMED_AGENTS[agent].command), `#!/bin/sh\necho "${version ?? '99.0.0'}"\n`);
   }
   process.env.PATH = `${bin}:${process.env.PATH}`;
 });
@@ -154,7 +154,7 @@ async function until(host: ChatHost, id: string, done: (s: ChatSnapshot) => bool
 const servers = (s: ChatSnapshot): McpServer[] => (s.info.mcp && 'servers' in s.info.mcp ? s.info.mcp.servers : []);
 const state = (s: ChatSnapshot, name: string) => servers(s).find((server) => server.name === name)?.state;
 
-describe.each(AGENTS)('%s MCP servers', (agent) => {
+describe.each(NAMED_AGENT_IDS)('%s MCP servers', (agent) => {
   const available = recording || fs.existsSync(cassettePath(`mcp-${agent}`));
 
   test.skipIf(!available)(

@@ -96,7 +96,7 @@ function setupTerminalAppHotkeys(terminal: XTerminal, writeToPty: (data: string)
     const hasModifier = isMac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
 
     // Shift+Enter — emit the Kitty keyboard-protocol CSI 13;2u sequence so
-    // TUIs (Claude Code, Pi, Codex) insert a line break instead of submitting.
+    // agents' TUIs insert a line break instead of submitting.
     // xterm.js otherwise maps Shift+Enter to a plain CR, identical to Enter.
     // Pi only recognizes shift+enter via CSI-u when the kitty protocol is
     // inactive — the previous ESC+CR (`\x1b\r`) was parsed by Pi as

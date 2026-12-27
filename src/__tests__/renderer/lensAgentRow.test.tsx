@@ -2,6 +2,8 @@ import { describe, test, expect, beforeEach, vi } from 'vitest';
 import { render, screen, waitFor, cleanup, fireEvent } from '@testing-library/react';
 
 import { LensAgentRow } from '../../components/scripts/LensAgentRow';
+import { NAMED_AGENT_IDS } from '../../agents/registry';
+import { agentHealth } from '../agentHealth';
 
 vi.mock('electron-log/renderer', () => ({
   default: { scope: () => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() }) },
@@ -11,10 +13,7 @@ const PROJECT = '/work/alpha';
 
 const HEALTH = {
   git: true,
-  claude: true,
-  codex: true,
-  pi: true,
-  opencode: true,
+  ...agentHealth(...NAMED_AGENT_IDS),
   nono: false,
   gh: true,
   ghVersionOk: true,

@@ -6,14 +6,12 @@ import { OnboardingPanel } from '../../components/kanban/OnboardingPanel';
 import { useAppStore } from '../../stores/appStore';
 import type { HealthStatus } from '../../healthCheck';
 import type { TaskWithWorkspace } from '../../types';
+import { agentHealth } from '../agentHealth';
 import { seedProject } from './seedProject';
 
 const openCodeOnly: HealthStatus = {
   git: true,
-  claude: false,
-  codex: false,
-  pi: false,
-  opencode: true,
+  ...agentHealth('opencode'),
   nono: false,
   gh: false,
   ghVersionOk: false,

@@ -39,7 +39,7 @@ class SandboxRefused extends Error {}
 const LOGIN_CHECK_MS = 5000;
 const SANDBOX_CHECK_MS = 500;
 
-/** How Claude Code, Codex, pi and opencode say they have no login to work with. */
+/** How the agents say they have no login to work with. */
 const LOGGED_OUT =
   /not logged in|please run \/login|run `?codex login|invalid api key|authentication_error|unauthorized|\b401\b|no api key|credentials? (?:not found|missing)/i;
 
