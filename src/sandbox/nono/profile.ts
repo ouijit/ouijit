@@ -15,15 +15,15 @@ const nonoLog = getLogger().scope('nono');
 /** The name Ouijit's composed profile resolves under (`nono run --profile ouijit`). */
 export const OUIJIT_PROFILE_NAME = 'ouijit';
 
-/** By id rather than in the registry's order, so the profile written to the user's nono config stays the same. */
+/** By id rather than in the agent registry's order, so the profile written to the user's nono config stays the same. */
 const SANDBOXED = NAMED_AGENT_IDS.filter((id) => NAMED_AGENTS[id].sandbox.inSharedProfile).sort();
 const SANDBOXES = SANDBOXED.map((id) => NAMED_AGENTS[id].sandbox);
 
 /**
- * nono agent packs the union profile inherits from. Every agent's profile that
- * the registry says is shared is unioned so any of them authenticates and runs under one profile,
- * with no per-task opt-in. These must be pulled from the registry before the
- * profile resolves; `ensureUnionProfile` pulls any that are missing.
+ * nono agent packs the union profile inherits from, so any of these agents
+ * authenticates and runs under one profile, with no per-task opt-in. These must
+ * be pulled from nono's registry before the profile resolves;
+ * `ensureUnionProfile` pulls any that are missing.
  */
 const PROFILE_PACKAGES = SANDBOXES.map((sandbox) => sandbox.pack);
 
@@ -32,7 +32,7 @@ const PROFILE_PACKAGES = SANDBOXES.map((sandbox) => sandbox.pack);
  * (filesystem grants, runtime groups, keychain access) so a task shell can run
  * any supported agent and authenticate through the OS keychain. `open_urls` is
  * the one field nono does not union across parents (it replaces rather than
- * appends), so the OAuth origins of every agent are merged here explicitly.
+ * appends), so the OAuth origins of these agents are merged here explicitly.
  *
  * Per-task grants (the worktree, the repo's git dir, the hook-server port) are
  * NOT in the profile — those are layered on as `nono run` flags at spawn time,

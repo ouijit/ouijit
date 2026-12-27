@@ -48,11 +48,11 @@ else
   echo "nono v${NONO_VERSION} installed to $DEST/nono"
 fi
 
-# Vendor the agent packs the union profile inherits, each one the registry in
-# src/agents names, so the first sandboxed launch needs no network. The `packages/` tree is
-# bundled together with its `lockfile.json`: nono verifies every pack against
-# the lockfile on each real `nono run` (artifact digests + the Sigstore trust
-# bundle, all offline), and a pack directory with no lockfile entry is a hard
+# Vendor every agent's nono pack (src/agents/registry.ts) so the first
+# sandboxed launch needs no network. The `packages/` tree is bundled together
+# with its `lockfile.json`: nono verifies every pack against the lockfile on
+# each real `nono run` (artifact digests + the Sigstore trust bundle, all
+# offline), and a pack directory with no lockfile entry is a hard
 # error. The app installs each pack as a matched pair — directory plus its
 # vendored lockfile entry. Packs are platform-independent JSON, so one
 # vendored copy is valid on every OS. See src/sandbox/nono/profile.ts.
