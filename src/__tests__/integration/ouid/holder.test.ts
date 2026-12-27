@@ -1,7 +1,8 @@
 import { execFileSync, spawn } from 'node:child_process';
 import * as fs from 'node:fs';
+import * as net from 'node:net';
 import * as path from 'node:path';
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import { attachHolder, endStartingHolders, holderToken, spawnHolder } from '../../../ouid/holderLink';
 import { compiled } from '../../fakeExecutable';
 import { tmpDir } from './ouidProcess';
@@ -113,6 +114,27 @@ test('a closed terminal ends a program that ignores the hangup, with no ouid lef
   endStartingHolders();
   await expect(starting).rejects.toThrow('exited');
   expect(fs.existsSync(path.join(root, 'starting.sock'))).toBe(false);
+
+  // Nothing here runs between connecting and the holder's end, so the token is written to a closed socket.
+  const reached = deaf('reached');
+  const connect = net.Socket.prototype.connect;
+  let endedOnceReached = false;
+  const spy = vi.spyOn(net.Socket.prototype, 'connect').mockImplementation(function (this: net.Socket, ...args) {
+    const socket = Reflect.apply(connect, this, args) as net.Socket;
+    if (!endedOnceReached && fs.existsSync(reached.socketPath)) {
+      endStartingHolders();
+      const deadline = Date.now() + 5000;
+      while (fs.existsSync(reached.socketPath) && Date.now() < deadline) continue;
+      endedOnceReached = !fs.existsSync(reached.socketPath);
+    }
+    return socket;
+  });
+  try {
+    await expect(spawnHolder(reached)).rejects.toThrow('exited');
+    expect(endedOnceReached).toBe(true);
+  } finally {
+    spy.mockRestore();
+  }
 }, 40_000);
 
 describe.skipIf(process.platform !== 'darwin')('the terminal holder on macOS', () => {
