@@ -12,7 +12,14 @@ import { startHookServer, stopHookServer, CLI_REFERENCE } from '../../../hookSer
 import { getApiPort } from '../../../apiPort';
 import { getCliReferencePath } from '../../../cliReferencePath';
 import { issueToken } from '../../../apiAuth';
-import { _resetCacheForTesting, createTask, getChatRepo, setGlobalSetting } from '../../../db';
+import {
+  _resetCacheForTesting,
+  createTask,
+  getAutomationRepo,
+  getChatRepo,
+  setGlobalSetting,
+  setTaskRun,
+} from '../../../db';
 import { chatHost } from '../../../chat/host';
 import { installHomeChatWakes, onChatWanted } from '../../../chat/wake';
 import { homeChatState, installHomeChat } from '../../../chat/homeChat';
@@ -20,6 +27,8 @@ import { getDriver } from '../../../chat/drivers';
 import { HOME_CHAT_SETTING_KEYS, UNTITLED_CHAT } from '../../../chat/preferences';
 import { createAutomation } from '../../../automations/service';
 import { setAutomationsRoot } from '../../../paths';
+import { hierarchy } from '../../../components/orchestration/graph';
+import { _resetOrchestrationForTesting, unwatch, watch } from '../../../orchestration/service';
 import type { ChatSnapshot, UserMessageNode } from '../../../chat/model';
 import { loadCassette, loadCassettes, recording, recordingSpawn, replayingSpawn } from './cassette';
 import { writeFakeExecutable } from '../../fakeExecutable';
@@ -92,6 +101,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  _resetOrchestrationForTesting();
   await chatHost.stopAll();
   await stopHookServer();
   setAutomationsRoot(null);
@@ -229,6 +239,38 @@ describe('following', () => {
       expect((await api('DELETE', `following/chats/${sentinel.id}`)).status).toBe(200);
       expect(await automations()).toEqual([]);
       expect((await api('PUT', 'following/chats/no-such-thing', {})).status).toBe(404);
+
+      // A task an automation started is drawn under it until a chat follows the task, and again once that chat stops.
+      getAutomationRepo().addRun({
+        id: 'sentinel-1',
+        automation_id: sentinel.id,
+        session_id: null,
+        trial: 0,
+        started_at: 1000,
+        ended_at: 2000,
+        outcome: 'done',
+        summary: null,
+        notes_before: '',
+        notes_after: null,
+        output: null,
+        exit_code: null,
+        caller_session: null,
+        caller_run: null,
+        caller_automation: null,
+      });
+      await createTask(repo, 2, 'Support another agent', { status: 'in_progress' });
+      setTaskRun(repo, 2, 'started', 'sentinel-1');
+      const drawnUnder = async () => {
+        _resetOrchestrationForTesting();
+        const snapshot = await watch('overview');
+        unwatch('overview');
+        return hierarchy(snapshot, Date.now()).nodes.get(`task:${repo}#2`)?.parent;
+      };
+      expect(await drawnUnder()).toBe(`auto:automation:${sentinel.id}`);
+      expect((await api('PUT', `following/tasks/2${inRepo}`, {})).status).toBe(200);
+      expect(await drawnUnder()).toBe(PROJECT_CHAT);
+      expect((await api('DELETE', `following/tasks/2${inRepo}`)).status).toBe(200);
+      expect(await drawnUnder()).toBe(`auto:automation:${sentinel.id}`);
 
       // A chat deleted takes what it followed with it.
       token = issueToken(PROJECT_CHAT, 'host');

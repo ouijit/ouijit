@@ -510,7 +510,7 @@ describe('the Overview graph', () => {
     expect(y(sub.id) > Math.min(base, top) && y(sub.id) < Math.max(base, top)).toBe(false);
   });
 
-  test('an automation hangs off the one that called it, a task off the automation that started it, and a call back up the chain is a rail with its lane kept clear', () => {
+  test('an automation hangs off the one that called it, a task off the automation that started it until a chat follows it, and a call back up the chain is a rail with its lane kept clear', () => {
     const part = emptyPart('local', 'This Mac');
     const auto = (id: string, calledBy: OrchAutomation['calledBy'] = null): OrchAutomation => ({
       key: `automation:${id}`,
@@ -570,7 +570,9 @@ describe('the Overview graph', () => {
         byAutomation: 'automation:fix',
       },
     ];
-    part.follows = [{ chat: 'main', subject: '/mock/app#1' }];
+    const followed = { ...part, follows: [{ chat: 'main', subject: '/mock/app#1' }] };
+    expect(hierarchy({ parts: [followed] }, NOW).nodes.get('task:/mock/app#1')?.parent).toBe('main');
+
     const t = hierarchy({ parts: [part] }, NOW);
     const id = (name: string) => `auto:automation:${name}`;
     const parentOf = (nodeId: string) => t.nodes.get(nodeId)?.parent;

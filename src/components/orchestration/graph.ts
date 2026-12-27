@@ -416,7 +416,9 @@ export function hierarchy(snapshot: OrchestrationSnapshot, now: number): Tree {
     }
     const keys = subjects.get(n.id) ?? [];
     const lead = follows.find((f) => keys.includes(f.subject) && nodeOf.has(f.chat) && nodeOf.get(f.chat) !== n.id);
-    parentOf.set(n.id, lead ? (nodeOf.get(lead.chat) as string) : root.id);
+    const by = n.ref.kind === 'task' && n.ref.task.byAutomation ? `auto:${n.ref.task.byAutomation}` : null;
+    const origin = by && nodes.has(by) ? by : root.id;
+    parentOf.set(n.id, lead ? (nodeOf.get(lead.chat) as string) : origin);
   }
   // A task nobody follows sits with its project's other tasks, under the chat that follows most of them.
   const held = new Map<string, number>();
@@ -436,11 +438,7 @@ export function hierarchy(snapshot: OrchestrationSnapshot, now: number): Tree {
       n.unfollowed = true;
     }
   }
-  // What a run started hangs off its automation, and an automation off the one that called it, ahead of any follow.
-  for (const n of nodes.values()) {
-    const by = n.ref.kind === 'task' ? n.ref.task.byAutomation : null;
-    if (by && nodes.has(`auto:${by}`)) parentOf.set(n.id, `auto:${by}`);
-  }
+  // An automation hangs off the one that called it, ahead of any follow.
   const calls = [...nodes.values()]
     .flatMap((n) => (n.ref.kind === 'auto' && n.ref.automation.calledBy ? [{ n, ...n.ref.automation.calledBy }] : []))
     .sort((a, b) => a.at - b.at);
