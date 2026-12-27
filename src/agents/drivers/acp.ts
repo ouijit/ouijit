@@ -493,7 +493,9 @@ class AcpSession implements DriverSession {
     if (update.status !== undefined) node.status = toolStatus(update.status);
     if (update.rawInput !== undefined) {
       node.input = update.rawInput;
-      const command = (update.rawInput as Json).command;
+      const input = update.rawInput as Json;
+      // agy names it `CommandLine`.
+      const command = input.command ?? input.CommandLine;
       if (node.tool === 'command' && typeof command === 'string') node.command = command;
     }
     if (update.content !== undefined) {
@@ -608,10 +610,13 @@ class AcpSession implements DriverSession {
     this.tools.clear();
     this.sink.reset();
     this.sink.session({ agentSessionId: this.sessionId });
-    // In this order: a mode can bring a model, and a model its efforts.
+    // In this order: a mode can bring a model, and a model its efforts. An agent
+    // can name those only after it answers, so once one is sent, so are the rest.
+    let sent = false;
     for (const setting of ['mode', 'model', 'effort'] as const) {
       const value = before.get(setting);
-      if (value === undefined || value === this.current.get(setting)) continue;
+      if (value === undefined || (!sent && value === this.current.get(setting))) continue;
+      sent = true;
       await this.setConfig(setting, value).catch((error) =>
         this.sink.log('a cleared chat could not keep a setting', { setting, error: String(error) }),
       );

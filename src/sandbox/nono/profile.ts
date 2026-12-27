@@ -101,6 +101,9 @@ export function ensureAgentProfile(nonoPath: string, id: NamedAgentId): Promise<
   });
 }
 
+/** Long enough for a slow network. Every other sandboxed start waits behind a pull. */
+const PULL_TIMEOUT_MS = 60_000;
+
 let installing: Promise<unknown> = Promise.resolve();
 
 /** Every install reads and rewrites the one lockfile. */
@@ -282,7 +285,7 @@ async function ensurePacks(nonoPath: string, root: string, packs: readonly strin
   for (const pack of toPull) {
     nonoLog.info('pulling nono agent pack', { pack });
     try {
-      await execFileAsync(nonoPath, ['pull', pack]);
+      await execFileAsync(nonoPath, ['pull', pack], { timeout: PULL_TIMEOUT_MS });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       nonoLog.error('failed to pull nono agent pack', { pack, error: message });

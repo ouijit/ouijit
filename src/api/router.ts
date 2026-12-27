@@ -541,14 +541,22 @@ async function cliMove(r: Pick<ParsedRequest, 'auth' | 'body'>, project: string,
 }
 
 /** Said here, as the window that opens the chat only finds that it did not start. */
-function refuseAgentOutsideSandbox({ auth, body }: Pick<ParsedRequest, 'auth' | 'body'>): void {
+async function refuseChatOutsideSandbox({ auth, body }: ParsedRequest, projectPath: string): Promise<void> {
   const caller = callerSandbox(auth);
-  if (!caller || !isChatAgentId(body.agent)) return;
+  if (!caller) return;
+  const agent = isChatAgentId(body.agent) ? body.agent : (await describeTaskOpening(projectPath)).effectiveAgent;
   try {
-    sandboxForAgent(caller, body.agent);
+    sandboxForAgent(caller, agent);
   } catch (error) {
     throw new HttpError(403, (error as Error).message);
   }
+}
+
+/** The same, for a start that may open the task in a terminal instead. */
+async function refuseStartOutsideSandbox(r: ParsedRequest, projectPath: string): Promise<void> {
+  const [{ enabled }, opening] = await Promise.all([loadChatSettings(), loadTaskOpening(projectPath)]);
+  const surface = parseHookControl(r.body).surface ?? (callerIsHomeChat(r.auth.ptyId) ? 'chat' : opening.surface);
+  if (r.body.agent !== undefined || (enabled && surface === 'chat')) await refuseChatOutsideSandbox(r, projectPath);
 }
 
 /** Where a session the caller opens runs: as asked, unless the caller is sandboxed. */
@@ -556,7 +564,6 @@ async function openedSandbox(r: ParsedRequest, projectPath: string): Promise<{ s
   // What a sandboxed caller opens runs in its sandbox, which is on the machine it called from.
   if (r.auth.sandboxed && r.auth.forwarded) throw new HttpError(403, 'Forbidden');
   const caller = callerSandbox(r.auth);
-  refuseAgentOutsideSandbox(r);
   const asked = parseSandbox(r.body.sandbox, 'sandbox');
   if (!caller && !asked) return {};
   return { sandbox: (await resolveSandbox({ projectPath, placement: asked, caller })) ?? 'none' };
@@ -1204,13 +1211,13 @@ const routes: Route[] = [
   route(
     'POST',
     'tasks/start',
-    (r) => {
+    async (r) => {
       const project = requireProject(r.query);
       // Validate hook-control flags up front so a bad request fails before
       // any worktree is created. The values themselves are forwarded to the
       // renderer in the cli:task-started push below.
       parseHookControl(r.body);
-      refuseAgentOutsideSandbox(r);
+      await refuseStartOutsideSandbox(r, project);
       return createTaskWorktree(
         project,
         r.body.name as string | undefined,
@@ -1224,11 +1231,11 @@ const routes: Route[] = [
   route(
     'POST',
     'tasks/:number/start',
-    (r) => {
+    async (r) => {
       const project = requireProject(r.query);
       const num = requireInt(r.segments[1], 'Task number');
       parseHookControl(r.body);
-      refuseAgentOutsideSandbox(r);
+      await refuseStartOutsideSandbox(r, project);
       return beginTask(project, num, r.body.branchName as string | undefined);
     },
     true,
@@ -1249,8 +1256,9 @@ const routes: Route[] = [
       // the same hook-control flags as task-start. Validate them up front so a
       // bad hookMode fails before any status is written.
       if (status === 'in_progress' || status === 'in_review' || status === 'done') parseHookControl(r.body);
-      const closing =
-        status === 'done' && (await getTaskByNumber(project, num))?.status !== 'done' ? chatsOnTask(project, num) : [];
+      const before = (await getTaskByNumber(project, num))?.status;
+      if (status === 'in_progress' && before === 'todo') await refuseStartOutsideSandbox(r, project);
+      const closing = status === 'done' && before !== 'done' ? chatsOnTask(project, num) : [];
       const result = await quietForChat(r, project, num, () =>
         setTaskStatusWithHooks(project, num, status as 'todo' | 'in_progress' | 'in_review' | 'done'),
       );
@@ -1833,6 +1841,7 @@ const routes: Route[] = [
         const session = listSessions().find((s) => s.ptyId === reused);
         return session ? describeSession(session) : { sessionId: reused };
       }
+      await refuseChatOutsideSandbox(r, projectPath);
       const opening = generateId('pty');
       if (r.auth.ptyId && chatHost.isLive(r.auth.ptyId)) chatHost.openedBy(opening, r.auth.ptyId);
       const { ptyId } = await runTerminalOp({

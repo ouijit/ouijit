@@ -31,7 +31,7 @@ import { decide, decisions, ended } from '../../../decisions';
 import { initCliPanels } from '../../../cliPanels';
 import { invoke, onPush } from '../../../ipc/helpers';
 import type { CliAskOp } from '../../../types';
-import { HOME_CHAT_SETTING_KEYS, type HomeChatState } from '../../../chat/preferences';
+import { CHAT_SETTING_KEYS, HOME_CHAT_SETTING_KEYS, type HomeChatState } from '../../../chat/preferences';
 import { transcriptText, type AskNode, type ChatSnapshot, type UserMessageNode } from '../../../chat/model';
 import { loadCassette, loadCassettes, replayingSpawn } from './cassette';
 import { writeFakeExecutable } from '../../fakeExecutable';
@@ -351,6 +351,20 @@ describe('what Chat can do', () => {
       const outside = await api('POST', `${route}?${project}`, body);
       expect(outside, route).toMatchObject({ status: 403, error: expect.stringMatching(/outside your sandbox/) });
     }
+    // Named or not: the project's own choice is said no to here too, not after the task has started.
+    await setGlobalSetting(CHAT_SETTING_KEYS.enabled, '1');
+    await setGlobalSetting(CHAT_SETTING_KEYS.taskAgent, 'antigravity');
+    for (const [method, route, body] of [
+      ['POST', 'tasks/start', { name: 'Never made', hookMode: 'run' }],
+      ['POST', 'tasks/11/start', { hookMode: 'run' }],
+      ['PATCH', 'tasks/11/status', { status: 'in_progress', hookMode: 'run' }],
+      ['POST', 'chats', {}],
+    ] as const) {
+      const outside = await api(method, `${route}?${project}`, body);
+      expect(outside, route).toMatchObject({ status: 403, error: expect.stringMatching(/outside your sandbox/) });
+    }
+    await setGlobalSetting(CHAT_SETTING_KEYS.taskAgent, '');
+    await setGlobalSetting(CHAT_SETTING_KEYS.enabled, '');
     expect((await getTaskByNumber(repo, 11))?.status).toBe('todo');
 
     // It steers the agents in its sandbox, and not one on the host. The sibling's agent has exited here, so

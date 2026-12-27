@@ -1,9 +1,11 @@
 import { describe, test, expect, beforeEach, vi } from 'vitest';
 
 import { addProjectTerminal, restartRunner, startRunner } from '../../components/terminal/terminalActions';
+import { resumableChat } from '../../components/chat/chatActions';
 import { OuijitTerminal } from '../../components/terminal/terminalReact';
 import { terminalInstances } from '../../components/terminal/terminalRegistry';
 import { runApprovedAsk } from '../../services/askRun';
+import { settled } from '../../sandbox/agentAccess';
 import { useHomeChatStore } from '../../stores/homeChatStore';
 import type { ChatSnapshot } from '../../chat/model';
 import type { AskRun, PtySpawnOptions, SandboxPlacement } from '../../types';
@@ -166,6 +168,16 @@ describe('sandboxed spawns', () => {
       ['claude -c', 'custom'],
       ['claude -c', undefined],
     ]);
+  });
+
+  test('a task picks its chat back up in the same sandbox, unless a sandboxed agent asks and the chat has more access', async () => {
+    const sandbox = { provider: 'nono' as const, settings: PROJECT };
+    vi.mocked(window.api.chat.latestForTask).mockResolvedValue({
+      info: { id: 'chat-1', agent: 'antigravity', sandbox: { ...sandbox, agents: ['antigravity'] } },
+    } as unknown as ChatSnapshot);
+    expect(await resumableChat(PROJECT, 7, 'nono')).toMatchObject({ id: 'chat-1' });
+    expect(await resumableChat(PROJECT, 7, settled(sandbox))).toBeNull();
+    expect(await resumableChat(PROJECT, 7, undefined)).toBeNull();
   });
 
   test('a sandbox that cannot start fails the open, never swapped for a host shell', async () => {

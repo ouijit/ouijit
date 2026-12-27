@@ -1323,6 +1323,7 @@ export const AGY_WRAPPER = [
   'for arg in "$@"; do',
   '  case "$arg" in',
   '    -h|--help|--version) exec "$REAL_BIN" "$@" ;;',
+  '    -i|--prompt-interactive|-p|--print|--prompt) break ;;',
   '    -*) continue ;;',
   '    acp|agent|agents|agentview|changelog|conversations|help|install|login|logout|mcp|mic-serve|models|plugin|plugins|remote-control|server|update|usage)',
   '      exec "$REAL_BIN" "$@"',

@@ -998,6 +998,44 @@ describe('antigravity settings', () => {
   );
 });
 
+describe('antigravity running a command', () => {
+  const name = 'antigravity-command';
+  const available = recording || fs.existsSync(cassettePath(name));
+
+  test.skipIf(!available)(
+    'the command is on the call, for the approval and what reads it afterwards',
+    async () => {
+      const cwd = repo();
+      const probe = recording ? await getDriver('antigravity').probe() : null;
+      const host = new ChatHost({
+        spawnProcess: recording
+          ? recordingSpawn(name, 'antigravity', probe?.version)
+          : replayingSpawn(loadCassettes(name)),
+      });
+      const id = 'pty-command-antigravity';
+      approveEverything(host);
+      await host.start({ id, agent: 'antigravity', projectPath: cwd, cwd, taskId: null });
+      await host.prompt(id, {
+        text: 'Run the shell command `printf ouijit-ran` once, with your command tool and nothing else. Then reply with exactly: done',
+      });
+      const { nodes } = await until(
+        host,
+        id,
+        (s) => s.info.status === 'idle' && s.nodes.at(-1)?.kind === 'assistant_message',
+        timeout,
+      );
+      expect(nodes.find((node) => node.kind === 'tool_call')).toMatchObject({
+        tool: 'command',
+        status: 'completed',
+        command: 'printf ouijit-ran',
+        output: expect.stringContaining('ouijit-ran'),
+      });
+      await host.stop(id);
+    },
+    timeout,
+  );
+});
+
 /** A 64×64 PNG of one solid colour, so the only thing to say about it is the colour. */
 function solidPng(file: string, [r, g, b]: [number, number, number]): void {
   const crcTable = Array.from({ length: 256 }, (_, n) => {

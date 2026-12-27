@@ -20,8 +20,10 @@ export type SandboxBackendId = Exclude<SandboxProviderId, 'none'>;
 export interface SandboxSpec {
   provider: SandboxBackendId;
   settings: string;
-  /** Agents it has the pack of beyond the shared profile's, by id. Absent until `agentAccess.ts` settles them. */
+  /** Agents it has the pack of beyond the shared profile's, by id. `agentAccess.ts` decides them. */
   agents?: readonly string[];
+  /** Whether `agents` are those of the sandboxed agent that started it, which what it runs does not change. */
+  inherited?: boolean;
 }
 
 /**

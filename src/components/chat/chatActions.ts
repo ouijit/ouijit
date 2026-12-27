@@ -18,7 +18,8 @@ import { useChatStore, listenForChatEvents, loadCardChats, readTranscript } from
 import { useTerminalStore } from '../../stores/terminalStore';
 import { useProjectStore } from '../../stores/projectStore';
 import { generateId } from '../../utils/ids';
-import { placementProvider, sameSandbox } from '../../sandbox/types';
+import { withinSandbox } from '../../sandbox/agentAccess';
+import { placementProvider } from '../../sandbox/types';
 import { loadChatSettings } from '../../services/chatSettings';
 import { projectTaskOpening } from '../../stores/projectDataStore';
 import { listenForHomeChat, useHomeChatStore } from '../../stores/homeChatStore';
@@ -218,6 +219,7 @@ export async function switchChatAgent(id: string, agent: ChatAgentId): Promise<v
       eager: true,
       reconfigure: true,
     });
+    term.sandbox = snapshot.info.sandbox ?? undefined;
     useChatStore.getState().adopt(snapshot);
   } catch (error) {
     useProjectStore.getState().addToast(String(error instanceof Error ? error.message : error), 'error');
@@ -249,7 +251,7 @@ export async function emptyTaskChat(
 
 function runsIn(info: ChatSessionInfo, projectPath: string, sandbox: SandboxPlacement | undefined): boolean {
   const provider = placementProvider(sandbox);
-  return sameSandbox(
+  return withinSandbox(
     info.sandbox,
     typeof sandbox === 'object' ? sandbox : provider && { provider, settings: projectPath },
   );

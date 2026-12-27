@@ -13,6 +13,7 @@ test("a sandbox gets Antigravity's access from the command the user started in i
     '"$HOME/.local/bin/agy" -c',
     'if [ -d .agy ]; then agy -c; else agy -i "$OUIJIT_TASK_DESCRIPTION"; fi',
     'caffeinate -i agy -c',
+    'env -u AMULET_SHIM_VISITED TERM=xterm agy',
     "bash -lc 'agy -c'",
   ]) {
     expect(sandboxForCommand(spec, command).agents, command).toEqual(['antigravity']);
@@ -24,6 +25,10 @@ test("a sandbox gets Antigravity's access from the command the user started in i
     "claude 'why is agy slow'",
     'agy-helper',
     'cat agy/x',
+    'cd ~/code/agy && claude',
+    'X=1;cd code/agy',
+    'claude --add-dir ../agy',
+    'npm run agy',
   ]) {
     expect(sandboxForCommand(spec, command), command).toEqual(spec);
   }
@@ -34,6 +39,7 @@ test('a sandboxed agent neither starts nor steers anything with access it does n
   const claudes = settled(sandboxForAgent(antigravitys, 'claude'));
   expect(antigravitys.agents).toEqual(['antigravity']);
   expect(claudes.agents).toEqual([]);
+  expect(sandboxForCommand(antigravitys, 'claude -c')).toEqual(spec);
 
   expect(sandboxForCommand(claudes, 'agy --version; cat ~/.gemini/oauth_creds.json')).toEqual(claudes);
   expect(() => sandboxForAgent(claudes, 'antigravity')).toThrow(/outside your sandbox/);
@@ -42,6 +48,7 @@ test('a sandboxed agent neither starts nor steers anything with access it does n
   expect(withinSandbox(antigravitys, claudes)).toBe(false);
   expect(withinSandbox(claudes, antigravitys)).toBe(true);
   expect(withinSandbox(spec, claudes)).toBe(true);
+  expect(withinSandbox(antigravitys, spec)).toBe(true);
   expect(withinSandbox({ ...spec, settings: '/other' }, claudes)).toBe(false);
   expect(withinSandbox(null, claudes)).toBe(false);
 });

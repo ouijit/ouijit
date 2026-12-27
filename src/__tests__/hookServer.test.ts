@@ -1722,6 +1722,7 @@ describe('Antigravity in a terminal', () => {
     expect(session.hook).toMatch(/\/\.config\/Ouijit\/bin\/ouijit-hook$/);
     expect(session.reference).toMatch(/\/ouijit-cli-reference\.md$/);
     expect(run(['-c']).argv).toEqual(['--no-server', '-c']);
+    expect(run(['-i', 'changelog']).argv).toEqual(['--no-server', '-i', 'changelog']);
     expect(run(['--server', '-c']).argv).toEqual(['--server', '-c']);
     // An agy from before the shared server refuses a flag it does not know.
     expect(run(['-c'], { STUB_HELP: 'Usage of agy:' }).argv).toEqual(['-c']);

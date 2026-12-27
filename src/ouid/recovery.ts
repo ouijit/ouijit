@@ -15,9 +15,8 @@ import { isHomeChat, resumeHomeChat } from '../chat/homeChat';
 import { deleteGlobalSetting, getGlobalSetting, getHook, getTaskByNumber } from '../db';
 import { generateId } from '../utils/ids';
 import { isProtected } from '../protectedPaths';
-import { sandboxForCommand } from '../sandbox/agentAccess';
 import { resolveSandbox } from '../sandbox/resolve';
-import type { SandboxPlacement, SandboxSpec } from '../sandbox/types';
+import type { SandboxPlacement } from '../sandbox/types';
 import type { CardLayout, CardState } from '../types';
 import { pushRaw } from '../ipc/helpers';
 import { getLogger } from '../logger';
@@ -252,7 +251,7 @@ function taskHasCommandRunning({ options }: TerminalRecord): boolean {
  */
 async function restartCommand(
   record: TerminalRecord,
-): Promise<{ command: string; cwd: string; env?: Record<string, string>; sandbox?: SandboxSpec | null }> {
+): Promise<{ command: string; cwd: string; env?: Record<string, string>; saved?: boolean }> {
   const { options } = record;
   const resume = chooseRecord(loadResumeState(record.ptyId));
   if (resume && resumeEnabled() && (!resume.cwdRequired || isDir(resume.cwd))) {
@@ -275,7 +274,7 @@ async function restartCommand(
       return {
         command: hook.command,
         cwd: options.cwd,
-        sandbox: record.sandbox && sandboxForCommand(record.sandbox, hook.command),
+        saved: true,
         env: taskHookVars({
           projectPath: options.projectPath || options.cwd,
           worktree: { path: options.worktreePath, branch: task.branch },
@@ -328,15 +327,15 @@ export async function restartTerminal(record: TerminalRecord): Promise<boolean> 
     if (!task || task.status === 'done') return (await forget(record, 'its task is done'), false);
   }
 
-  const { command, cwd, env, sandbox = record.sandbox } = await restartCommand(record);
+  const { command, cwd, env, saved } = await restartCommand(record);
   forgetResumeState(record.ptyId);
   states.delete(record.ptyId);
   const screen = loadScreen(record.ptyId);
   const preface = screen ? `${screen}\x1b[?1049l\x1b[0m${DIVIDER}` : '';
   const result = await spawnPty(
     { ...options, cwd, ptyId: record.ptyId, ...(env && { env: { ...options.env, ...env } }) },
-    sandbox,
-    { command, preface },
+    record.sandbox,
+    { command, saved, preface },
   );
   if (!result.success) {
     recoveryLog.error('terminal not restarted', { ptyId: record.ptyId, error: result.error });

@@ -13,7 +13,7 @@ import { _resetCacheForTesting } from '../db';
 // lookup; everything else (lockfile merge, pack copies, profile write) runs
 // against real files in per-test temp dirs.
 const execFileMock = vi.hoisted(() =>
-  vi.fn<(file: string, args: string[], cb: (err: Error | null, stdout?: string) => void) => void>(),
+  vi.fn<(file: string, args: string[], options: object, cb: (err: Error | null, stdout?: string) => void) => void>(),
 );
 const resolveBundledResourceDir = vi.hoisted(() => vi.fn<(...segments: string[]) => string | null>());
 
@@ -82,7 +82,7 @@ beforeEach(async () => {
   savedXdg = process.env.XDG_CONFIG_HOME;
   process.env.XDG_CONFIG_HOME = configBase;
   resolveBundledResourceDir.mockReturnValue(bundledDir);
-  execFileMock.mockImplementation((_file, _args, cb) => cb(null, ''));
+  execFileMock.mockImplementation((_file, _args, _options, cb) => cb(null, ''));
 });
 
 afterEach(async () => {
@@ -238,7 +238,7 @@ describe('installUnionProfile', () => {
     process.env.XDG_CONFIG_HOME = path.join(configBase, 'not-made-yet');
     // nono installs under ~/.config instead while $XDG_CONFIG_HOME does not exist.
     const xdgExisted: boolean[] = [];
-    execFileMock.mockImplementation((_file, _args, cb) => {
+    execFileMock.mockImplementation((_file, _args, _options, cb) => {
       xdgExisted.push(existsSync(process.env.XDG_CONFIG_HOME!));
       cb(null, '');
     });
@@ -248,12 +248,12 @@ describe('installUnionProfile', () => {
     expect(xdgExisted).toEqual(PACKS.map(() => true));
     expect(execFileMock).toHaveBeenCalledTimes(PACKS.length);
     for (const pack of PACKS) {
-      expect(execFileMock).toHaveBeenCalledWith(NONO, ['pull', pack], expect.any(Function));
+      expect(execFileMock).toHaveBeenCalledWith(NONO, ['pull', pack], expect.anything(), expect.any(Function));
     }
 
     // The mocked pulls installed nothing, so every pack is still missing; a
     // failing registry now must reject with an error naming the pack.
-    execFileMock.mockImplementation((_file, _args, cb) => cb(new Error('network down')));
+    execFileMock.mockImplementation((_file, _args, _options, cb) => cb(new Error('network down')));
     await expect(installUnionProfile(NONO)).rejects.toThrow(
       /Could not install the nono agent profile 'nolabs-ai\/claude'/,
     );
