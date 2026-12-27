@@ -39,11 +39,18 @@ export class JsonRpcPeer {
     proc.once('error', (error) => this.fail(error));
   }
 
-  request<T = unknown>(method: string, params?: unknown): Promise<T> {
+  /** `received` gets the result as it is read, before any notification after it, which awaiting the promise does not promise. */
+  request<T = unknown>(method: string, params?: unknown, received?: (result: T) => void): Promise<T> {
     if (this.closed) return Promise.reject(this.closed);
     const id = this.nextId++;
     return new Promise<T>((resolve, reject) => {
-      this.pending.set(id, { resolve: resolve as (v: unknown) => void, reject });
+      this.pending.set(id, {
+        resolve: (result) => {
+          received?.(result as T);
+          resolve(result as T);
+        },
+        reject,
+      });
       this.write({ id, method, ...(params !== undefined && { params }) });
     });
   }

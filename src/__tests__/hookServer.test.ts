@@ -23,6 +23,7 @@ import {
   CLI_REFERENCE,
 } from '../hookServer';
 import { getApiPort } from '../apiPort';
+import { getShellIntegrationDir } from '../shellIntegration';
 import { getCliReferencePath } from '../cliReferencePath';
 import { issueToken, revokeAllTokens } from '../apiAuth';
 import { writeFakeExecutable } from './fakeExecutable';
@@ -1734,6 +1735,15 @@ describe('Antigravity in a terminal', () => {
     expect(refused.stderr).toContain('ouijit sandbox -- agy');
     fs.mkdirSync(path.join(root, '.gemini', 'antigravity-cli'), { recursive: true });
     expect(run([], { NONO_CAP_FILE: '/caps.json' }).argv).toEqual(['--no-server']);
+    expect(fs.readdirSync(path.join(root, '.gemini', 'antigravity-cli'))).toEqual([]);
+  });
+
+  test("a plugin folder Ouijit cannot write to leaves the other agents' setup alone", () => {
+    fs.rmSync(path.join(tmpHome, '.gemini'), { recursive: true });
+    fs.writeFileSync(path.join(tmpHome, '.gemini'), '');
+    fs.rmSync(getShellIntegrationDir(), { recursive: true, force: true });
+    installWrapper();
+    expect(fs.existsSync(getShellIntegrationDir())).toBe(true);
   });
 
   test('its plugin reports turns, hands over the CLI reference, and is silent for a subagent or outside Ouijit', () => {

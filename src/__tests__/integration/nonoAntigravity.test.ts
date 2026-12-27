@@ -54,4 +54,5 @@ test.skipIf(process.platform !== 'darwin' || !fs.existsSync(NONO) || !fs.existsS
       fs.rmSync(worktree, { recursive: true, force: true });
     }
   },
+  60_000,
 );

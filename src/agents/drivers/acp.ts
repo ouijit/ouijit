@@ -195,7 +195,8 @@ class AcpSession implements DriverSession {
     models: false,
     effort: false,
     modes: false,
-    commands: false,
+    // Every chat has the commands Ouijit runs itself.
+    commands: true,
     fork: false,
     rewind: false,
     compact: false,
@@ -251,27 +252,30 @@ class AcpSession implements DriverSession {
     if (this.instructions) {
       this.systemPrompt = this.systemPromptMeta?.((agent._meta ?? {}) as Json, this.instructions);
     }
-    let response: Json;
     if (resume && !resume.fork && agent.loadSession === true) {
       this.sessionId = resume.agentSessionId;
       this.replaying = true;
-      response = await this.rpc.request<Json>('session/load', {
-        sessionId: this.sessionId,
-        ...this.sessionParams(),
-      });
+      await this.rpc.request<Json>(
+        'session/load',
+        { sessionId: this.sessionId, ...this.sessionParams() },
+        this.applySettings,
+      );
       this.replaying = false;
       this.sink.history(this.replayed.splice(0));
     } else {
-      response = await this.rpc.request<Json>('session/new', this.sessionParams());
+      const response = await this.rpc.request<Json>('session/new', this.sessionParams(), this.applySettings);
       this.sessionId = String(response.sessionId);
     }
     // A loaded conversation was told already, in its first message.
     if (resume && !resume.fork) this.instructions = '';
     this.sink.session({ agentSessionId: this.sessionId });
+  }
+
+  private readonly applySettings = (response: Json): void => {
     this.applyModes(response.modes as Json | undefined);
     this.applyModels(response.models as Json | undefined);
     this.applyConfigOptions(response.configOptions);
-  }
+  };
 
   private sessionParams(): Json {
     return { cwd: this.cwd, mcpServers: [], ...(this.systemPrompt && { _meta: this.systemPrompt }) };
@@ -314,12 +318,11 @@ class AcpSession implements DriverSession {
   private async setConfig(setting: Setting, value: string): Promise<boolean> {
     const configId = this.configIds.get(setting);
     if (!configId) return false;
-    const response = await this.rpc.request<Json>('session/set_config_option', {
-      sessionId: this.sessionId,
-      configId,
-      value,
-    });
-    this.applyConfigOptions(response.configOptions);
+    await this.rpc.request<Json>(
+      'session/set_config_option',
+      { sessionId: this.sessionId, configId, value },
+      this.applySettings,
+    );
     return true;
   }
 
@@ -590,14 +593,13 @@ class AcpSession implements DriverSession {
   }
 
   async clear(): Promise<void> {
-    const response = await this.rpc.request<Json>('session/new', this.sessionParams());
+    const response = await this.rpc.request<Json>('session/new', this.sessionParams(), this.applySettings);
     this.sessionId = String(response.sessionId);
     this.instructions = this.initialInstructions;
     this.stream = null;
     this.tools.clear();
     this.sink.reset();
     this.sink.session({ agentSessionId: this.sessionId });
-    this.applyConfigOptions(response.configOptions);
   }
 
   async interrupt(): Promise<void> {

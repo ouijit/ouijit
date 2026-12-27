@@ -988,8 +988,10 @@ describe('antigravity settings', () => {
       await host.setModel(id, model.id);
       const effort = host.snapshot(id)!.info.efforts.find((option) => option.id !== info.effort)!;
       await host.setEffort(id, effort.id);
+      expect(host.snapshot(id)!.info).toMatchObject({ model: model.id, effort: effort.id });
       await host.setMode(id, 'plan');
-      expect(host.snapshot(id)!.info).toMatchObject({ model: model.id, effort: effort.id, mode: 'plan' });
+      // Planning has a model of its own, which agy names just after it answers.
+      await until(host, id, (s) => s.info.mode === 'plan' && s.info.model === info.model, timeout);
       await host.stop(id);
     },
     timeout * 2,

@@ -3,6 +3,8 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 
+import { taskOpeningKey } from '../chat/preferences';
+import { _resetCacheForTesting, saveHook, saveScript, setGlobalSetting } from '../db';
 import { nonoProvider } from '../sandbox/nono/provider';
 import type { SandboxLaunch, SandboxSpawnContext } from '../sandbox/types';
 import type { SandboxGitGrants } from '../sandbox/gitDir';
@@ -105,21 +107,39 @@ describe('nonoProvider', () => {
     expect(reads).toEqual(['/Users/dev/code/proj/.git', '/Users/dev/.config/Ouijit']);
   });
 
-  test('only a launch that runs agy gets what Antigravity needs', async () => {
+  test('only agy itself, or a saved hook or script that runs it, gets what Antigravity needs', async () => {
+    _resetCacheForTesting();
     const granted = async (over: Partial<SandboxLaunch>) =>
       (await nonoProvider.wrapLaunch({ ...launch, ...over }, ctx)).args.includes('ouijit-antigravity');
     const starting = (command: string) => granted({ env: { OUIJIT_STARTUP_COMMAND: command } });
+    const saved = async (command: string) => {
+      await saveHook(ctx.projectPath, { id: 'start', type: 'start', name: 'Start', command });
+      return starting(command);
+    };
 
     expect(await granted({ file: '/Users/dev/.local/bin/agy', args: ['acp'] })).toBe(true);
-    expect(await granted({ file: '/bin/sh', args: ['-c', 'npm ci && agy -p "triage"'] })).toBe(true);
-    for (const command of ['agy -c', 'cd web; DEBUG=1 exec ~/.local/bin/agy -i "go"', '(agy)', 'npm ci &&\nagy']) {
-      expect(await starting(command), command).toBe(true);
+    for (const command of [
+      'agy -c',
+      'cd web; DEBUG=1 exec ~/.local/bin/agy -i "go"',
+      '(agy)',
+      'npm ci &&\nagy',
+      '"$HOME/.local/bin/agy" -c',
+      'if [ -d .agy ]; then agy -c; else agy -i "$OUIJIT_TASK_DESCRIPTION"; fi',
+    ]) {
+      // A sandboxed agent can open a terminal running any command it likes.
+      expect(await starting(command), command).toBe(false);
+      expect(await saved(command), command).toBe(true);
     }
+    await saveScript(ctx.projectPath, { id: '', name: 'Triage', command: 'agy -p triage', sortOrder: 0 });
+    expect(await starting('agy -p triage')).toBe(true);
+    const chatHooks = { review: { script: 'agy -p review' } };
+    await setGlobalSetting(taskOpeningKey(ctx.projectPath), JSON.stringify({ chatHooks }));
+    expect(await starting('agy -p review')).toBe(true);
 
     expect(await granted({})).toBe(false);
     expect(await granted({ file: '/bin/claude', args: ['--append-system-prompt', 'run agy'] })).toBe(false);
     for (const command of ['claude "fix it; agy is broken"', "claude 'agy'", 'which agy', 'agy-helper', 'cat agy/x']) {
-      expect(await starting(command), command).toBe(false);
+      expect(await saved(command), command).toBe(false);
     }
   });
 

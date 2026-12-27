@@ -89,7 +89,7 @@ export const nonoProvider: SandboxProvider = {
     if (seatbelt && checkout && existsSync(path.join(checkout, '.git', 'hooks')))
       guards.push(await ensureHooksGuardProfile(checkout));
     const agents = await Promise.all(
-      agentsNeedingOwnProfile(launch).map((id) => ensureAgentProfile(getNonoPath(), id)),
+      (await agentsNeedingOwnProfile(launch, ctx.projectPath)).map((id) => ensureAgentProfile(getNonoPath(), id)),
     );
     const holdsOuid = (dir: string) => `${getOuidDir()}${path.sep}`.startsWith(path.join(dir, path.sep));
 

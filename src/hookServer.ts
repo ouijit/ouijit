@@ -1331,9 +1331,14 @@ export const AGY_WRAPPER = [
   'done',
   '',
   '# nono gives a sandbox access to ~/.gemini only where it was started for agy.',
-  'if [ -n "$NONO_CAP_FILE" ] && [ ! -w "$HOME/.gemini/antigravity-cli" ]; then',
+  '# Only a write tells: on Linux, `-w` does not see what the sandbox denies.',
+  'can_reach_gemini() {',
+  '  local probe',
+  '  probe="$(mktemp "$HOME/.gemini/antigravity-cli/.ouijit.XXXXXX" 2>/dev/null)" && rm -f "$probe"',
+  '}',
+  'if [ -n "$NONO_CAP_FILE" ] && ! can_reach_gemini; then',
   '  echo "ouijit: this sandbox was not started for Antigravity, so agy cannot reach its login or conversations." >&2',
-  '  echo "Start it from a hook or a chat, run \\`ouijit sandbox -- agy\\` in a terminal on the host, or add" >&2',
+  '  echo "Start it from a chat, or a saved hook or script, run \\`ouijit sandbox -- agy\\` in a terminal on the host, or add" >&2',
   '  echo "\\"' + NAMED_AGENTS.antigravity.sandbox.pack + '\\" to extends in this project\'s sandbox profile." >&2',
   '  exit 1',
   'fi',
@@ -1406,9 +1411,17 @@ export function installWrapper(): void {
     for (const id of NAMED_AGENT_IDS) {
       const { wrapper, loads = [] } = TERMINAL_INTEGRATIONS[id];
       fs.writeFileSync(path.join(binDir, NAMED_AGENTS[id].command), wrapper, { mode: 0o755 });
-      for (const file of loads) {
-        fs.mkdirSync(path.dirname(file.path()), { recursive: true });
-        fs.writeFileSync(file.path(), file.content, { mode: 0o644 });
+      try {
+        for (const file of loads) {
+          fs.mkdirSync(path.dirname(file.path()), { recursive: true });
+          fs.writeFileSync(file.path(), file.content, { mode: 0o644 });
+        }
+      } catch (err) {
+        // Antigravity's go in its own config folder, which may not be Ouijit's to write.
+        hookServerLog.warn('failed to write what a wrapper loads', {
+          agent: id,
+          error: err instanceof Error ? err.message : String(err),
+        });
       }
     }
 
