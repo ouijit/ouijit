@@ -41,7 +41,7 @@ async function fakeGh(behaviour: { source?: string; stall?: boolean } = {}): Pro
   const binDir = path.join(scratchDir, 'bin');
   await fs.mkdir(binDir, { recursive: true });
   const clone = behaviour.stall
-    ? ['  echo "Receiving objects:  10% (1/10)" >&2', '  sleep 30', '  exit 0']
+    ? ['  echo "Receiving objects:  10% (1/10)" >&2', '  exec sleep 30']
     : behaviour.source
       ? [
           String.raw`  printf 'remote: Enumerating objects: 3, done.\nReceiving objects:  50%% (1/2)\rReceiving objects: 100%% (2/2), done.\n' >&2`,

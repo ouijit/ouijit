@@ -72,7 +72,7 @@ test('Stop All counts what runs here, then ends every terminal with what it star
   // A program in a process group of its own, as the shell puts a background job, that ignores the hangup
   // and the polite request both.
   const pidFile = path.join(tmp, 'escaped.pid');
-  const escape = `python3 -c "import os,signal,time; [signal.signal(s, signal.SIG_IGN) for s in (signal.SIGHUP, signal.SIGTERM)]; open('${pidFile}','w').write(str(os.getpid())); time.sleep(300)"`;
+  const escape = `python3 -c "import os,signal,time; [signal.signal(s, signal.SIG_IGN) for s in (signal.SIGHUP, signal.SIGTERM)]; open('${pidFile}','w').write(str(os.getpid())); [(os.kill(${process.pid}, 0), time.sleep(0.5)) for _ in range(600)]"`;
   const shell = await spawnPty({ cwd: project, projectPath: project, label: 'npm run dev' });
   const agent = await spawnPty({ cwd: project, projectPath: project, taskId: 1, label: 'Fix auth' });
   if (!shell.success || !agent.success) throw new Error('could not start the terminals');

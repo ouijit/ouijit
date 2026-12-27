@@ -1303,6 +1303,7 @@ const routes: Route[] = [
           deleted: purged.success,
           ...(trashed.branch && { branch: trashed.branch, branchDeleted: !purged.branchKept }),
           ...(trashed.worktreeTrashed && { worktreeTrashed: trashed.worktreeTrashed }),
+          ...(trashed.worktreeKept && { worktreeKept: trashed.worktreeKept }),
         };
       });
     },

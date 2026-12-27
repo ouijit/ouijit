@@ -27,6 +27,8 @@ export function makeCliBlob(node, script, out) {
     );
     execFileSync(node, ['--experimental-sea-config', config], { stdio: 'ignore' });
     fs.copyFileSync(path.join(dir, 'blob'), `${out}.${process.pid}.partial`);
+    // Node writes the blob for its owner alone, and a Linux package's owner is root.
+    fs.chmodSync(`${out}.${process.pid}.partial`, 0o644);
     fs.renameSync(`${out}.${process.pid}.partial`, out);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });

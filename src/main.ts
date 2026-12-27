@@ -8,7 +8,7 @@ import { promisify } from 'node:util';
 import started from 'electron-squirrel-startup';
 import log from './log';
 import { setLogger, type Logger } from './logger';
-import { getOuidDir, getOuidSocketPath, setUserDataPath } from './paths';
+import { getOuidDir, setUserDataPath } from './paths';
 import { initUpdater, cleanupUpdater, checkForUpdatesNow, installTestUpdate, cancelUpdate } from './updater';
 import { chatsHoldingRestart } from './restartWait';
 import { hasFullDiskAccess, privacySettingsUrl } from './fullDiskAccess';
@@ -43,6 +43,7 @@ import {
   unitName,
   type LaunchSpec,
 } from './ouid/launch';
+import { connectOuid } from './ouid/secret';
 import { ensureLocalInstall, uninstallLocal, type LocalInstall } from './ouid/localInstall';
 import { compareVersions } from './utils/semver';
 import { GENERATION, type Hello } from './ouid/wire';
@@ -188,6 +189,7 @@ function repoRoot(from: string): string | undefined {
 const APP_CHANNELS = new Set<keyof IpcInvokeContract>([
   'window:zoom',
   'window:is-fullscreen',
+  'update:check',
   'update:cancel',
   'app:ouid-ready',
   'open-project',
@@ -326,7 +328,7 @@ function startApp(): void {
     return true;
   }
 
-  const client = new OuidClient(getOuidSocketPath(), startOuidService, accepts);
+  const client = new OuidClient(() => connectOuid(userData, { timeoutMs: 5000 }), startOuidService, accepts);
   const invoke = <C extends keyof IpcInvokeContract>(channel: C, ...args: IpcInvokeContract[C]['args']) =>
     client.invoke(channel, args) as Promise<IpcInvokeContract[C]['return']>;
   const settings: AppSettings = {
@@ -662,6 +664,7 @@ function startApp(): void {
       if (mainWindow) zoomWindow(mainWindow, direction);
     });
     appHandle('window:is-fullscreen', () => mainWindow?.isFullScreen() ?? false);
+    appHandle('update:check', () => checkForUpdatesNow(mainWindow));
     appHandle('update:cancel', () => cancelUpdate());
     appHandle('app:ouid-ready', () => ouidReady);
     appHandle('file-access:status', async () => ({
@@ -761,13 +764,14 @@ function startApp(): void {
     });
   }
 
+  let ouidFailure: OuidFailure | null = null;
+
   /**
    * Tells the window when ouid is newer than the app, or has not answered for
    * a while, rather than leave it on the loader. Pushed again each tick while
    * it lasts, since a window still loading misses a push.
    */
   function watchOuid(): void {
-    let failure: OuidFailure | null = null;
     let unansweredSince: number | null = Date.now();
     setInterval(() => {
       const now = Date.now();
@@ -775,13 +779,18 @@ function startApp(): void {
       const next: OuidFailure | null = client.refused
         ? { reason: 'newer', version: client.refused.version }
         : unansweredSince !== null && now - unansweredSince >= OUID_ANSWER_MS
-          ? { reason: 'unanswered', logPath: logPath.replace(os.homedir(), '~') }
+          ? { reason: 'unanswered', logPath: failureLog().replace(os.homedir(), '~') }
           : null;
-      if (next?.reason !== failure?.reason)
-        appLog[next ? 'error' : 'info']('ouid failure', { was: failure, now: next });
-      if ((next || failure) && mainWindow && !mainWindow.isDestroyed()) appPush(mainWindow, 'ouid:failed', next);
-      failure = next;
+      if (next?.reason !== ouidFailure?.reason)
+        appLog[next ? 'error' : 'info']('ouid failure', { was: ouidFailure, now: next });
+      if ((next || ouidFailure) && mainWindow && !mainWindow.isDestroyed()) appPush(mainWindow, 'ouid:failed', next);
+      ouidFailure = next;
     }, 2000).unref();
+  }
+
+  /** One that never got as far as running left no output, and why is in the app's own log. */
+  function failureLog(): string {
+    return fs.existsSync(logPath) ? logPath : log.transports.file.getFile().path;
   }
 
   let ouidReady: Promise<LaunchTimes> = new Promise(() => undefined);
@@ -850,7 +859,16 @@ function startApp(): void {
 
     // The window opens at once; the renderer waits on ouid itself, through app:ouid-ready.
     ouidReady = waitForOuid(appReadyAt);
+    setAppMenu(false);
     mainWindow = await createWindow();
+    // Not after ouid is ready: one that never is may need the update.
+    if (!isCaptureMode()) {
+      void initUpdater(mainWindow, settings, {
+        busyChats: async () => (ouidFailure ? [] : chatsHoldingRestart(await invoke('chat:list-live'))),
+        interrupt: (id) => invoke('chat:interrupt', id),
+        restarting: () => (quitDecided = true),
+      });
+    }
     const launch = await ouidReady;
     appLog.info('ouid ready', {
       ms: launch.connectedAt - launch.processStartAt,
@@ -876,7 +894,6 @@ function startApp(): void {
       });
     }
 
-    setAppMenu(false);
     if (!isCaptureMode()) {
       startSessionMenus({
         summary: () => invoke('sessions:summary'),
@@ -922,12 +939,6 @@ function startApp(): void {
       } else {
         setTimeout(() => void writeInfo(), 400);
       }
-    } else {
-      void initUpdater(mainWindow, settings, {
-        busyChats: async () => chatsHoldingRestart(await invoke('chat:list-live')),
-        interrupt: (id) => invoke('chat:interrupt', id),
-        restarting: () => (quitDecided = true),
-      });
     }
     if (process.env.OUIJIT_E2E === '1') installTestUpdate(userData);
 

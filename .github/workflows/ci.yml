@@ -17,6 +17,15 @@ jobs:
   checks:
     uses: ./.github/workflows/checks.yml
 
+  deb:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/install
+      - run: npm run make -- --targets @electron-forge/maker-deb
+      - run: xvfb-run -a node scripts/smoke-linux.mjs out/make/deb/x64/ouijit-linux-x64.deb
+
   e2e:
     strategy:
       fail-fast: false

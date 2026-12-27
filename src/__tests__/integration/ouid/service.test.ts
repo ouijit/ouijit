@@ -3,8 +3,8 @@ import { execFileSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { afterAll, describe, expect, test } from 'vitest';
-import { connectSocket } from '../../../ouid/wire';
-import { getOuidDir, getOuidSocketPath, setUserDataPath } from '../../../paths';
+import { connectOuid } from '../../../ouid/secret';
+import { getOuidDir, setUserDataPath } from '../../../paths';
 import { output, shutDown, startOuid, tmpDir, type OuidProcess } from './ouidProcess';
 import { writeFakeExecutable } from '../../fakeExecutable';
 
@@ -119,7 +119,7 @@ describe('ouid', () => {
 
   test('every client hears a terminal end, and a kill reads as one', async () => {
     const own = await startOuid(path.join(root, 'ends'));
-    const other = await connectSocket(getOuidSocketPath(), { timeoutMs: 2000 });
+    const other = await connectOuid(undefined, { timeoutMs: 2000 });
     const exits = new Map<string, unknown[]>();
     other.onPush((channel, args) => channel.startsWith('pty:exit:') && exits.set(channel.slice(9), args));
     const spawn = async () =>

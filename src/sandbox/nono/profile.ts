@@ -2,11 +2,11 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import * as fs from 'node:fs/promises';
 import { readFileSync, rmSync } from 'node:fs';
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { getLogger } from '../../logger';
-import { resolveBundledResourceDir } from '../../paths';
+import { getOuidDir, getOuidSocketDir, resolveBundledResourceDir } from '../../paths';
 
 const execFileAsync = promisify(execFile);
 const nonoLog = getLogger().scope('nono');
@@ -58,7 +58,9 @@ const UNION_PROFILE = {
 /**
  * nono's config root. Mirrors nono's own resolution (`resolve_user_config_dir`
  * in nono-cli): `$XDG_CONFIG_HOME` when set to an absolute path, else
- * `~/.config`, plus `/nono`. nono does NOT read a `$NONO_CONFIG` env var for
+ * `~/.config`, plus `/nono`. nono also falls back to `~/.config` while the
+ * XDG folder does not exist, so it has to be made before nono runs, and nono
+ * has to be given the same variable. nono does NOT read a `$NONO_CONFIG` env var for
  * this (that name is only a wiring expansion variable), so Ouijit must not
  * honor one either — writing profiles under a root nono never reads makes
  * every sandboxed spawn fail profile resolution.
@@ -74,23 +76,40 @@ let ensured: Promise<void> | undefined;
 /**
  * Ensure the union profile is installed and resolvable before a nono spawn:
  * install any missing agent packs it inherits, then write the profile JSON to
- * nono's profiles dir. Memoized per process — the first spawn pays the cost,
- * the rest reuse it. Rethrows on failure so `prepare` surfaces a clear reason
- * and clears the memo so a transient failure can be retried on the next spawn.
+ * nono's profiles dir. Spawns at the same time share one install; a later one
+ * looks again, since the packs are in the user's nono config and can go.
+ * Rethrows on failure so `prepare` surfaces a clear reason.
  */
 export function ensureUnionProfile(nonoPath: string): Promise<void> {
-  if (!ensured) {
-    ensured = installUnionProfile(nonoPath).catch((error) => {
-      ensured = undefined;
-      throw error;
-    });
-  }
+  ensured ??= installUnionProfile(nonoPath).finally(() => (ensured = undefined));
   return ensured;
+}
+
+/** The registry packs a profile inherits, through others of the user's, that are not installed. */
+export async function missingPacks(profile: string, seen = new Set<string>()): Promise<string[]> {
+  if (seen.has(profile)) return [];
+  seen.add(profile);
+  let parents: unknown;
+  try {
+    parents = (JSON.parse(await fs.readFile(profile, 'utf8')) as { extends?: unknown }).extends;
+  } catch {
+    return []; // Nono's own profile, or one it will say it cannot read.
+  }
+  const missing: string[] = [];
+  for (const name of [parents].flat()) {
+    if (typeof name !== 'string') continue;
+    if (/^[^./~][^/]*\/[^/]+$/.test(name) && !name.endsWith('.json')) {
+      if (!(await pathExists(path.join(nonoConfigRoot(), 'packages', name)))) missing.push(name);
+    } else if (!name.includes('/')) {
+      missing.push(...(await missingPacks(path.join(nonoProfilesDir(), `${name}.json`), seen)));
+    }
+  }
+  return [...new Set(missing)];
 }
 
 /**
  * Install (or refresh) the union profile and the agent packs it inherits.
- * Exported for tests; runtime callers go through the memoized
+ * Exported for tests; runtime callers go through
  * `ensureUnionProfile`.
  */
 export async function installUnionProfile(nonoPath: string): Promise<void> {
@@ -234,6 +253,7 @@ async function ensurePacks(nonoPath: string, root: string): Promise<void> {
   // lockfile it cannot parse, so leaving it in place would block the fallback.
   if (mergedDirty || corrupt) await writeLockfile(lockfilePath, merged);
 
+  if (toPull.length > 0) await fs.mkdir(packagesDir, { recursive: true });
   for (const pack of toPull) {
     nonoLog.info('pulling nono agent pack for the union profile', { pack });
     try {
@@ -298,22 +318,41 @@ export function removeUntouchedProjectProfile(projectPath: string): void {
   }
 }
 
-/**
- * Denies a checkout's git hooks to a sandbox that is granted the checkout
- * itself, where no narrower grant can take them back. Layered on with
- * `--extends`, which takes a profile name rather than a path. Seatbelt only:
- * Landlock cannot deny inside a grant, and nono refuses to start rather than
- * leave such a deny unenforced.
- */
-export async function ensureHooksGuardProfile(checkout: string): Promise<string> {
-  const name = `${OUIJIT_PROFILE_NAME}-hooks-guard-${createHash('sha1').update(checkout).digest('hex').slice(0, 10)}`;
+/** Denies a checkout's git hooks to a sandbox that is granted the checkout itself. */
+export function ensureHooksGuardProfile(checkout: string): Promise<string> {
   const hooks = path.join(checkout, '.git', 'hooks');
-  const guard = { meta: { name }, filesystem: { deny: [hooks, `${hooks}/**`] } };
+  return ensureGuardProfile('hooks-guard', checkout, [hooks, `${hooks}/**`]);
+}
+
+/**
+ * Denies ouid's own files, whatever the project's profile grants: the secret
+ * its socket asks for, the terminals' tokens, and the sockets themselves,
+ * which can be under /tmp, where a sandbox may otherwise put its own in place.
+ */
+export function ensureOuidGuardProfile(): Promise<string> {
+  const ouidDir = getOuidDir();
+  const socketDir = getOuidSocketDir();
+  const beside = socketDir.startsWith(ouidDir + path.sep);
+  return ensureGuardProfile('ouid-guard', ouidDir, beside ? [ouidDir] : [ouidDir, path.dirname(socketDir)]);
+}
+
+/**
+ * A profile that takes back part of what another grants, where no narrower
+ * grant can. Layered on with `--extends`, which takes a profile name rather
+ * than a path. Seatbelt only: Landlock cannot deny inside a grant, and nono
+ * refuses to start rather than leave such a deny unenforced.
+ */
+async function ensureGuardProfile(kind: string, of: string, deny: string[]): Promise<string> {
+  const name = `${OUIJIT_PROFILE_NAME}-${kind}-${createHash('sha1').update(of).digest('hex').slice(0, 10)}`;
+  const guard = { meta: { name }, filesystem: { deny } };
   const file = path.join(nonoProfilesDir(), `${name}.json`);
   const desired = `${JSON.stringify(guard, null, 2)}\n`;
   if ((await fs.readFile(file, 'utf8').catch(() => null)) !== desired) {
     await fs.mkdir(path.dirname(file), { recursive: true });
-    await fs.writeFile(file, desired, 'utf8');
+    // Another terminal's nono may be reading it.
+    const written = `${file}.${randomBytes(4).toString('hex')}`;
+    await fs.writeFile(written, desired, 'utf8');
+    await fs.rename(written, file);
   }
   return name;
 }

@@ -119,8 +119,6 @@ function installListenerStubs(): ListenerStubs {
     chatSettingsCb: null,
   };
   const api = window.api as unknown as Record<string, unknown>;
-  api['onUpdateAvailable'] = vi.fn(() => () => {});
-  api['onUpdateStatus'] = vi.fn(() => () => {});
   api['onShellUnsupported'] = vi.fn(() => () => {});
   api['onSandboxLaunchFailed'] = vi.fn((cb: LaunchFailedCb) => {
     stubs.launchFailedCb = cb;

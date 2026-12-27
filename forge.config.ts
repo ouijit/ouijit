@@ -17,6 +17,7 @@ import {
   SERVER_ENTITLEMENTS,
   SERVER_HOLDER,
 } from './scripts/build-ouid-payload.mjs';
+import { checkMacosMinimum } from './scripts/check-macos-minimum.mjs';
 
 const dmgSigningIdentity = resolveSigningIdentity();
 
@@ -187,10 +188,12 @@ const config: ForgeConfig = {
       return makeResults;
     },
     postPackage: async (_config, options) => {
-      // Only notarize macOS builds when not skipping
-      if (options.platform !== 'darwin' || process.env.SKIP_NOTARIZE) {
-        return;
+      if (options.platform !== 'darwin') return;
+      for (const entry of fs.readdirSync(options.outputPaths[0])) {
+        if (entry.endsWith('.app')) checkMacosMinimum(path.join(options.outputPaths[0], entry));
       }
+
+      if (process.env.SKIP_NOTARIZE) return;
 
       const appPath = path.join(options.outputPaths[0], 'Ouijit.app');
 

@@ -1,14 +1,14 @@
 import * as path from 'node:path';
 import { existsSync } from 'node:fs';
 import * as fs from 'node:fs/promises';
-import { getOuijitDir } from '../../paths';
+import { getOuidDir, getOuijitDir } from '../../paths';
 import { getLogger } from '../../logger';
 import type { SandboxProvider } from '../provider';
 import type { SandboxLaunch, SandboxProviderStatus, SandboxSpawnContext } from '../types';
 import { getNonoPath, isNonoInstalled, checkPlatformSupport } from './binary';
 import { sandboxGitGrants } from '../gitDir';
 import { getNonoProfile } from './config';
-import { ensureHooksGuardProfile, ensureUnionProfile } from './profile';
+import { ensureHooksGuardProfile, ensureOuidGuardProfile, ensureUnionProfile, missingPacks } from './profile';
 import { sandboxCacheEnv } from './cacheEnv';
 import { buildNonoLaunch } from './argv';
 import { sandboxCacheDir } from '../cacheDir';
@@ -59,6 +59,16 @@ export const nonoProvider: SandboxProvider = {
     // after the user's rc runs (a plain env var loses to an rc that re-sets it).
     // The cache vars are injected the same way, so a user's rc still overrides.
     const env: Record<string, string> = { OUIJIT_SANDBOX_NO_HISTORY: '1', ...sandboxCacheEnv(cacheDir) };
+    // A sandboxed session gets none of what the user's shell exports, and nono would look for its packs elsewhere.
+    if (process.env.XDG_CONFIG_HOME) env.XDG_CONFIG_HOME = process.env.XDG_CONFIG_HOME;
+    // macOS cannot poll /dev/tty, so nono spins a core for as long as its offer to install a pack goes unanswered.
+    if (process.platform === 'darwin') {
+      const [pack] = await missingPacks((await getNonoProfile(ctx.settings)).path);
+      if (pack) {
+        throw new Error(`Its profile extends ${pack}, which is not installed. Run: '${getNonoPath()}' pull ${pack}`);
+      }
+      env.NONO_NO_MIGRATE = '1';
+    }
     return { cwd: ctx.cwd, env };
   },
 
@@ -67,10 +77,11 @@ export const nonoProvider: SandboxProvider = {
     const [git, profile] = await Promise.all([sandboxGitGrants(ctx), getNonoProfile(ctx.settings)]);
     const cacheDir = sandboxCacheDir(ctx.projectPath);
     const checkout = git && !ctx.worktreePath ? path.dirname(git.gitDir) : null;
-    const guard =
-      checkout && process.platform === 'darwin' && existsSync(path.join(checkout, '.git', 'hooks'))
-        ? await ensureHooksGuardProfile(checkout)
-        : null;
+    const seatbelt = process.platform === 'darwin';
+    const guards = seatbelt ? [await ensureOuidGuardProfile()] : [];
+    if (seatbelt && checkout && existsSync(path.join(checkout, '.git', 'hooks')))
+      guards.push(await ensureHooksGuardProfile(checkout));
+    const holdsOuid = (dir: string) => `${getOuidDir()}${path.sep}`.startsWith(path.join(dir, path.sep));
 
     nonoLog.info('wrapping launch under nono', {
       worktreePath,
@@ -86,10 +97,10 @@ export const nonoProvider: SandboxProvider = {
       wrapperDir: getOuijitDir(),
       cacheDir,
       profile: profile.path,
-      ...(guard && { extends: [guard] }),
+      extends: guards,
       // nono skips a grant for a missing path but stops on one it may not look at. A guarded one is left to it
       // unlooked-at: the caller grants one only in a folder ouid has been let into.
-      readPaths: ctx.readPaths?.filter((dir) => isProtected(dir) || existsSync(dir)),
+      readPaths: ctx.readPaths?.filter((dir) => isProtected(dir) || (existsSync(dir) && (seatbelt || !holdsOuid(dir)))),
     });
   },
 };
