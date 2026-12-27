@@ -613,7 +613,7 @@ describe('the Overview graph', () => {
       context: null,
       activeAt: null,
     });
-    const task = (number: number): OrchTask => ({
+    const task = (number: number, by = 'intake'): OrchTask => ({
       key: `/mock/app#${number}`,
       projectPath: '/mock/app',
       number,
@@ -624,35 +624,44 @@ describe('the Overview graph', () => {
       parentNumber: null,
       pr: null,
       issue: null,
-      byAutomation: 'automation:intake',
+      byAutomation: `automation:${by}`,
     });
     const part = emptyPart('local', 'This Mac');
-    part.automations = [
-      {
-        key: 'automation:intake',
-        id: 'intake',
-        name: 'intake',
-        projectPath: null,
-        folder: '/automations/intake',
-        state: 'active',
-        next: null,
-        last: null,
-        needsYou: false,
-        failing: false,
-        triggers: [],
-        lastSummary: null,
-        agent: 'claude',
-        calledBy: null,
-      },
+    part.automations = ['intake', 'triage'].map((id) => ({
+      key: `automation:${id}`,
+      id,
+      name: id,
+      projectPath: null,
+      folder: `/automations/${id}`,
+      state: 'active',
+      next: null,
+      last: null,
+      needsYou: false,
+      failing: false,
+      triggers: [],
+      lastSummary: null,
+      agent: 'claude',
+      calledBy: null,
+    }));
+    part.chats = [
+      chat('docs'),
+      chat('lead'),
+      chat('one', 1),
+      chat('two', 2),
+      chat('three', 3),
+      chat('four', 4),
+      chat('five', 5),
     ];
-    part.chats = [chat('docs'), chat('lead'), chat('one', 1), chat('two', 2), chat('three', 3)];
-    part.tasks = [task(1), task(2), task(3)];
+    part.tasks = [task(1), task(2), task(3), task(4, 'triage'), task(5, 'triage')];
     part.follows = [
       { chat: 'one', subject: 'docs' },
       { chat: 'one', subject: 'lead' },
       { chat: 'lead', subject: '/mock/app#1' },
       { chat: 'three', subject: '/mock/app#2' },
       { chat: 'two', subject: '/mock/app#3' },
+      { chat: 'five', subject: '/mock/app#4' },
+      { chat: 'four', subject: '/mock/app#5' },
+      { chat: 'four', subject: 'automation:triage' },
     ];
     const t = hierarchy({ parts: [part] }, NOW);
     const parentOf = (id: string) => t.nodes.get(id)?.parent;
@@ -661,6 +670,7 @@ describe('the Overview graph', () => {
       'auto:automation:intake',
       'task:/mock/app#2',
     ]);
+    expect(['task:/mock/app#4', 'auto:automation:triage'].map(parentOf)).toEqual(['you', 'task:/mock/app#4']);
   });
 
   test('a node with its words above it clears the row above, even when all it holds is in its own column', () => {

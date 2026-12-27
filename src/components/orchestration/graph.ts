@@ -438,6 +438,10 @@ export function hierarchy(snapshot: OrchestrationSnapshot, now: number): Tree {
       n.unfollowed = true;
     }
   }
+  const leadsTo = (from: string | undefined, to: string): boolean => {
+    for (let at = from, steps = 0; at && steps < nodes.size; at = parentOf.get(at), steps++) if (at === to) return true;
+    return false;
+  };
   // An automation hangs off the one that called it, ahead of any follow.
   const calls = [...nodes.values()]
     .flatMap((n) => (n.ref.kind === 'auto' && n.ref.automation.calledBy ? [{ n, ...n.ref.automation.calledBy }] : []))
@@ -445,20 +449,10 @@ export function hierarchy(snapshot: OrchestrationSnapshot, now: number): Tree {
   for (const { n, automation } of calls) {
     const caller = nodes.get(`auto:${automation}`);
     if (!caller) continue;
-    let leadsBack = false;
-    for (let at = caller.id, steps = 0; at !== root.id && steps < nodes.size; at = parentOf.get(at) ?? root.id, steps++)
-      if (at === n.id) leadsBack = true;
-    if (leadsBack) caller.loops = n.id;
+    if (leadsTo(caller.id, n.id)) caller.loops = n.id;
     else parentOf.set(n.id, caller.id);
   }
-  const inLoop = (id: string): boolean => {
-    const seen = new Set<string>();
-    for (let at = parentOf.get(id); at && !seen.has(at); at = parentOf.get(at)) {
-      if (at === id) return true;
-      seen.add(at);
-    }
-    return false;
-  };
+  const inLoop = (id: string): boolean => leadsTo(parentOf.get(id), id);
   for (const n of nodes.values()) {
     if (inLoop(n.id)) parentOf.set(n.id, originOf(n));
     if (inLoop(n.id)) parentOf.set(n.id, root.id);
