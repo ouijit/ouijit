@@ -5,7 +5,7 @@ import { readFileSync, rmSync } from 'node:fs';
 import { createHash, randomBytes } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { NAMED_AGENT_IDS, NAMED_AGENTS, type NamedAgentId } from '../../agents/registry';
+import { NAMED_AGENT_IDS, NAMED_AGENTS, type NamedAgent, type NamedAgentId } from '../../agents/registry';
 import { getLogger } from '../../logger';
 import { getOuidDir, getOuidSocketDir, resolveBundledResourceDir } from '../../paths';
 
@@ -69,11 +69,6 @@ function nonoConfigRoot(): string {
   return path.join(base, 'nono');
 }
 
-/** Folders under home a pack grants and its agent makes on its first run: nono skips a grant for one not there yet. */
-const FIRST_RUN_FOLDERS: Partial<Record<NamedAgentId, readonly string[]>> = {
-  antigravity: ['.gemini/antigravity-cli', '.gemini/config/projects'],
-};
-
 let ensured: Promise<void> | undefined;
 
 /**
@@ -88,12 +83,9 @@ export function ensureUnionProfile(nonoPath: string): Promise<void> {
   return ensured;
 }
 
-/**
- * Installs the profile of an agent left out of the shared one, to layer on a
- * launch that runs it, and names it.
- */
+/** The profile of an agent the shared one leaves out, to layer on a launch that runs it. */
 export function ensureAgentProfile(nonoPath: string, id: NamedAgentId): Promise<string> {
-  const { pack, openOrigins } = NAMED_AGENTS[id].sandbox;
+  const { pack, openOrigins, firstRunFolders = [] }: NamedAgent['sandbox'] = NAMED_AGENTS[id].sandbox;
   const { open_urls } = UNION_PROFILE;
   const profile = {
     meta: { name: `${OUIJIT_PROFILE_NAME}-${id}` },
@@ -104,7 +96,7 @@ export function ensureAgentProfile(nonoPath: string, id: NamedAgentId): Promise<
     const root = nonoConfigRoot();
     await ensurePacks(nonoPath, root, [pack]);
     await writeProfile(root, profile);
-    for (const folder of FIRST_RUN_FOLDERS[id] ?? []) {
+    for (const folder of firstRunFolders) {
       await fs.mkdir(path.join(os.homedir(), folder), { recursive: true });
     }
     return profile.meta.name;
@@ -290,7 +282,7 @@ async function ensurePacks(nonoPath: string, root: string, packs: readonly strin
 
   if (toPull.length > 0) await fs.mkdir(packagesDir, { recursive: true });
   for (const pack of toPull) {
-    nonoLog.info('pulling nono agent pack for the union profile', { pack });
+    nonoLog.info('pulling nono agent pack', { pack });
     try {
       await execFileAsync(nonoPath, ['pull', pack]);
     } catch (error) {
@@ -379,16 +371,7 @@ export function ensureOuidGuardProfile(): Promise<string> {
  */
 async function ensureGuardProfile(kind: string, of: string, deny: string[]): Promise<string> {
   const name = `${OUIJIT_PROFILE_NAME}-${kind}-${createHash('sha1').update(of).digest('hex').slice(0, 10)}`;
-  const guard = { meta: { name }, filesystem: { deny } };
-  const file = path.join(nonoProfilesDir(), `${name}.json`);
-  const desired = `${JSON.stringify(guard, null, 2)}\n`;
-  if ((await fs.readFile(file, 'utf8').catch(() => null)) !== desired) {
-    await fs.mkdir(path.dirname(file), { recursive: true });
-    // Another terminal's nono may be reading it.
-    const written = `${file}.${randomBytes(4).toString('hex')}`;
-    await fs.writeFile(written, desired, 'utf8');
-    await fs.rename(written, file);
-  }
+  await writeProfile(nonoConfigRoot(), { meta: { name }, filesystem: { deny } });
   return name;
 }
 
@@ -397,7 +380,10 @@ export function nonoProfilesDir(): string {
 }
 
 /** Write one of Ouijit's profiles, skipping the write when the file already matches. */
-async function writeProfile(root: string, profile: { meta: { name: string } }): Promise<void> {
+async function writeProfile(
+  root: string,
+  profile: { meta: { name: string } } & Record<string, unknown>,
+): Promise<void> {
   const profilesDir = path.join(root, 'profiles');
   const file = path.join(profilesDir, `${profile.meta.name}.json`);
   const desired = `${JSON.stringify(profile, null, 2)}\n`;
@@ -408,6 +394,9 @@ async function writeProfile(root: string, profile: { meta: { name: string } }): 
     // Absent or unreadable — fall through and (re)write it.
   }
   await fs.mkdir(profilesDir, { recursive: true });
-  await fs.writeFile(file, desired, 'utf8');
+  // Another terminal's nono may be reading it.
+  const written = `${file}.${randomBytes(4).toString('hex')}`;
+  await fs.writeFile(written, desired, 'utf8');
+  await fs.rename(written, file);
   nonoLog.info('wrote nono profile', { file });
 }

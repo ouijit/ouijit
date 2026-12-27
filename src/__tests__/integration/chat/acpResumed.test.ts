@@ -77,3 +77,10 @@ test('a chat whose agent started again over a fresh conversation keeps every ear
     ['assistant_message', 'Heard two'],
   ]);
 });
+
+test('a chat whose agent lists no reasoning effort does not offer /effort', async () => {
+  await chatHost.start({ id: 'pty-no-effort', agent: 'acp', projectPath: dir, cwd: dir, taskId: null });
+  const names = chatHost.snapshot('pty-no-effort')!.info.commands.map((command) => command.name);
+  expect(names).toContain('clear');
+  expect(names).not.toContain('effort');
+});

@@ -122,6 +122,9 @@ function optionKind(kind: unknown): RequestOptionKind {
   }
 }
 
+/** An agent's own way to append to its system prompt, given the `_meta` it answers `initialize` with. Undefined if it has none. */
+export type SystemPromptMeta = (agentMeta: Json, instructions: string) => Json | undefined;
+
 type Setting = 'model' | 'effort' | 'mode';
 
 /** The session settings Ouijit has a control for, by the category ACP gives them. */
@@ -144,8 +147,7 @@ function selectOptions(options: unknown): ChatOption[] {
 }
 
 /**
- * ACP itself has no system prompt, so unless the agent has its own way to
- * append to one, as Antigravity does, the instructions go to the agent as a tagged
+ * ACP has no system prompt, so the instructions go to the agent as a tagged
  * block ahead of the first message, and are cut back out of history.
  */
 function preamble(client: AgentClient) {
@@ -221,6 +223,7 @@ class AcpSession implements DriverSession {
     private readonly prefix: string,
     private instructions: string,
     private readonly client: AgentClient,
+    private readonly systemPromptMeta?: SystemPromptMeta,
   ) {
     this.initialInstructions = instructions;
     this.preamble = preamble(client);
@@ -232,7 +235,8 @@ class AcpSession implements DriverSession {
   private cwd = '';
   /** The id each setting has in the agent's `configOptions`, for one that lists its settings there. */
   private readonly configIds = new Map<Setting, string>();
-  private appendsSystemPrompt = false;
+  /** The instructions as the agent's own `_meta`, sent with each session in place of the tagged preamble. */
+  private systemPrompt: Json | undefined;
 
   async open(cwd: string, resume: DriverContext['resume']): Promise<void> {
     this.cwd = cwd;
@@ -244,8 +248,9 @@ class AcpSession implements DriverSession {
     const agent = (init.agentCapabilities ?? {}) as Json;
     const prompt = (agent.promptCapabilities ?? {}) as Json;
     this.capabilities = { ...this.capabilities, images: prompt.image === true };
-    const antigravity = ((agent._meta as Json | undefined)?.antigravity ?? {}) as Json;
-    this.appendsSystemPrompt = (antigravity.systemPrompt as Json | undefined)?.append === true;
+    if (this.instructions) {
+      this.systemPrompt = this.systemPromptMeta?.((agent._meta ?? {}) as Json, this.instructions);
+    }
     let response: Json;
     if (resume && !resume.fork && agent.loadSession === true) {
       this.sessionId = resume.agentSessionId;
@@ -261,7 +266,7 @@ class AcpSession implements DriverSession {
       this.sessionId = String(response.sessionId);
     }
     // A loaded conversation was told already, in its first message.
-    if (this.appendsSystemPrompt || (resume && !resume.fork)) this.instructions = '';
+    if (resume && !resume.fork) this.instructions = '';
     this.sink.session({ agentSessionId: this.sessionId });
     this.applyModes(response.modes as Json | undefined);
     this.applyModels(response.models as Json | undefined);
@@ -269,14 +274,7 @@ class AcpSession implements DriverSession {
   }
 
   private sessionParams(): Json {
-    return {
-      cwd: this.cwd,
-      mcpServers: [],
-      ...(this.appendsSystemPrompt &&
-        this.initialInstructions && {
-          _meta: { antigravity: { systemPrompt: { append: this.initialInstructions } } },
-        }),
-    };
+    return { cwd: this.cwd, mcpServers: [], ...(this.systemPrompt && { _meta: this.systemPrompt }) };
   }
 
   /** The whole list comes each time, since one setting can change another's choices. */
@@ -300,6 +298,7 @@ class AcpSession implements DriverSession {
       ...(found.mode && { modes: true }),
       effort: !!found.effort,
     };
+    this.setEffort = found.effort && (async (effort) => void (await this.setConfig('effort', effort)));
     this.sink.session({
       capabilities: this.capabilities,
       ...(found.model && { model: found.model.value, models: found.model.options }),
@@ -308,6 +307,9 @@ class AcpSession implements DriverSession {
       efforts: found.effort?.options ?? [],
     });
   }
+
+  /** Only while the agent lists an effort, since having it is what offers `/effort`. */
+  setEffort?: (effort: string) => Promise<void>;
 
   private async setConfig(setting: Setting, value: string): Promise<boolean> {
     const configId = this.configIds.get(setting);
@@ -525,7 +527,7 @@ class AcpSession implements DriverSession {
 
   private async blocks(input: UserInput): Promise<Json[]> {
     const blocks: Json[] = [];
-    if (this.instructions) {
+    if (this.instructions && !this.systemPrompt) {
       blocks.push({ type: 'text', text: `${this.preamble.open}\n${this.instructions}\n${this.preamble.close}` });
       this.instructions = '';
     }
@@ -590,7 +592,7 @@ class AcpSession implements DriverSession {
   async clear(): Promise<void> {
     const response = await this.rpc.request<Json>('session/new', this.sessionParams());
     this.sessionId = String(response.sessionId);
-    this.instructions = this.appendsSystemPrompt ? '' : this.initialInstructions;
+    this.instructions = this.initialInstructions;
     this.stream = null;
     this.tools.clear();
     this.sink.reset();
@@ -610,10 +612,6 @@ class AcpSession implements DriverSession {
   async setModel(model: string): Promise<void> {
     if (await this.setConfig('model', model)) return;
     await this.rpc.request('session/set_model', { sessionId: this.sessionId, modelId: model });
-  }
-
-  async setEffort(effort: string): Promise<void> {
-    if (!(await this.setConfig('effort', effort))) throw new Error('This agent has no reasoning effort setting');
   }
 
   private notice(level: 'info' | 'warning' | 'error', text: string): void {
@@ -643,6 +641,7 @@ export async function startAcpSession(
   args: string[],
   prefix: string,
   label: string,
+  systemPromptMeta?: SystemPromptMeta,
 ): Promise<AcpSession> {
   const proc = await context.spawn({ command, args });
   const tail = stderrTail(proc);
@@ -658,7 +657,7 @@ export async function startAcpSession(
     },
     { envelope: true, log: context.sink.log },
   );
-  session = new AcpSession(rpc, context.sink, proc, prefix, context.instructions, client);
+  session = new AcpSession(rpc, context.sink, proc, prefix, context.instructions, client, systemPromptMeta);
   void exited(proc).then((code) => {
     if (session?.closing) return;
     context.sink.session({

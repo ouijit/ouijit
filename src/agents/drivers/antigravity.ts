@@ -1,6 +1,11 @@
 import { binaryVersion, probeAgentBinary, resolveAgentBinary, runStatus, shellWord, UNSEEN } from '../binaries';
 import type { AgentClient, AgentDriver } from '../driver';
-import { startAcpSession } from './acp';
+import { startAcpSession, type SystemPromptMeta } from './acp';
+
+const systemPromptMeta: SystemPromptMeta = (agentMeta, instructions) => {
+  const offered = agentMeta.antigravity as { systemPrompt?: { append?: boolean } } | undefined;
+  return offered?.systemPrompt?.append ? { antigravity: { systemPrompt: { append: instructions } } } : undefined;
+};
 
 export function antigravityDriver(client: AgentClient): AgentDriver {
   return {
@@ -25,7 +30,7 @@ export function antigravityDriver(client: AgentClient): AgentDriver {
     async start(context) {
       const binary = resolveAgentBinary('agy', client);
       if (!binary) throw new Error('Antigravity is not installed');
-      return startAcpSession(client, context, binary, ['acp'], 'agy', 'Antigravity');
+      return startAcpSession(client, context, binary, ['acp'], 'agy', 'Antigravity', systemPromptMeta);
     },
   };
 }

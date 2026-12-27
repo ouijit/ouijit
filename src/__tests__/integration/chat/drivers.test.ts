@@ -982,6 +982,7 @@ describe('antigravity settings', () => {
       const { info } = host.snapshot(id)!;
       expect(info.capabilities).toMatchObject({ models: true, effort: true, modes: true });
       expect(info.modes.map((mode) => mode.id)).toContain('plan');
+      expect(info.commands.map((command) => command.name)).toContain('effort');
 
       const model = info.models.find((option) => option.id !== info.model)!;
       await host.setModel(id, model.id);

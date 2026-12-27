@@ -1,4 +1,4 @@
-import { test, expect } from 'vitest';
+import { test, expect, vi } from 'vitest';
 import { spawnSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
@@ -18,8 +18,8 @@ test.skipIf(process.platform !== 'darwin' || !fs.existsSync(NONO) || !fs.existsS
     fs.mkdirSync(cache, { recursive: true });
     const home = fs.mkdtempSync(path.join(cache, 'ouijit-nono-home-'));
     const worktree = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-agy-')));
-    const before = { HOME: process.env.HOME, XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME };
-    Object.assign(process.env, { HOME: home, XDG_CONFIG_HOME: path.join(home, '.config') });
+    vi.stubEnv('HOME', home);
+    vi.stubEnv('XDG_CONFIG_HOME', path.join(home, '.config'));
     try {
       await ensureUnionProfile(NONO);
       const antigravity = await ensureAgentProfile(NONO, 'antigravity');
@@ -49,7 +49,7 @@ test.skipIf(process.platform !== 'darwin' || !fs.existsSync(NONO) || !fs.existsS
       expect(reach([])).toEqual(['ran']);
       expect(reach([antigravity])).toEqual(['gemini-login', 'wrote-state', 'read-plugin', 'ran']);
     } finally {
-      Object.assign(process.env, before);
+      vi.unstubAllEnvs();
       fs.rmSync(home, { recursive: true, force: true });
       fs.rmSync(worktree, { recursive: true, force: true });
     }

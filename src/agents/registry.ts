@@ -46,6 +46,8 @@ export interface NamedAgent {
     inSharedProfile: boolean;
     /** The origins that pack lets it open. nono keeps only one parent's, so the profile lists them itself. */
     openOrigins: readonly string[];
+    /** Folders under home the pack grants and a first run makes: nono skips a grant for one not there yet. */
+    firstRunFolders?: readonly string[];
   };
 }
 
@@ -273,6 +275,7 @@ export const NAMED_AGENTS = {
       pack: 'nolabs-ai/antigravity',
       inSharedProfile: false,
       openOrigins: ['https://accounts.google.com'],
+      firstRunFolders: ['.gemini/antigravity-cli', '.gemini/config/projects'],
     },
   },
 } satisfies Record<string, NamedAgent>;

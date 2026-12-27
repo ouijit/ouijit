@@ -1252,8 +1252,6 @@ export const OPENCODE_WRAPPER = [
 // ── Antigravity plugin + wrapper ─────────────────────────────────────
 // agy reads hooks only from files, none of them named by a flag, so they go in
 // a plugin of Ouijit's own. It does nothing without what the wrapper exports.
-// It is placed rather than installed with `agy plugin install`, which would
-// need agy here first, and again each time these files change.
 
 /** Where agy loads a user's plugins from. */
 function getAntigravityPluginDir(): string {
@@ -1288,6 +1286,7 @@ export const ANTIGRAVITY_PLUGIN: Record<string, string> = {
     '# Ouijit Antigravity plugin - reports session status to the terminal and gives',
     '# the session the Ouijit CLI reference. Ouijit writes this file at each start.',
     'input="$(cat)"',
+    '[ -n "$OUIJIT_HOOK_BIN$OUIJIT_REFERENCE_FILE" ] || { printf "{}"; exit 0; }',
     'field() { printf "%s" "$input" | sed -n "s/.*\\"$1\\": *\\"\\([^\\"]*\\)\\".*/\\1/p"; }',
     '',
     '# A subagent has a conversation of its own, and ends before the turn does.',
@@ -1335,7 +1334,7 @@ export const AGY_WRAPPER = [
   'if [ -n "$NONO_CAP_FILE" ] && [ ! -w "$HOME/.gemini/antigravity-cli" ]; then',
   '  echo "ouijit: this sandbox was not started for Antigravity, so agy cannot reach its login or conversations." >&2',
   '  echo "Start it from a hook or a chat, run \\`ouijit sandbox -- agy\\` in a terminal on the host, or add" >&2',
-  '  echo "\\"nolabs-ai/antigravity\\" to extends in this project\'s sandbox profile." >&2',
+  '  echo "\\"' + NAMED_AGENTS.antigravity.sandbox.pack + '\\" to extends in this project\'s sandbox profile." >&2',
   '  exit 1',
   'fi',
   '',
