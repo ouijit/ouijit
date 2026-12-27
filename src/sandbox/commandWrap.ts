@@ -3,6 +3,7 @@ import { getApiPort } from '../apiPort';
 import { typedPush } from '../ipc/helpers';
 import { getSessionSpawnContext } from '../sessions';
 import { getSandboxProvider } from './registry';
+import { shellJoin } from '../utils/shellQuote';
 import { sandboxForCommand } from './agentAccess';
 import { resolveSandbox } from './resolve';
 import type { SandboxBackendId, SandboxLaunch } from './types';
@@ -29,7 +30,7 @@ export async function wrapCommand(
   const provider = getSandboxProvider(backend);
   if (!provider) throw new Error(`No sandbox called ${backend}`);
   const resolved = (await resolveSandbox({ projectPath: context.projectPath, placement: backend }))!;
-  const sandbox = sandboxForCommand(resolved, argv.join(' '));
+  const sandbox = sandboxForCommand(resolved, shellJoin(argv));
   const [file, ...args] = argv;
 
   const spawn = {

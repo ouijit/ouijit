@@ -342,6 +342,17 @@ describe('what Chat can do', () => {
     const push = pushes.findLast(([channel]) => channel === 'cli:task-started')?.[1] as Record<string, unknown>;
     expect(push).toMatchObject({ taskNumber: 9, sandbox: { provider: 'nono', settings: repo }, fromSandbox: true });
 
+    // Antigravity's login is outside its sandbox, so it can open no chat that has it.
+    await createTask(repo, 11, 'For Antigravity', { status: 'todo' });
+    for (const [route, body] of [
+      ['tasks/11/start', { hookMode: 'run', agent: 'antigravity' }],
+      ['chats', { agent: 'antigravity', task: 9 }],
+    ] as const) {
+      const outside = await api('POST', `${route}?${project}`, body);
+      expect(outside, route).toMatchObject({ status: 403, error: expect.stringMatching(/outside your sandbox/) });
+    }
+    expect((await getTaskByNumber(repo, 11))?.status).toBe('todo');
+
     // It steers the agents in its sandbox, and not one on the host. The sibling's agent has exited here, so
     // getting as far as being told so is getting past the sandbox.
     expect((await api('POST', `chats/${sibling}/interrupt`, {})).error).toMatch(/This chat has ended/);

@@ -179,7 +179,6 @@ import {
   sandboxCliAccessSettingKey,
   isSandboxBackendId,
   isSandboxProviderId,
-  sameSandbox,
   type SandboxPlacement,
   type SandboxSpec,
 } from '../sandbox/types';
@@ -195,6 +194,7 @@ import {
   seeAutomation,
   viewOf,
 } from '../automations/service';
+import { sandboxForAgent, settled, withinSandbox } from '../sandbox/agentAccess';
 import { resolveSandbox } from '../sandbox/resolve';
 import { sandboxCliAccessFor } from '../sandbox/cliAccess';
 import { isCaptureMode } from '../capture/captureMode';
@@ -519,7 +519,7 @@ const MAX_ASK_MESSAGE = 200;
 function callerSandbox(auth: SandboxCaller): SandboxSpec | null {
   if (!auth.sandboxed) return null;
   const sandbox = auth.sandbox ?? getSessionSpawnContext(auth.ptyId)?.sandbox;
-  return sandbox ? { ...sandbox, agents: sandbox.agents ?? [] } : null;
+  return sandbox ? settled(sandbox) : null;
 }
 
 function cliCaller(auth: SandboxCaller): CliCaller {
@@ -540,11 +540,23 @@ async function cliMove(r: Pick<ParsedRequest, 'auth' | 'body'>, project: string,
   return { ...control, ...cliCaller(r.auth), ...(decided && { sandbox: decided }) };
 }
 
+/** Said here, as the window that opens the chat only finds that it did not start. */
+function refuseAgentOutsideSandbox({ auth, body }: Pick<ParsedRequest, 'auth' | 'body'>): void {
+  const caller = callerSandbox(auth);
+  if (!caller || !isChatAgentId(body.agent)) return;
+  try {
+    sandboxForAgent(caller, body.agent);
+  } catch (error) {
+    throw new HttpError(403, (error as Error).message);
+  }
+}
+
 /** Where a session the caller opens runs: as asked, unless the caller is sandboxed. */
 async function openedSandbox(r: ParsedRequest, projectPath: string): Promise<{ sandbox?: SandboxPlacement }> {
   // What a sandboxed caller opens runs in its sandbox, which is on the machine it called from.
   if (r.auth.sandboxed && r.auth.forwarded) throw new HttpError(403, 'Forbidden');
   const caller = callerSandbox(r.auth);
+  refuseAgentOutsideSandbox(r);
   const asked = parseSandbox(r.body.sandbox, 'sandbox');
   if (!caller && !asked) return {};
   return { sandbox: (await resolveSandbox({ projectPath, placement: asked, caller })) ?? 'none' };
@@ -558,7 +570,7 @@ function emptyChatToReuse(r: ParsedRequest, projectPath: string, taskNumber: num
   if (r.body.agent !== undefined && r.body.agent !== empty.agent) return null;
   if (r.body.sandbox !== undefined) return null;
   const caller = callerSandbox(r.auth);
-  if (caller && !sameSandbox(empty.sandbox, caller)) return null;
+  if (caller && !(empty.sandbox && withinSandbox(empty.sandbox, caller))) return null;
   return empty.id;
 }
 
@@ -627,7 +639,7 @@ function refuseOutsideOwnSandbox(r: ParsedRequest, id: string): void {
   const caller = callerSandbox(r.auth);
   const info = (caller || (r.auth.sandboxed && r.auth.forwarded)) && chatHost.snapshot(id)?.info;
   if (!info) return;
-  if (caller && sameSandbox(info.sandbox, caller)) return;
+  if (caller && withinSandbox(info.sandbox, caller)) return;
   const instead =
     info.taskId != null
       ? ` To work on its task, open a chat of your own: ouijit chat open --task ${info.taskId} --project ${info.projectPath}`
@@ -769,7 +781,7 @@ async function addShell(r: ParsedRequest, ptyId: string) {
 function refuseTerminalOutsideOwnSandbox(r: ParsedRequest, ptyId: string): void {
   if (!r.auth.sandboxed || ptyId === r.auth.ptyId) return;
   const own = callerSandbox(r.auth);
-  if (own && sameSandbox(getSessionSpawnContext(ptyId)?.sandbox, own)) return;
+  if (own && withinSandbox(getSessionSpawnContext(ptyId)?.sandbox, own)) return;
   throw new HttpError(403, `Terminal ${ptyId} runs outside your sandbox`);
 }
 
@@ -1198,6 +1210,7 @@ const routes: Route[] = [
       // any worktree is created. The values themselves are forwarded to the
       // renderer in the cli:task-started push below.
       parseHookControl(r.body);
+      refuseAgentOutsideSandbox(r);
       return createTaskWorktree(
         project,
         r.body.name as string | undefined,
@@ -1215,6 +1228,7 @@ const routes: Route[] = [
       const project = requireProject(r.query);
       const num = requireInt(r.segments[1], 'Task number');
       parseHookControl(r.body);
+      refuseAgentOutsideSandbox(r);
       return beginTask(project, num, r.body.branchName as string | undefined);
     },
     true,

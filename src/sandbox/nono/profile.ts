@@ -85,12 +85,10 @@ export function ensureUnionProfile(nonoPath: string): Promise<void> {
 
 /** The profile of an agent the shared one leaves out, to layer on a launch that runs it. */
 export function ensureAgentProfile(nonoPath: string, id: NamedAgentId): Promise<string> {
-  const { pack, openOrigins, firstRunFolders = [] }: NamedAgent['sandbox'] = NAMED_AGENTS[id].sandbox;
-  const { open_urls } = UNION_PROFILE;
+  const { pack, firstRunFolders = [] }: NamedAgent['sandbox'] = NAMED_AGENTS[id].sandbox;
   const profile = {
     meta: { name: `${OUIJIT_PROFILE_NAME}-${id}` },
     extends: [pack],
-    open_urls: { ...open_urls, allow_origins: [...new Set([...open_urls.allow_origins, ...openOrigins])] },
   };
   return oneAtATime(async () => {
     const root = nonoConfigRoot();

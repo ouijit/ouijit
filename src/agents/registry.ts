@@ -274,7 +274,8 @@ export const NAMED_AGENTS = {
       // It grants reading all of ~/.gemini, where Gemini CLI keeps its login.
       pack: 'nolabs-ai/antigravity',
       inSharedProfile: false,
-      openOrigins: ['https://accounts.google.com'],
+      // nono takes the shared profile's origins over those of one layered on, so its user signs in on the host.
+      openOrigins: [],
       firstRunFolders: ['.gemini/antigravity-cli', '.gemini/config/projects'],
     },
   },

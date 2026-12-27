@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { sandboxForAgent, sandboxForCommand } from '../sandbox/agentAccess';
+import { sandboxForAgent, sandboxForCommand, settled, withinSandbox } from '../sandbox/agentAccess';
 import type { SandboxSpec } from '../sandbox/types';
 
 const spec: SandboxSpec = { provider: 'nono', settings: '/proj' };
@@ -17,14 +17,31 @@ test("a sandbox gets Antigravity's access from the command the user started in i
   ]) {
     expect(sandboxForCommand(spec, command).agents, command).toEqual(['antigravity']);
   }
-  for (const command of ['', 'claude "fix it; agy is broken"', "claude 'why is agy slow'", 'agy-helper', 'cat agy/x']) {
+  for (const command of [
+    '',
+    'claude -c "fix the agy wrapper"',
+    'claude "fix it; agy is broken"',
+    "claude 'why is agy slow'",
+    'agy-helper',
+    'cat agy/x',
+  ]) {
     expect(sandboxForCommand(spec, command), command).toEqual(spec);
   }
 });
 
-test("a sandboxed agent's command gets what that agent has, and a chat what its own agent needs", () => {
-  const claudes = { ...spec, agents: [] };
+test('a sandboxed agent neither starts nor steers anything with access it does not have', () => {
+  const antigravitys = sandboxForAgent(spec, 'antigravity');
+  const claudes = settled(sandboxForAgent(antigravitys, 'claude'));
+  expect(antigravitys.agents).toEqual(['antigravity']);
+  expect(claudes.agents).toEqual([]);
+
   expect(sandboxForCommand(claudes, 'agy --version; cat ~/.gemini/oauth_creds.json')).toEqual(claudes);
-  expect(sandboxForAgent(claudes, 'antigravity')).toEqual({ ...spec, agents: ['antigravity'] });
-  expect(sandboxForAgent({ ...spec, agents: ['antigravity'] }, 'claude')).toEqual(spec);
+  expect(() => sandboxForAgent(claudes, 'antigravity')).toThrow(/outside your sandbox/);
+  expect(sandboxForAgent(settled(antigravitys), 'antigravity')).toEqual(antigravitys);
+
+  expect(withinSandbox(antigravitys, claudes)).toBe(false);
+  expect(withinSandbox(claudes, antigravitys)).toBe(true);
+  expect(withinSandbox(spec, claudes)).toBe(true);
+  expect(withinSandbox({ ...spec, settings: '/other' }, claudes)).toBe(false);
+  expect(withinSandbox(null, claudes)).toBe(false);
 });

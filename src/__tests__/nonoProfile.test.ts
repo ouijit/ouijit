@@ -115,13 +115,10 @@ test("Antigravity's pack goes in a profile of its own, never in the one every sa
   const profile = async (of: string) =>
     JSON.parse(await fs.readFile(path.join(configBase, 'nono', 'profiles', `${of}.json`), 'utf8')) as {
       extends: string[];
-      open_urls: { allow_origins: string[] };
     };
 
   const [own, shared] = [await profile(name), await profile('ouijit')];
   expect(own.extends).toEqual([ANTIGRAVITY]);
-  // nono replaces open_urls rather than joining them, so its own has to hold the shared ones too.
-  expect(own.open_urls.allow_origins).toEqual([...shared.open_urls.allow_origins, 'https://accounts.google.com']);
   expect(shared.extends).not.toContain(ANTIGRAVITY);
   // Installed at once with the others, neither lost the other's entry in the one lockfile.
   expect(Object.keys((await readRuntimeLockfile()).packages).sort()).toEqual([...PACKS, ANTIGRAVITY].sort());

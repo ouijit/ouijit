@@ -237,8 +237,8 @@ class AcpSession implements DriverSession {
   private cwd = '';
   /** The id each setting has in the agent's `configOptions`, for one that lists its settings there. */
   private readonly configIds = new Map<Setting, string>();
-  /** What the user picked, in the order they did, for a cleared chat to keep. */
-  private readonly picked = new Map<Setting, string>();
+  /** Each setting's value now, for a cleared chat to keep. */
+  private readonly current = new Map<Setting, string>();
   private commands: ChatCommand[] = [];
   /** The instructions as the agent's own `_meta`, sent with each session in place of the tagged preamble. */
   private systemPrompt: Json | undefined;
@@ -290,12 +290,14 @@ class AcpSession implements DriverSession {
   private applyConfigOptions(configOptions: unknown): void {
     if (!Array.isArray(configOptions)) return;
     this.configIds.clear();
+    this.current.clear();
     const found: Partial<Record<Setting, { value?: string; options: ChatOption[] }>> = {};
     for (const config of configOptions as Json[]) {
       const setting = SETTING_CATEGORIES[String(config.category)];
       const options = selectOptions(config.options);
       if (!setting || found[setting] || options.length === 0) continue;
       this.configIds.set(setting, String(config.id));
+      if (typeof config.currentValue === 'string') this.current.set(setting, config.currentValue);
       found[setting] = {
         value: typeof config.currentValue === 'string' ? config.currentValue : undefined,
         options,
@@ -330,8 +332,6 @@ class AcpSession implements DriverSession {
       { sessionId: this.sessionId, configId, value },
       this.applySettings,
     );
-    this.picked.delete(setting);
-    this.picked.set(setting, value);
     return true;
   }
 
@@ -448,6 +448,7 @@ class AcpSession implements DriverSession {
         return;
       }
       case 'current_mode_update':
+        if (this.current.has('mode')) this.current.set('mode', String(update.currentModeId));
         this.sink.session({ mode: String(update.currentModeId) });
         return;
       case 'config_option_update':
@@ -599,6 +600,7 @@ class AcpSession implements DriverSession {
   }
 
   async clear(): Promise<void> {
+    const before = new Map(this.current);
     const response = await this.rpc.request<Json>('session/new', this.sessionParams(), this.applySettings);
     this.sessionId = String(response.sessionId);
     this.instructions = this.initialInstructions;
@@ -606,7 +608,10 @@ class AcpSession implements DriverSession {
     this.tools.clear();
     this.sink.reset();
     this.sink.session({ agentSessionId: this.sessionId });
-    for (const [setting, value] of [...this.picked]) {
+    // In this order: a mode can bring a model, and a model its efforts.
+    for (const setting of ['mode', 'model', 'effort'] as const) {
+      const value = before.get(setting);
+      if (value === undefined || value === this.current.get(setting)) continue;
       await this.setConfig(setting, value).catch((error) =>
         this.sink.log('a cleared chat could not keep a setting', { setting, error: String(error) }),
       );
