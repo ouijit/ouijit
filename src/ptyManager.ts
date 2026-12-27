@@ -214,10 +214,8 @@ function holderSocketFor(ptyId: PtyId): string {
 }
 
 export interface SpawnExtras {
-  /** Run this instead of the record's command, as recovery does after a reboot. */
+  /** Run this instead of the record's command, which still decides its sandbox: a program in the terminal reported it. */
   command?: string;
-  /** Whether that command is one the user saved, not one a program in the terminal reported. */
-  saved?: boolean;
   /** Output shown before the program's own, such as the screen it had before a reboot. */
   preface?: string;
 }
@@ -233,7 +231,7 @@ export async function spawnPty(
   // Routed here only when no connected machine owns it.
   if (options.cwd.startsWith('ssh://'))
     return { success: false, error: `Not connected to the machine ${options.cwd} is on` };
-  const sandbox = placed && sandboxForCommand(placed, (extras.saved ? extras.command : options.command) ?? '');
+  const sandbox = placed && sandboxForCommand(placed, options.command ?? '');
   const wrapper = getSandboxProvider(sandbox?.provider);
   const ptyId = options.ptyId ?? generateId('pty');
   const scope: ApiScope = wrapper ? 'sandbox' : 'host';

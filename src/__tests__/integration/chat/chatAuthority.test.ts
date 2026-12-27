@@ -352,6 +352,8 @@ describe('what Chat can do', () => {
       const outside = await api('POST', `${route}?${project}`, body);
       expect(outside, route).toMatchObject({ status: 403, error: expect.stringMatching(/outside your sandbox/) });
     }
+    // Nor can it put Chat on it, with instructions of its own.
+    expect((await api('PUT', 'chat-settings', { agent: 'antigravity' })).error).toMatch(/outside your sandbox/);
     // Named or not: the project's own choice is said no to here too, not after the task has started.
     await setGlobalSetting(CHAT_SETTING_KEYS.enabled, '1');
     await setGlobalSetting(CHAT_SETTING_KEYS.taskAgent, 'antigravity');

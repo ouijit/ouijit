@@ -18,6 +18,7 @@ test("a sandbox gets Antigravity's access from the command the user started in i
     'out="$(agy -p \'review this\')"; echo "$out"',
     '"$HOME/My Tools/agy" -c',
     'agy -p hi>out.txt',
+    "# it's here\nnpm ci\nagy -i 'go'",
   ]) {
     expect(sandboxForCommand(spec, command).agents, command).toEqual(['antigravity']);
   }
@@ -32,6 +33,7 @@ test("a sandbox gets Antigravity's access from the command the user started in i
     'X=1;cd code/agy',
     'claude --add-dir ../agy',
     'npm run agy',
+    'claude # not agy; agy',
   ]) {
     expect(sandboxForCommand(spec, command), command).toEqual(spec);
   }

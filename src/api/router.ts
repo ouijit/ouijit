@@ -119,7 +119,14 @@ import {
 import { chatHost, ChatSessionNotFound } from '../chat/host';
 import { continuationPrompt } from '../chat/continuation';
 import { findTask } from '../chat/lookup';
-import { CHAT_AGENT_IDS, isChatAgentId, transcriptText, pendingRequests, type ChatAnswer } from '../chat/model';
+import {
+  CHAT_AGENT_IDS,
+  isChatAgentId,
+  transcriptText,
+  pendingRequests,
+  type ChatAgentId,
+  type ChatAnswer,
+} from '../chat/model';
 import {
   callerIsHomeChat,
   homeChatDir,
@@ -540,16 +547,21 @@ async function cliMove(r: Pick<ParsedRequest, 'auth' | 'body'>, project: string,
   return { ...control, ...cliCaller(r.auth), ...(decided && { sandbox: decided }) };
 }
 
-/** Said here, as the window that opens the chat only finds that it did not start. */
-async function refuseChatOutsideSandbox({ auth, body }: ParsedRequest, projectPath: string): Promise<void> {
+function refuseAgentOutsideSandbox(auth: SandboxCaller, agent: ChatAgentId): void {
   const caller = callerSandbox(auth);
   if (!caller) return;
-  const agent = isChatAgentId(body.agent) ? body.agent : (await describeTaskOpening(projectPath)).effectiveAgent;
   try {
     sandboxForAgent(caller, agent);
   } catch (error) {
     throw new HttpError(403, (error as Error).message);
   }
+}
+
+/** Said here, as the window that opens the chat only finds that it did not start. */
+async function refuseChatOutsideSandbox({ auth, body }: ParsedRequest, projectPath: string): Promise<void> {
+  if (!auth.sandboxed) return;
+  const agent = isChatAgentId(body.agent) ? body.agent : (await describeTaskOpening(projectPath)).effectiveAgent;
+  refuseAgentOutsideSandbox(auth, agent);
 }
 
 /** The same, for a start, which can also open a terminal, or nothing where it skips the hook. */
@@ -1978,6 +1990,8 @@ const routes: Route[] = [
       const pinned = parsePinned(r.body.pinned);
 
       const before = await loadHomeChatSettings();
+      // Chat restarts on either, as the user's own.
+      if (agent !== undefined || instructions !== undefined) refuseAgentOutsideSandbox(r.auth, agent ?? before.agent);
       const launcherBefore = (await getCustomSandboxConfig(homeChatDir())).command ?? '';
       if (launcher !== undefined) {
         const saved = await setCustomSandboxConfig(homeChatDir(), { command: launcher });

@@ -1759,7 +1759,7 @@ describe('Antigravity in a terminal', () => {
     const text = 'a\ttab, a \\ backslash, "quotes", `ticks`, $HOME, 100%s and é\n\nouijit task list\n';
     fs.writeFileSync(reference, text);
     const ouijit = { OUIJIT_HOOK_BIN: path.join(root, 'hook'), OUIJIT_REFERENCE_FILE: reference };
-    const fire = (event: string, rootConversationId: string, env: Record<string, string>) =>
+    const fire = (event: string, rootConversationId: string, env: Record<string, string>, fullyIdle = true) =>
       JSON.parse(
         execFileSync('/bin/sh', ['-c', hooks[event][0].command], {
           cwd: plugin,
@@ -1768,6 +1768,7 @@ describe('Antigravity in a terminal', () => {
             conversationId: 'c1',
             lastUserInput: 'say "conversationId":"c2"',
             rootConversationId,
+            fullyIdle,
           }),
           encoding: 'utf8',
         }),
@@ -1777,6 +1778,7 @@ describe('Antigravity in a terminal', () => {
       injectSteps: [{ systemMessage: { systemMessage: text } }],
     });
     expect(fire('PreInvocation', 'c1', ouijit)).toEqual({});
+    expect(fire('Stop', 'c1', ouijit, false)).toEqual({});
     expect(fire('Stop', 'c1', ouijit)).toEqual({});
     for (const event of ['SessionStart', 'PreInvocation', 'Stop']) {
       expect(fire(event, 'parent', ouijit)).toEqual({});

@@ -52,7 +52,8 @@ function runs(command: string, binary: string): boolean {
   const oneWord = (text: string) => text.replace(/[\s;&|()<>\x60]/g, '_');
   const unquoted = command
     .replace(/((?:^|[\s/])(?:ba|z|da|k|fi)?sh\s+(?:-\w+\s+)*-\w*c\s+)(['"])([\s\S]*?)\2/g, '$1;$3;')
-    .replace(/'([^']*)'|"((?:\\.|[^"\\])*)"/g, (_, single?: string, double = '') => {
+    .replace(/'([^']*)'|"((?:\\.|[^"\\])*)"|(?<!\S)#.*/g, (match, single?: string, double = '') => {
+      if (match.startsWith('#')) return '';
       if (single !== undefined) return oneWord(single);
       const substituted = double.match(/\$\([\s\S]*?\)|\x60[^\x60]*\x60/g) ?? [];
       return oneWord(double) + substituted.join('');

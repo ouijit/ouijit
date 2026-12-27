@@ -333,9 +333,15 @@ export async function restartTerminal(record: TerminalRecord): Promise<boolean> 
   const screen = loadScreen(record.ptyId);
   const preface = screen ? `${screen}\x1b[?1049l\x1b[0m${DIVIDER}` : '';
   const result = await spawnPty(
-    { ...options, cwd, ptyId: record.ptyId, ...(env && { env: { ...options.env, ...env } }) },
+    {
+      ...options,
+      ...(saved && { command }),
+      cwd,
+      ptyId: record.ptyId,
+      ...(env && { env: { ...options.env, ...env } }),
+    },
     record.sandbox,
-    { command, saved, preface },
+    { command, preface },
   );
   if (!result.success) {
     recoveryLog.error('terminal not restarted', { ptyId: record.ptyId, error: result.error });
