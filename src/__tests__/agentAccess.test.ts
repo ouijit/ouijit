@@ -19,6 +19,12 @@ test("a sandbox gets Antigravity's access from the command the user started in i
     '"$HOME/My Tools/agy" -c',
     'agy -p hi>out.txt',
     "# it's here\nnpm ci\nagy -i 'go'",
+    'timeout 1.5h agy -c',
+    'env -u lower agy',
+    'bash -lc agy',
+    '2>/dev/null agy',
+    'case $1 in a) agy ;; esac',
+    "cat <<EOF >x\nit's\nEOF\nagy",
   ]) {
     expect(sandboxForCommand(spec, command).agents, command).toEqual(['antigravity']);
   }
@@ -34,6 +40,9 @@ test("a sandbox gets Antigravity's access from the command the user started in i
     'claude --add-dir ../agy',
     'npm run agy',
     'claude # not agy; agy',
+    "claude 'it'\\''s broken; agy hangs'",
+    "claude \"$(cat <<'EOF'\nIt's this:\nagy is slow\nEOF\n)\"",
+    'claude > agy',
   ]) {
     expect(sandboxForCommand(spec, command), command).toEqual(spec);
   }

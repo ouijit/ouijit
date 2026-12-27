@@ -7,6 +7,7 @@
  */
 
 import { NAMED_AGENT_IDS, NAMED_AGENTS, type ChatAgentId } from '../agents/registry';
+import { shellPrograms } from './shellPrograms';
 import { sameSandbox, type SandboxSpec } from './types';
 
 /** Those of nono's: a Custom launcher runs every agent alike. */
@@ -40,25 +41,7 @@ export function sandboxForAgent({ agents, inherited, ...spec }: SandboxSpec, age
 export function sandboxForCommand(spec: SandboxSpec, command: string): SandboxSpec {
   if (spec.inherited) return spec;
   const { agents: _, ...rest } = spec;
-  const run = apartIn(spec).filter((id) => runs(command, NAMED_AGENTS[id].command));
+  const programs = shellPrograms(command);
+  const run = apartIn(spec).filter((id) => programs.includes(NAMED_AGENTS[id].command));
   return run.length > 0 ? { ...rest, agents: run } : rest;
-}
-
-/** What can stand before the program in a command: shell keywords, assignments, and programs that run another. */
-const BEFORE_PROGRAM = String.raw`(?:(?:then|do|else|elif|if|while|until|!|\{|\w+=[^\s;&|()]*|(?:exec|command|env|nohup|time|caffeinate|nice|timeout)(?:\s+(?:-\S+|\d+\w?|[A-Z_]+))*)\s+)*`;
-
-/** Whether a command line runs `binary`, itself, through a shell's `-c` or in a substitution. */
-function runs(command: string, binary: string): boolean {
-  const oneWord = (text: string) => text.replace(/[\s;&|()<>\x60]/g, '_');
-  const unquoted = command
-    .replace(/((?:^|[\s/])(?:ba|z|da|k|fi)?sh\s+(?:-\w+\s+)*-\w*c\s+)(['"])([\s\S]*?)\2/g, '$1;$3;')
-    .replace(/'([^']*)'|"((?:\\.|[^"\\])*)"|(?<!\S)#.*/g, (match, single?: string, double = '') => {
-      if (match.startsWith('#')) return '';
-      if (single !== undefined) return oneWord(single);
-      const substituted = double.match(/\$\([\s\S]*?\)|\x60[^\x60]*\x60/g) ?? [];
-      return oneWord(double) + substituted.join('');
-    });
-  return new RegExp(
-    String.raw`(?:^|[;&|()\n\x60])\s*${BEFORE_PROGRAM}(?:[^\s;&|()]*/)?${binary}(?=$|[\s;&|()<>\x60])`,
-  ).test(unquoted);
 }

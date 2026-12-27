@@ -360,13 +360,18 @@ describe('what Chat can do', () => {
     for (const [method, route, body] of [
       ['POST', 'tasks/start', { name: 'Never made', hookMode: 'run' }],
       ['POST', 'tasks/11/start', { hookMode: 'run' }],
-      ['PATCH', 'tasks/11/status', { status: 'in_progress', hookMode: 'run', agent: 'antigravity' }],
+      ['PATCH', 'tasks/11/status', { status: 'in_progress', hookMode: 'run' }],
       ['POST', 'chats', {}],
     ] as const) {
       const outside = await api(method, `${route}?${project}`, body);
       expect(outside, route).toMatchObject({ status: 403, error: expect.stringMatching(/outside your sandbox/) });
     }
     expect((await getTaskByNumber(repo, 11))?.status).toBe('todo');
+    // Reopened, a task goes back to the chat it has.
+    await createTask(repo, 12, 'In review', { status: 'in_review', branch: 'T-12', worktreePath: worktree });
+    const reviewed = (await chatHost.start({ ...opening, taskId: 12, sandbox: 'nono' })).info.id;
+    expect((await api('PATCH', `tasks/12/status?${project}`, { status: 'in_progress' })).status).toBe(200);
+    await chatHost.stop(reviewed);
     // A start that opens no chat needs no agent's login.
     expect((await api('POST', `tasks/11/start?${project}`, { hookMode: 'skip' })).status).toBe(200);
     await setGlobalSetting(CHAT_SETTING_KEYS.taskAgent, '');
