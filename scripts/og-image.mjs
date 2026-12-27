@@ -36,14 +36,12 @@ const require = createRequire(resolve(root, 'node_modules/'));
 const { chromium } = require('playwright-core');
 const browser = await chromium.launch();
 try {
-  // The hero is at least 640px tall, so a 630px frame lets its screen run off the bottom edge.
   const page = await browser.newPage({ viewport: { width: 1200, height: 630 }, colorScheme: 'light' });
   await page.addInitScript(() => localStorage.setItem('theme', 'light'));
   await page.goto(`${base}/`, { waitUntil: 'networkidle' });
   await page.addStyleTag({
     content: `
       .ct-hero-copy .ct-actions, .ct-hero-copy .ct-fine, .ct-hero-copy .ct-platforms { display: none !important; }
-      .ct-hero-copy { height: 630px !important; }
       *, *::before, *::after { animation-play-state: paused !important; caret-color: transparent !important; }`,
   });
   await page.mouse.move(0, 0);

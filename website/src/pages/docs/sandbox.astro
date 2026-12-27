@@ -152,6 +152,10 @@ while (d := s.recv(65536)): sys.stdout.buffer.write(d); sys.stdout.buffer.flush(
     file, such as one your team shares, and <strong>Reset</strong> goes back to the project's own. Profiles live
     outside the repository, where a sandboxed agent cannot edit its own permissions.
   </p>
+  <p>
+    A profile can extend nono's other agent packs. If it names one you don't have, on macOS the terminal doesn't start
+    and shows the command that installs it.
+  </p>
 
   <h3 id="locking-down">Locking it down</h3>
   <p>
@@ -176,7 +180,7 @@ while (d := s.recv(65536)): sys.stdout.buffer.write(d); sys.stdout.buffer.flush(
   </p>
 
   <h3>Requirements</h3>
-  <p>Ouijit bundles the <code>nono</code> binary and the agent packs it uses. There is nothing extra to install.</p>
+  <p>Ouijit bundles the <code>nono</code> binary and the agent packs it uses. There is nothing extra to install unless your profile names another pack.</p>
   <ul>
     <li><strong>macOS</strong>. Seatbelt (<code>sandbox-exec</code>).</li>
     <li><strong>Linux</strong>. Landlock, which needs kernel 5.13 or newer.</li>

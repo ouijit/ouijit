@@ -92,14 +92,6 @@ export type FollowedFixture =
     }
   | { kind: 'chat'; key: string; label: string; project: string; state: GroupState | null };
 
-export interface SidebarChatFixture {
-  id: string;
-  title: string;
-  working?: boolean;
-  unread?: boolean;
-  waiting?: number;
-}
-
 export interface ComposerFixture {
   /** Text in the field, as typed so far. */
   typed?: string;

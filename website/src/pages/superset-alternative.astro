@@ -20,7 +20,9 @@ const rows: [string, string][] = [
   ['Open in your IDE', 'Open in editor'],
   ['Custom themes', 'Themes, as design-token overrides'],
   ['MCP server, SDK', 'The ouijit CLI, which every agent in Ouijit already has'],
-  ['Remote Access, cloud workspaces, Automations, Pages, the iPhone and iPad app', 'Not yet. Ouijit runs on your machine today; hosted workspaces and a phone app are on the roadmap.'],
+  ['Automations', 'Automations, on a schedule, on something that happens in Ouijit or on GitHub, or called from outside'],
+  ['Remote Access', 'Machines. Projects on another Mac or Linux computer over SSH, beside your own.'],
+  ['Cloud workspaces, Pages, the iPhone and iPad app', 'Not yet. Hosted workspaces and a phone app are on the roadmap.'],
 ];
 ---
 <AlternativePage
@@ -67,7 +69,7 @@ const rows: [string, string][] = [
 
     <h2>What you give up</h2>
     <ul>
-      <li>Cloud workspaces, Automations, Pages, Remote Access and the iPhone and iPad app, for now. Ouijit runs on your machine today; hosted workspaces and a phone app are on the roadmap.</li>
+      <li>Cloud workspaces, Pages and the iPhone and iPad app, for now. Ouijit runs on your own machines; hosted workspaces and a phone app are on the roadmap.</li>
       <li>Editing in the diff, and committing from it. Ouijit's diff is for reading and for notes to the agent.</li>
       <li>Design mode and terminal splits.</li>
       <li>Twenty-one named agents. Any CLI runs in an Ouijit terminal, but only Claude Code, Codex, Pi and OpenCode get live status and the <code>ouijit</code> command.</li>

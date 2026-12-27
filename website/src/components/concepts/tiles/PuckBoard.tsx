@@ -27,7 +27,7 @@ const COLUMNS: { status: TaskStatus; label: string; pucks: Puck[] }[] = [
       },
       {
         n: 15,
-        name: 'Write the 1.12 page',
+        name: 'Write the release page',
         activity: 'Waiting on you',
         status: 'ready',
         accent: true,

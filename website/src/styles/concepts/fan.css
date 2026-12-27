@@ -14,6 +14,7 @@
   align-items: center;
   gap: 56px 0;
   min-height: 640px;
+  --rows: 14;
   /* The field's pitch is sized from the card, so the dots never reach its edge. */
   container-type: inline-size;
 }
@@ -43,7 +44,7 @@
 .ct-fan-field {
   display: grid;
   grid-template-columns: repeat(19, var(--pitch));
-  grid-template-rows: repeat(10, var(--pitch));
+  grid-template-rows: repeat(var(--rows), var(--pitch));
   justify-content: start;
   user-select: none;
 }
@@ -145,7 +146,8 @@
 .ct-fan-agent {
   position: absolute;
   left: calc(0.6 * var(--pitch) - 10px);
-  top: calc(var(--y) * var(--pitch) - 10px);
+  /* All six evenly down the lane, the first and last beside the end rows. */
+  top: calc((0.65 + var(--i) * (var(--rows) - 1.3) / 5) * var(--pitch) - 10px);
   width: 20px;
   height: 20px;
 }
@@ -259,6 +261,7 @@
 
 @media (max-width: 1100px) {
   .ct-fan {
+    --rows: 10;
     grid-template-columns: minmax(0, 1fr);
     gap: 56px;
   }

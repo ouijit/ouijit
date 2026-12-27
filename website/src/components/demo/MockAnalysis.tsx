@@ -25,7 +25,7 @@ export interface Signal {
 
 const HOTSPOTS: Signal[] = [
   {
-    path: 'src/billing/webhookRouter.ts',
+    path: 'src/services/webhookRouter.ts',
     commits: 68,
     monthly: [4, 3, 6, 5, 4, 7, 5, 6, 8, 6, 7, 7],
     trend: { direction: 'rising', recent: 20 },
@@ -39,7 +39,7 @@ const HOTSPOTS: Signal[] = [
       { name: 'mara-oduya', share: 0.24 },
       { name: 'jkataja', share: 0.1 },
     ],
-    partner: { path: 'src/billing/dunningQueue.ts', degree: 0.78 },
+    partner: { path: 'src/services/dunningQueue.ts', degree: 0.78 },
     levers: [
       { icon: 'square-split-horizontal', text: 'Large and still changing · worth splitting' },
       { icon: 'tree-structure', text: 'Nests deeply · worth flattening the worst path' },
@@ -88,7 +88,7 @@ const HOTSPOTS: Signal[] = [
     ],
   },
   {
-    path: 'src/invoices/InvoicesTable.tsx',
+    path: 'src/components/diff/DiffNotes.tsx',
     commits: 29,
     monthly: [5, 4, 3, 4, 2, 3, 2, 2, 1, 2, 1, 0],
     trend: { direction: 'cooling', recent: 3 },
@@ -114,10 +114,10 @@ const MODULES = [
     commits: 612,
     trend: 'rising' as const,
     children: [
-      { path: 'src/billing', share: 0.31, files: 38, hotspots: 2, commits: 190, trend: 'rising' as const },
+      { path: 'src/services', share: 0.31, files: 38, hotspots: 2, commits: 190, trend: 'rising' as const },
       { path: 'src/onboarding', share: 0.19, files: 24, hotspots: 1, commits: 116, trend: 'rising' as const },
       { path: 'src/search', share: 0.16, files: 31, hotspots: 1, commits: 98, trend: 'steady' as const },
-      { path: 'src/invoices', share: 0.12, files: 27, hotspots: 0, commits: 74, trend: 'cooling' as const },
+      { path: 'src/components', share: 0.12, files: 27, hotspots: 0, commits: 74, trend: 'cooling' as const },
     ],
   },
   { path: 'app', share: 0.18, files: 63, hotspots: 0, commits: 153, trend: 'steady' as const, children: [] },
@@ -125,12 +125,12 @@ const MODULES = [
 ];
 
 const MODULE_COUPLINGS = [
-  { a: 'src/billing', b: 'server/webhooks', degree: 0.74, shared: 41 },
+  { a: 'src/services', b: 'server/webhooks', degree: 0.74, shared: 41 },
   { a: 'src/onboarding', b: 'src/account', degree: 0.62, shared: 27 },
 ];
 
 const FILE_COUPLINGS = [
-  { a: 'src/billing/webhookRouter.ts', b: 'src/billing/dunningQueue.ts', degree: 0.78, shared: 34 },
+  { a: 'src/services/webhookRouter.ts', b: 'src/services/dunningQueue.ts', degree: 0.78, shared: 34 },
   { a: 'src/onboarding/Stepper.tsx', b: 'src/account/preferences.ts', degree: 0.71, shared: 19 },
   { a: 'src/search/indexBuilder.ts', b: 'src/search/tokenizer.ts', degree: 0.64, shared: 16 },
 ];

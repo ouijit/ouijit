@@ -1,15 +1,13 @@
-import type { CSSProperties, ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import type { TaskStatus } from '../../types';
 import { FadeLine } from '../ui/FadeLine';
-import { Icon } from '../terminal/Icon';
 import { StatusDot } from '../terminal/StatusDot';
-import type { GroupState, SidebarChatFixture } from './types';
+import type { GroupState } from './types';
 
 export const ROW =
   'w-full h-7 flex items-center gap-2 pl-2 pr-2.5 rounded-[7px] text-[13px] text-left whitespace-nowrap transition-colors duration-100';
 const ROW_IDLE = 'hover:bg-ink/5';
 const ROW_SELECTED = 'bg-accent/15';
-const ROW_BUTTON = 'w-6 h-6 flex items-center justify-center rounded-md transition-colors duration-100';
 const DIM = 'color-mix(in srgb, var(--color-text-primary) 62%, transparent)';
 const FAINT = 'var(--color-text-tertiary)';
 
@@ -116,100 +114,5 @@ export function StageIcon({ status }: { status: TaskStatus }) {
         )}
       </svg>
     </span>
-  );
-}
-
-function ChatRow({ chat, selected, onClick }: { chat: SidebarChatFixture; selected: boolean; onClick?: () => void }) {
-  const unread = Boolean(chat.unread);
-  return (
-    <SidebarRow
-      title={chat.title}
-      unread={unread}
-      bright={selected}
-      selected={selected}
-      onClick={onClick}
-      trailing={
-        chat.waiting ? (
-          <span
-            className="w-1.5 h-1.5 rounded-full shrink-0"
-            style={{ background: 'var(--color-status-unread)' }}
-            aria-label={`${chat.waiting} waiting on you`}
-          />
-        ) : chat.working ? (
-          <span className="w-3.5 flex items-center justify-center shrink-0" aria-label="Working">
-            <StatusDot status="thinking" />
-          </span>
-        ) : (
-          unread && (
-            <span className="w-3.5 flex items-center justify-center shrink-0" aria-label="Done, not yet read">
-              <StatusDot status="ready" unread />
-            </span>
-          )
-        )
-      }
-    />
-  );
-}
-
-/** The sidebar's Chats group: its header, and a row per conversation, newest first. */
-export function SidebarChats({
-  chats,
-  selectedId,
-  collapsed = false,
-  onSelect,
-}: {
-  chats: SidebarChatFixture[];
-  selectedId?: string | null;
-  collapsed?: boolean;
-  onSelect?: (id: string) => void;
-}) {
-  return (
-    <div className="flex flex-col mb-2" data-group="home-chat">
-      <div className={`group/header h-7 flex items-center gap-0.5 px-1 rounded-[7px] ${ROW_IDLE}`}>
-        <button
-          type="button"
-          aria-label={collapsed ? 'Show chats' : 'Hide chats'}
-          aria-expanded={!collapsed}
-          className="w-5 h-5 flex items-center justify-center shrink-0 rounded-md text-text-secondary hover:text-text-primary hover:bg-ink/10"
-        >
-          <Icon
-            name="caret-right"
-            className="w-3 h-3 transition-transform duration-150 ease-out"
-            style={{ transform: collapsed ? 'none' : 'rotate(90deg)' }}
-          />
-        </button>
-        <button
-          type="button"
-          aria-label="Chat"
-          className="flex-1 min-w-0 h-7 flex items-center pl-1 text-[13px] font-medium text-text-primary"
-        >
-          Chats
-        </button>
-        <button
-          type="button"
-          aria-label="New chat"
-          className={`${ROW_BUTTON} text-text-secondary hover:text-text-primary hover:bg-ink/10 opacity-0 group-hover/header:opacity-100 focus-visible:opacity-100`}
-        >
-          <Icon name="plus" className="w-3.5 h-3.5" />
-        </button>
-      </div>
-      {!collapsed && (
-        <div className="relative">
-          <div
-            className="overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-            style={{ maxHeight: 6 * 28 } as CSSProperties}
-          >
-            {chats.map((chat) => (
-              <ChatRow
-                key={chat.id}
-                chat={chat}
-                selected={chat.id === selectedId}
-                onClick={() => onSelect?.(chat.id)}
-              />
-            ))}
-          </div>
-        </div>
-      )}
-    </div>
   );
 }

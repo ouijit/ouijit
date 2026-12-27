@@ -1,3 +1,4 @@
+import { isCaptureMode } from '../capture/captureMode';
 import { getAutomationRepo } from '../db';
 import type { AutomationDefinition } from './definition';
 import { listDefinitions } from './folder';
@@ -67,6 +68,7 @@ let timer: NodeJS.Timeout | null = null;
 
 /** Starts the scheduler, or sets it to the soonest time again after an automation changes. */
 export function startScheduler(): void {
+  if (isCaptureMode()) return;
   if (timer) clearTimeout(timer);
   const wait = Math.max(0, nextDue(Date.now()) - Date.now()) + 50;
   timer = setTimeout(() => {

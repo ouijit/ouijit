@@ -61,7 +61,7 @@ export const DOC_PAGES: DocPage[] = [
     slug: 'terminals',
     label: 'Terminals',
     href: '/docs/terminals/',
-    description: 'The sidebar, the terminal card stack, keyboard shortcuts, tags, and resuming a session.',
+    description: 'Move between agents, see which ones need you, and keep them working after you quit.',
     group: 'Using the app',
   },
   {
@@ -75,7 +75,21 @@ export const DOC_PAGES: DocPage[] = [
     slug: 'panels',
     label: 'Panels',
     href: '/docs/panels/',
-    description: 'Runner, shell, browser, and markdown panels attached to a terminal or chat as tabs.',
+    description: 'Keep a plan, the dev server, a shell, a browser, or a live map of your work open beside an agent.',
+    group: 'Using the app',
+  },
+  {
+    slug: 'automations',
+    label: 'Automations',
+    href: '/docs/automations/',
+    description: 'Jobs an agent or a command does on a schedule, when something happens, or when called.',
+    group: 'Using the app',
+  },
+  {
+    slug: 'machines',
+    label: 'Machines',
+    href: '/docs/machines/',
+    description: 'Run agents on another Mac or Linux computer over SSH, beside the ones on yours.',
     group: 'Using the app',
   },
   {

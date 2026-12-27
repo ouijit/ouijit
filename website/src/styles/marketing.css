@@ -1,5 +1,4 @@
-/* What the product mocks still take from the old site: the app-window frame,
-   the desk wash, the sandbox diagram and the writing demos,
+/* What the product mocks still take from the old site: the desk wash, the sandbox diagram and the writing demos,
    and the text tokens the mocks read. */
 
 :root {
@@ -22,61 +21,6 @@ img {
   max-width: 100%;
   height: auto;
   display: block;
-}
-
-/* --- Full app window mock (hero scene) --- */
-.app-window-frame {
-  max-width: calc(1282px + 2 * var(--content-padding));
-  margin: 0 auto;
-  padding: 0 var(--content-padding);
-}
-
-.app-window-clip {
-  display: flex;
-  justify-content: center;
-  overflow: hidden;
-}
-
-.app-window {
-  position: relative;
-  flex-shrink: 0;
-  transform-origin: top center;
-  display: flex;
-  flex-direction: column;
-  background: var(--color-background);
-  border: 1px solid var(--color-bezel-panel);
-  border-radius: 18px;
-  box-shadow: 0 40px 120px -30px rgba(0, 0, 0, 0.8);
-  overflow: hidden;
-}
-
-.app-window-titlebar {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  height: 60px;
-  /* The app reserves this much for the traffic lights rather than laying them
-     out: macOS draws them itself. */
-  padding: 16px 16px 8px 88px;
-  box-sizing: border-box;
-  flex-shrink: 0;
-}
-
-/* Out of the titlebar and above the overlay, because the lights they stand in
-   for are native chrome — the window's own blur never reaches them. */
-.app-window-lights {
-  position: absolute;
-  top: 27px;
-  left: 16px;
-  z-index: 400;
-  display: flex;
-  gap: 9px;
-}
-
-.app-window-lights span {
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
 }
 
 /* Desk washes: OKLCH sweeps holding lightness and chroma constant across
