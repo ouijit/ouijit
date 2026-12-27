@@ -570,7 +570,6 @@ describe('the Overview graph', () => {
         byAutomation: 'automation:fix',
       },
     ];
-    part.follows = [{ chat: 'main', subject: '/mock/app#1' }];
     const t = hierarchy({ parts: [part] }, NOW);
     const id = (name: string) => `auto:automation:${name}`;
     const parentOf = (nodeId: string) => t.nodes.get(nodeId)?.parent;
@@ -593,6 +592,85 @@ describe('the Overview graph', () => {
       const top = p.y - (t.nodes.get(other)?.children.length ? 47 : 18);
       expect(top > lane + 4 || p.y + 14 < lane - 4).toBe(true);
     }
+  });
+
+  test('chats that follow each other are cut where they loop: a task goes back to the automation that started it, and what hangs off the loop stays put', () => {
+    const chat = (id: string, taskNumber: number | null = null): OrchChat => ({
+      id,
+      kind: 'chat',
+      role: 'card',
+      label: id,
+      projectPath: '/mock/app',
+      taskNumber,
+      automation: null,
+      agent: 'claude',
+      mode: null,
+      sandboxed: false,
+      status: 'idle',
+      step: null,
+      subagents: [],
+      background: [],
+      context: null,
+      activeAt: null,
+    });
+    const task = (number: number, by = 'intake'): OrchTask => ({
+      key: `/mock/app#${number}`,
+      projectPath: '/mock/app',
+      number,
+      name: `Task ${number}`,
+      status: 'in_progress',
+      branch: null,
+      mergeTarget: null,
+      parentNumber: null,
+      pr: null,
+      issue: null,
+      byAutomation: `automation:${by}`,
+    });
+    const part = emptyPart('local', 'This Mac');
+    part.automations = ['intake', 'triage'].map((id) => ({
+      key: `automation:${id}`,
+      id,
+      name: id,
+      projectPath: null,
+      folder: `/automations/${id}`,
+      state: 'active',
+      next: null,
+      last: null,
+      needsYou: false,
+      failing: false,
+      triggers: [],
+      lastSummary: null,
+      agent: 'claude',
+      calledBy: null,
+    }));
+    part.chats = [
+      chat('docs'),
+      chat('lead'),
+      chat('one', 1),
+      chat('two', 2),
+      chat('three', 3),
+      chat('four', 4),
+      chat('five', 5),
+    ];
+    part.tasks = [task(1), task(2), task(3), task(4, 'triage'), task(5, 'triage')];
+    part.follows = [
+      { chat: 'one', subject: 'docs' },
+      { chat: 'one', subject: 'lead' },
+      { chat: 'lead', subject: '/mock/app#1' },
+      { chat: 'three', subject: '/mock/app#2' },
+      { chat: 'two', subject: '/mock/app#3' },
+      { chat: 'five', subject: '/mock/app#4' },
+      { chat: 'four', subject: '/mock/app#5' },
+      { chat: 'four', subject: 'automation:triage' },
+    ];
+    const t = hierarchy({ parts: [part] }, NOW);
+    const parentOf = (id: string) => t.nodes.get(id)?.parent;
+    expect(['lead', 'task:/mock/app#1', 'docs'].map(parentOf)).toEqual(['you', 'lead', 'task:/mock/app#1']);
+    expect(['task:/mock/app#2', 'task:/mock/app#3'].map(parentOf)).toEqual([
+      'auto:automation:intake',
+      'task:/mock/app#2',
+    ]);
+    expect(['task:/mock/app#4', 'auto:automation:triage'].map(parentOf)).toEqual(['you', 'task:/mock/app#4']);
   });
 
   test('a node with its words above it clears the row above, even when all it holds is in its own column', () => {

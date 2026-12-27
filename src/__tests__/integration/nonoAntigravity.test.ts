@@ -4,7 +4,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { buildNonoLaunch } from '../../sandbox/nono/argv';
-import { ensureAntigravityProfile, ensureUnionProfile } from '../../sandbox/nono/profile';
+import { ensureAgentProfile, ensureUnionProfile } from '../../sandbox/nono/profile';
 
 const RESOURCES = path.resolve(__dirname, '../../../resources');
 const NONO = path.join(RESOURCES, 'bin/nono');
@@ -22,7 +22,7 @@ test.skipIf(process.platform !== 'darwin' || !fs.existsSync(NONO) || !fs.existsS
     Object.assign(process.env, { HOME: home, XDG_CONFIG_HOME: path.join(home, '.config') });
     try {
       await ensureUnionProfile(NONO);
-      const antigravity = await ensureAntigravityProfile(NONO);
+      const antigravity = await ensureAgentProfile(NONO, 'antigravity');
       const plugin = path.join(home, '.gemini', 'config', 'plugins', 'ouijit');
       fs.mkdirSync(plugin, { recursive: true });
       fs.writeFileSync(path.join(plugin, 'hooks.json'), '{}');

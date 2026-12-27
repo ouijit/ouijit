@@ -5,7 +5,6 @@ import { startAcpSession } from './acp';
 export function antigravityDriver(client: AgentClient): AgentDriver {
   return {
     id: 'antigravity',
-    label: 'Antigravity',
 
     async probe() {
       const binary = probeAgentBinary('agy', client);

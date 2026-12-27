@@ -5,6 +5,7 @@ import { readFileSync, rmSync } from 'node:fs';
 import { createHash, randomBytes } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import { NAMED_AGENT_IDS, NAMED_AGENTS, type NamedAgentId } from '../../agents/registry';
 import { getLogger } from '../../logger';
 import { getOuidDir, getOuidSocketDir, resolveBundledResourceDir } from '../../paths';
 
@@ -14,20 +15,24 @@ const nonoLog = getLogger().scope('nono');
 /** The name Ouijit's composed profile resolves under (`nono run --profile ouijit`). */
 export const OUIJIT_PROFILE_NAME = 'ouijit';
 
+/** By id rather than in the agent registry's order, so the profile written to the user's nono config stays the same. */
+const SANDBOXED = NAMED_AGENT_IDS.filter((id) => NAMED_AGENTS[id].sandbox.inSharedProfile).sort();
+const SANDBOXES = SANDBOXED.map((id) => NAMED_AGENTS[id].sandbox);
+
 /**
- * nono agent packs the union profile inherits from. Each agent's
- * profile but Antigravity's is unioned so any of them authenticates and runs under one profile,
- * with no per-task opt-in. These must be pulled from the registry before the
- * profile resolves; `ensureUnionProfile` pulls any that are missing.
+ * nono agent packs the union profile inherits from, so any of these agents
+ * authenticates and runs under one profile, with no per-task opt-in. These must
+ * be pulled from nono's registry before the profile resolves;
+ * `ensureUnionProfile` pulls any that are missing.
  */
-const PROFILE_PACKAGES = ['nolabs-ai/claude', 'nolabs-ai/codex', 'nolabs-ai/opencode', 'nolabs-ai/pi'] as const;
+const PROFILE_PACKAGES = SANDBOXES.map((sandbox) => sandbox.pack);
 
 /**
  * Ouijit's composed sandbox profile. `extends` unions nono's per-agent packs
  * (filesystem grants, runtime groups, keychain access) so a task shell can run
  * any supported agent and authenticate through the OS keychain. `open_urls` is
  * the one field nono does not union across parents (it replaces rather than
- * appends), so the OAuth origins of those agents are merged here explicitly.
+ * appends), so the OAuth origins of these agents are merged here explicitly.
  *
  * Per-task grants (the worktree, the repo's git dir, the hook-server port) are
  * NOT in the profile — those are layered on as `nono run` flags at spawn time,
@@ -37,20 +42,13 @@ const UNION_PROFILE = {
   meta: {
     name: OUIJIT_PROFILE_NAME,
     description:
-      'Ouijit task sandbox: unions nono per-agent profiles (claude, codex, opencode, pi) so any supported agent ' +
+      `Ouijit task sandbox: unions nono per-agent profiles (${SANDBOXED.join(', ')}) so any supported agent ` +
       'authenticates and runs in place on a task worktree. Ouijit layers the worktree and git grants on top at spawn time.',
   },
   extends: ['default', ...PROFILE_PACKAGES],
   workdir: { access: 'readwrite' },
   open_urls: {
-    allow_origins: [
-      'https://claude.ai',
-      'https://claude.com',
-      'https://api.anthropic.com',
-      'https://platform.claude.com',
-      'https://auth.openai.com',
-      'https://github.com',
-    ],
+    allow_origins: [...new Set(SANDBOXES.flatMap((sandbox) => sandbox.openOrigins))],
     allow_localhost: true,
   },
 } as const;
@@ -71,18 +69,9 @@ function nonoConfigRoot(): string {
   return path.join(base, 'nono');
 }
 
-/**
- * Antigravity's pack is not in the union: it grants all of `~/.gemini`, where
- * Gemini CLI keeps its login, so only a launch that runs `agy` gets it.
- */
-const ANTIGRAVITY_PACKAGE = 'nolabs-ai/antigravity';
-const ANTIGRAVITY_PROFILE = {
-  meta: { name: `${OUIJIT_PROFILE_NAME}-antigravity` },
-  extends: [ANTIGRAVITY_PACKAGE],
-  open_urls: {
-    allow_origins: [...UNION_PROFILE.open_urls.allow_origins, 'https://accounts.google.com'],
-    allow_localhost: true,
-  },
+/** Folders under home a pack grants and its agent makes on its first run: nono skips a grant for one not there yet. */
+const FIRST_RUN_FOLDERS: Partial<Record<NamedAgentId, readonly string[]>> = {
+  antigravity: ['.gemini/antigravity-cli', '.gemini/config/projects'],
 };
 
 let ensured: Promise<void> | undefined;
@@ -99,17 +88,26 @@ export function ensureUnionProfile(nonoPath: string): Promise<void> {
   return ensured;
 }
 
-/** Installs what a launch running `agy` adds to the project's profile, and names it. */
-export function ensureAntigravityProfile(nonoPath: string): Promise<string> {
+/**
+ * Installs the profile of an agent left out of the shared one, to layer on a
+ * launch that runs it, and names it.
+ */
+export function ensureAgentProfile(nonoPath: string, id: NamedAgentId): Promise<string> {
+  const { pack, openOrigins } = NAMED_AGENTS[id].sandbox;
+  const { open_urls } = UNION_PROFILE;
+  const profile = {
+    meta: { name: `${OUIJIT_PROFILE_NAME}-${id}` },
+    extends: [pack],
+    open_urls: { ...open_urls, allow_origins: [...new Set([...open_urls.allow_origins, ...openOrigins])] },
+  };
   return oneAtATime(async () => {
     const root = nonoConfigRoot();
-    await ensurePacks(nonoPath, root, [ANTIGRAVITY_PACKAGE]);
-    await writeProfile(root, ANTIGRAVITY_PROFILE);
-    // nono skips a grant for a folder that is not there, and a first run makes these.
-    for (const dir of ['antigravity-cli', path.join('config', 'projects')]) {
-      await fs.mkdir(path.join(os.homedir(), '.gemini', dir), { recursive: true });
+    await ensurePacks(nonoPath, root, [pack]);
+    await writeProfile(root, profile);
+    for (const folder of FIRST_RUN_FOLDERS[id] ?? []) {
+      await fs.mkdir(path.join(os.homedir(), folder), { recursive: true });
     }
-    return ANTIGRAVITY_PROFILE.meta.name;
+    return profile.meta.name;
   });
 }
 

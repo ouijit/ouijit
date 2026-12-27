@@ -28,7 +28,7 @@ import { AGENT_LABEL, OUID_UNIT } from './hostSetup';
 import { cardSessionsOfOlder } from './olderOuid';
 import { cliFor, koffiFor, localTarget, nodeFor, nonoFor, parseTarget, targetName, type Target } from './runtimes';
 import type { ServeOptions } from './server';
-import type { ChatAgentId } from '../agents/model';
+import { NAMED_AGENT_IDS } from '../agents/registry';
 import type { FollowerNews } from '../chat/preferences';
 import type {
   ForwardedAnswer,
@@ -1003,8 +1003,6 @@ function hearNews(machine: Machine, news: FollowerNews): void {
 /** Over what the other ouid keeps, so nothing it still hands over on a reconnect is told again. */
 const MAX_SEEN_NEWS = 500;
 
-const PROBED_AGENTS: ChatAgentId[] = ['claude', 'codex', 'pi', 'opencode', 'antigravity'];
-
 /** An agent signed in to or out of there after connecting is only seen by asking again. */
 export async function refreshMachineAgents(): Promise<void> {
   await Promise.all([...machines.values()].filter((machine) => machine.connection).map(probeAgents));
@@ -1014,7 +1012,7 @@ async function probeAgents(machine: Machine): Promise<void> {
   const connection = machine.connection;
   if (!connection) return;
   machine.agents = await Promise.all(
-    PROBED_AGENTS.map(async (agent) => {
+    NAMED_AGENT_IDS.map(async (agent) => {
       const found = (await connection.invoke('chat:probe', [agent, undefined, true]).catch(() => null)) as {
         installed?: boolean;
         version?: string;

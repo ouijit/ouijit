@@ -1,5 +1,6 @@
 ---
 import Docs from '../../layouts/Docs.astro';
+import { CHAT_AGENT_IDS } from '../../../../src/agents/registry';
 import { SANDBOX_CONTRACT } from '../../../../src/sandbox/contract';
 ---
 <Docs slug="cli">
@@ -84,7 +85,7 @@ ouijit trash list                             # trashed tasks and Chat conversat
     for that run, with or without the flags above. When the hook waits for you, the dialog preselects it.
     <code>--surface terminal|chat</code>, on <code>task start</code> and <code>create-and-start</code>, picks
     what the task opens in instead of the chat setting. A task that Chat starts opens as a chat unless it says
-    otherwise. <code>--agent claude|codex|pi|opencode|antigravity|acp</code> on the same two opens it as a chat with that
+    otherwise. <code>--agent {CHAT_AGENT_IDS.join('|')}</code> on the same two opens it as a chat with that
     agent, which is sent the chat start hook's message.
   </p>
   <p>

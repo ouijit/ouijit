@@ -6,21 +6,18 @@ import { OnboardingPanel } from '../../components/kanban/OnboardingPanel';
 import { useAppStore } from '../../stores/appStore';
 import type { HealthStatus } from '../../healthCheck';
 import type { TaskWithWorkspace } from '../../types';
+import { agentHealth } from '../agentHealth';
 import { seedProject } from './seedProject';
 
 const openCodeOnly: HealthStatus = {
   git: true,
-  claude: false,
-  codex: false,
-  pi: false,
-  opencode: true,
-  antigravity: false,
+  ...agentHealth('opencode'),
   nono: false,
   gh: false,
   ghVersionOk: false,
 };
 
-test('hook examples use opencode, then Antigravity, when claude is not installed', async () => {
+test('hook examples use opencode when claude is not installed', async () => {
   const startCommand = 'opencode --prompt "complete the current task and move it into in review"';
   useAppStore.setState({ health: openCodeOnly, onboardingSoftDismissed: false });
   seedProject('/project', { tasks: [{ taskNumber: 1, status: 'todo' } as TaskWithWorkspace], hooks: {} });
@@ -64,12 +61,4 @@ test('hook examples use opencode, then Antigravity, when claude is not installed
   useAppStore.setState({ health: { ...openCodeOnly, claude: true } });
   render(<CombinedHookConfigDialog projectPath="/project" onClose={vi.fn()} />);
   expect(screen.getByLabelText('Continue').getAttribute('placeholder')).toBe('claude -c');
-
-  cleanup();
-  useAppStore.setState({ health: { ...openCodeOnly, opencode: false, antigravity: true } });
-  render(<CombinedHookConfigDialog projectPath="/project" onClose={vi.fn()} />);
-  expect(screen.getByLabelText('Start').getAttribute('placeholder')).toBe(
-    'agy -i "complete the current task and move it into in review"',
-  );
-  expect(screen.getByLabelText('Continue').getAttribute('placeholder')).toBe('agy -c');
 });

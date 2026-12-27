@@ -11,6 +11,8 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as os from 'node:os';
 import { createHash } from 'node:crypto';
+import { CHAT_AGENT_IDS, NAMED_AGENT_IDS, NAMED_AGENTS, type NamedAgentId } from './agents/registry';
+import { LENS_AGENTS } from './lens/lensAgents';
 import { typedPush } from './ipc/helpers';
 import { isPtyActive } from './ptyManager';
 import { getShellIntegrationDir, installShellIntegration } from './shellIntegration';
@@ -288,7 +290,7 @@ ouijit task set-status <number> done --hook-command "<cmd>" # run a one-off comm
 ouijit task bulk-set-status <status> <n1> <n2>...           # set status on many tasks in parallel (in_progress/in_review/done all take --run-hook/--skip-hook/--hook-command)
 ouijit task start <number> --run-hook --sandbox custom      # start, create-and-start, set-status and bulk-set-status all take --sandbox host|nono|custom, overriding the hook's own sandbox for that run
 ouijit task start <number> --surface chat                   # start and create-and-start take --surface terminal|chat, overriding the chat setting for that task
-ouijit task start <number> --agent codex --run-hook        # start and create-and-start take --agent claude|codex|pi|opencode|antigravity|acp: a chat with that agent, sent the chat start hook's message
+ouijit task start <number> --agent codex --run-hook        # start and create-and-start take --agent ${CHAT_AGENT_IDS.join('|')}: a chat with that agent, sent the chat start hook's message
 ouijit task start <number> --model sonnet --run-hook       # start, create-and-start and chat open take --model <id>: chosen before the first message; an id the agent lacks fails, listing those it has
 ouijit task set-name <number> <new name>
 ouijit task set-description <number> <text>   # or - to read it from stdin
@@ -387,7 +389,7 @@ ouijit chat list                              # → running chats [{id, agent, s
 ouijit chat open --task <n> [--prompt "<first message>"]  # a chat on a started task, behind what's on screen → {sessionId, ...}
                                               # the task's chat with nothing sent to it yet takes the prompt instead of a new one
 ouijit chat open [--prompt "<first message>"] # without --task, a chat on the project, in its sidebar as New chat opens one
-                                              # --prompt - reads it from stdin; --model <id>; --agent claude|codex|pi|opencode|antigravity|acp
+                                              # --prompt - reads it from stdin; --model <id>; --agent ${CHAT_AGENT_IDS.join('|')}
                                               # and --sandbox host|nono|custom, omitted, as the task menu's New chat
                                               # --from <chat-id>, with --task, starts it on that chat's conversation so far
 ouijit chat read [session-id]                 # → {info, nodes, seq, text, unread, pending} — defaults to this card
@@ -457,7 +459,7 @@ ouijit sandbox --custom -- <command> [args]   # in the Custom sandbox
 
 ## Settings (what the Settings page sets; each set changes only the flags given)
 ouijit settings tasks get                     # → {surface, agent, effectiveAgent}
-ouijit settings tasks set [--surface terminal|chat] [--agent default|claude|codex|pi|opencode|antigravity|acp]
+ouijit settings tasks set [--surface terminal|chat] [--agent default|${CHAT_AGENT_IDS.join('|')}]
                                               # where new tasks open; --agent default follows the app's task agent
 ouijit settings worktree get                  # → {mode, branchFrom}
 ouijit settings worktree set [--mode quick-start|clean-checkout] [--branch-from <branch>]
@@ -467,7 +469,7 @@ ouijit settings lens add "<name>" --instruction "<text>"   # --instruction - rea
 ouijit settings lens edit <id-or-name> [--name "<name>"] [--instruction "<text>"]
 ouijit settings lens remove <id-or-name>
 ouijit settings lens agent get                # → {agent}; auto picks the first one installed
-ouijit settings lens agent set claude|codex|pi|auto
+ouijit settings lens agent set ${LENS_AGENTS.map((agent) => agent.id).join('|')}|auto
 ouijit settings sandbox get                   # host terminals only → {default, profile: {path, own}, cliAccess, launcher}
 ouijit settings sandbox set [--default host|nono|custom] [--profile <file>] [--cli-access view|own-task|board]
                             [--launcher "<cmd>"]
@@ -534,7 +536,7 @@ ouijit automation create "<name>" [--instructions -] [--run '<cmd>']   # at leas
   [--on task-moved|turn-ended|asked|hook-failed|pr-changed                  # Ouijit events, each with its filters:
      [--in <project>|any] [--to <column>] [--hook <type>] [--change review-requested|reviewed|commented|checks|merged] [--mine]]...
   [--endpoint [--url [--listen machine|tailnet]] [--keep-running "<cmd>"]]  # called by automation trigger, a URL, a kept command
-  [--machine <name>] [--start-in <folder>] [--sandbox host|nono|custom] [--agent claude|codex|pi|opencode|antigravity|acp]
+  [--machine <name>] [--start-in <folder>] [--sandbox host|nono|custom] [--agent ${CHAT_AGENT_IDS.join('|')}]
   [--cap <n>] [--time-limit <minutes>] [--paused]
 ouijit automation create "<name>" --trial ...         # a draft and one trial run; nothing is active until the user creates it
 ouijit automation list [--standalone] [--machine <name>]   # → [{id, name, project, folder, state, next, last, needsYou, waitingOn, failingUnseen}]
@@ -758,10 +760,10 @@ ouijit pr draft add $PR --file src/api.ts --line 88 \\
 `;
 
 /**
- * Bash snippet that resolves the real `${binaryName}` binary on PATH while
- * defending against exec'ing back into this wrapper. Shared by the claude,
- * codex, and pi wrappers (all of which install into `~/.config/Ouijit/bin`
- * and shadow a tool of the same name on PATH).
+ * Bash snippet that resolves the agent's real binary on PATH while
+ * defending against exec'ing back into this wrapper. Shared by the agents'
+ * wrappers (all of which install into `~/.config/Ouijit/bin` and shadow a tool
+ * of the same name on PATH).
  *
  * Defines (on success): `WRAPPER_DIR`, `WRAPPER_SELF`, `CLEAN_PATH`, `REAL_BIN`,
  * and re-exports `PATH` with the wrapper dir kept in front so the ouijit CLI
@@ -775,7 +777,8 @@ ouijit pr draft add $PR --file src/api.ts --line 88 \\
  * Comparing candidates by inode (`-ef`) collapses every spelling onto the same
  * identity check.
  */
-function buildWrapperResolver(binaryName: string): string {
+function buildWrapperResolver(id: NamedAgentId): string {
+  const binaryName = NAMED_AGENTS[id].command;
   return [
     'WRAPPER_DIR="$(cd "$(dirname "$0")" && pwd)"',
     'WRAPPER_SELF="$WRAPPER_DIR/$(basename "$0")"',
@@ -1072,13 +1075,9 @@ export const PI_WRAPPER = [
 // dir, since a `plugin` config entry is installed from npm instead. It reads
 // what the wrapper exports, so it is inert in a plain `opencode` run.
 
-/** opencode's global plugin auto-load directory. */
-export function getOpencodePluginDir(): string {
-  return path.join(os.homedir(), '.config', 'opencode', 'plugins');
-}
-
+/** In opencode's global plugin auto-load directory. */
 export function getOpencodePluginPath(): string {
-  return path.join(getOpencodePluginDir(), 'ouijit.ts');
+  return path.join(os.homedir(), '.config', 'opencode', 'plugins', 'ouijit.ts');
 }
 
 export const OPENCODE_PLUGIN = `// Ouijit opencode plugin - reports session status to the terminal and adds
@@ -1257,7 +1256,7 @@ export const OPENCODE_WRAPPER = [
 // need agy here first, and again each time these files change.
 
 /** Where agy loads a user's plugins from. */
-export function getAntigravityPluginDir(): string {
+function getAntigravityPluginDir(): string {
   return path.join(os.homedir(), '.gemini', 'config', 'plugins', 'ouijit');
 }
 
@@ -1318,7 +1317,7 @@ export const AGY_WRAPPER = [
   '#!/bin/bash',
   '# Ouijit agy wrapper - points the Ouijit plugin at the CLI reference and',
   '# ouijit-hook, and keeps the session in a process of its own.',
-  buildWrapperResolver('agy'),
+  buildWrapperResolver('antigravity'),
   '',
   '# agy subcommands do not start a session here.',
   'for arg in "$@"; do',
@@ -1361,10 +1360,29 @@ export const AGY_WRAPPER = [
   '',
 ].join('\n');
 
+/** What Ouijit adds to each agent run in a terminal: the wrapper ahead of it on PATH, and any files it then loads. */
+const TERMINAL_INTEGRATIONS: Record<
+  NamedAgentId,
+  { wrapper: string; loads?: { path: () => string; content: string }[] }
+> = {
+  claude: { wrapper: CLAUDE_WRAPPER },
+  codex: { wrapper: CODEX_WRAPPER },
+  // Outside bin/, which is on PATH, and outside where pi looks for extensions, so a plain `pi` never loads it.
+  pi: { wrapper: PI_WRAPPER, loads: [{ path: getPiExtensionPath, content: PI_EXTENSION }] },
+  opencode: { wrapper: OPENCODE_WRAPPER, loads: [{ path: getOpencodePluginPath, content: OPENCODE_PLUGIN }] },
+  antigravity: {
+    wrapper: AGY_WRAPPER,
+    loads: Object.entries(ANTIGRAVITY_PLUGIN).map(([name, content]) => ({
+      path: () => path.join(getAntigravityPluginDir(), name),
+      content,
+    })),
+  },
+};
+
 /**
- * Install the ouijit-hook helper script and claude wrapper into
- * ~/.config/Ouijit/bin/. The wrapper injects hooks via --settings
- * at invocation time so we never touch ~/.claude/settings.json.
+ * Install the ouijit-hook helper script and the agents' wrappers into
+ * ~/.config/Ouijit/bin/. The wrappers inject hooks at invocation time so we
+ * never touch the agents' own settings.
  */
 export function installWrapper(): void {
   try {
@@ -1386,28 +1404,13 @@ export function installWrapper(): void {
     // panels are opened by the user now, never pushed by an agent's writes.
     fs.rmSync(path.join(binDir, 'ouijit-plan-hook'), { force: true });
 
-    // Write claude wrapper script (shadows `claude` to inject --settings)
-    fs.writeFileSync(path.join(binDir, 'claude'), CLAUDE_WRAPPER, { mode: 0o755 });
-
-    // Write codex wrapper script (shadows `codex` to inject -c config overrides)
-    fs.writeFileSync(path.join(binDir, 'codex'), CODEX_WRAPPER, { mode: 0o755 });
-
-    // Write pi wrapper and the extension it loads via --extension. The
-    // extension lives outside bin/ (not on PATH) and outside Pi's
-    // auto-discovery roots (no effect on un-wrapped `pi` invocations).
-    fs.writeFileSync(path.join(binDir, 'pi'), PI_WRAPPER, { mode: 0o755 });
-    const piExtPath = getPiExtensionPath();
-    fs.mkdirSync(path.dirname(piExtPath), { recursive: true });
-    fs.writeFileSync(piExtPath, PI_EXTENSION, { mode: 0o644 });
-
-    fs.writeFileSync(path.join(binDir, 'opencode'), OPENCODE_WRAPPER, { mode: 0o755 });
-    fs.mkdirSync(getOpencodePluginDir(), { recursive: true });
-    fs.writeFileSync(getOpencodePluginPath(), OPENCODE_PLUGIN, { mode: 0o644 });
-
-    fs.writeFileSync(path.join(binDir, 'agy'), AGY_WRAPPER, { mode: 0o755 });
-    fs.mkdirSync(getAntigravityPluginDir(), { recursive: true });
-    for (const [name, content] of Object.entries(ANTIGRAVITY_PLUGIN)) {
-      fs.writeFileSync(path.join(getAntigravityPluginDir(), name), content, { mode: 0o644 });
+    for (const id of NAMED_AGENT_IDS) {
+      const { wrapper, loads = [] } = TERMINAL_INTEGRATIONS[id];
+      fs.writeFileSync(path.join(binDir, NAMED_AGENTS[id].command), wrapper, { mode: 0o755 });
+      for (const file of loads) {
+        fs.mkdirSync(path.dirname(file.path()), { recursive: true });
+        fs.writeFileSync(file.path(), file.content, { mode: 0o644 });
+      }
     }
 
     // Write per-shell integration scripts (re-fix PATH after shell init,

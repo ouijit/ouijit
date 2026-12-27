@@ -61,7 +61,7 @@ export function cycles(graph) {
  */
 export function acrossAgents(graph, src) {
   const agents = path.join(src, 'agents') + path.sep;
-  const open = new Set(['index.ts', 'model.ts'].map((name) => agents + name));
+  const open = new Set(['index.ts', 'model.ts', 'registry.ts'].map((name) => agents + name));
   return [...graph].flatMap(([file, targets]) =>
     targets
       .filter((target) => file.startsWith(agents) !== target.startsWith(agents) && !open.has(target))

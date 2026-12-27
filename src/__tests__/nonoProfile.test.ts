@@ -4,12 +4,8 @@ import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
 
-import {
-  ensureAntigravityProfile,
-  ensureUnionProfile,
-  installUnionProfile,
-  missingPacks,
-} from '../sandbox/nono/profile';
+import { NAMED_AGENTS } from '../agents/registry';
+import { ensureAgentProfile, ensureUnionProfile, installUnionProfile, missingPacks } from '../sandbox/nono/profile';
 import { getNonoProfile, setNonoProfile } from '../sandbox/nono/config';
 import { _resetCacheForTesting } from '../db';
 
@@ -28,8 +24,12 @@ vi.mock('../paths', () => ({
   resolveBundledResourceDir: (...segments: string[]) => resolveBundledResourceDir(...segments),
 }));
 
-const PACKS = ['nolabs-ai/claude', 'nolabs-ai/codex', 'nolabs-ai/opencode', 'nolabs-ai/pi'] as const;
-const ANTIGRAVITY = 'nolabs-ai/antigravity';
+const PACKS = Object.values(NAMED_AGENTS)
+  .map((agent) => agent.sandbox)
+  .filter((sandbox) => sandbox.inSharedProfile)
+  .map((sandbox) => sandbox.pack)
+  .sort();
+const ANTIGRAVITY = NAMED_AGENTS.antigravity.sandbox.pack;
 const NONO = '/opt/bin/nono';
 
 let configBase: string; // stands in for $XDG_CONFIG_HOME
@@ -111,7 +111,7 @@ test('a pack a profile inherits is missed at whatever depth, and Ouijit puts its
 
 test("Antigravity's pack goes in a profile of its own, never in the one every sandbox runs under", async () => {
   await writeBundledFixture();
-  const [name] = await Promise.all([ensureAntigravityProfile(NONO), ensureUnionProfile(NONO)]);
+  const [name] = await Promise.all([ensureAgentProfile(NONO, 'antigravity'), ensureUnionProfile(NONO)]);
   const profile = async (of: string) =>
     JSON.parse(await fs.readFile(path.join(configBase, 'nono', 'profiles', `${of}.json`), 'utf8')) as {
       extends: string[];

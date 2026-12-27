@@ -33,9 +33,9 @@ import { getCliReferencePath } from '../../../cliReferencePath';
 import { getDriver } from '../../../chat/drivers';
 import { _resetCacheForTesting, deleteGlobalSetting, getChatRepo, setGlobalSetting } from '../../../db';
 import { loadCassette, loadCassettes, recording, recordingSpawn, replayingSpawn, cassettePath } from './cassette';
+import { NAMED_AGENT_IDS, NAMED_AGENTS } from '../../../agents/registry';
 import { writeFakeExecutable } from '../../fakeExecutable';
 
-const AGENTS = ['claude', 'codex', 'pi', 'opencode'] as const;
 const cassetteName = (agent: ChatAgentId) => `home-chat-${agent}`;
 const timeout = recording ? 240_000 : 20_000;
 const originalPath = process.env.PATH;
@@ -46,10 +46,10 @@ beforeAll(() => {
   fs.writeFileSync(getCliReferencePath(), CLI_REFERENCE);
   if (recording) return;
   const fakeBin = fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-agents-'));
-  for (const agent of AGENTS) {
+  for (const agent of NAMED_AGENT_IDS) {
     if (!fs.existsSync(cassettePath(cassetteName(agent)))) continue;
     const { version } = loadCassette(cassetteName(agent));
-    writeFakeExecutable(path.join(fakeBin, agent), `#!/bin/sh\necho "${version ?? '99.0.0'}"\n`);
+    writeFakeExecutable(path.join(fakeBin, NAMED_AGENTS[agent].command), `#!/bin/sh\necho "${version ?? '99.0.0'}"\n`);
   }
   process.env.PATH = `${fakeBin}:${originalPath}`;
   process.env.CLAUDE_CONFIG_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-claude-'));
@@ -100,7 +100,7 @@ const heard = (count: number) => (s: ChatSnapshot) =>
 
 let installed = false;
 
-describe.each(AGENTS)('the app-wide chat on %s', (agent) => {
+describe.each(NAMED_AGENT_IDS)('the app-wide chat on %s', (agent) => {
   const name = cassetteName(agent);
   test.skipIf(!recording && !fs.existsSync(cassettePath(name)))(
     'runs under its settings, hears about a worker, and restarts on the same conversation',

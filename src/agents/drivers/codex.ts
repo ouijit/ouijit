@@ -645,7 +645,6 @@ function decision(answer: ChatAnswer): string {
 export function codexDriver(client: AgentClient): AgentDriver {
   return {
     id: 'codex',
-    label: 'Codex',
 
     oneShot(prompt) {
       const binary = resolveAgentBinary('codex', client);

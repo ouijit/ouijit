@@ -48,11 +48,11 @@ else
   echo "nono v${NONO_VERSION} installed to $DEST/nono"
 fi
 
-# Vendor the agent packs the union profile inherits (claude, codex, opencode,
-# pi), and the one an Antigravity launch adds, so the first sandboxed launch needs no network. The `packages/` tree is
-# bundled together with its `lockfile.json`: nono verifies every pack against
-# the lockfile on each real `nono run` (artifact digests + the Sigstore trust
-# bundle, all offline), and a pack directory with no lockfile entry is a hard
+# Vendor every agent's nono pack (src/agents/registry.ts) so the first
+# sandboxed launch needs no network. The `packages/` tree is bundled together
+# with its `lockfile.json`: nono verifies every pack against the lockfile on
+# each real `nono run` (artifact digests + the Sigstore trust bundle, all
+# offline), and a pack directory with no lockfile entry is a hard
 # error. The app installs each pack as a matched pair — directory plus its
 # vendored lockfile entry. Packs are platform-independent JSON, so one
 # vendored copy is valid on every OS. See src/sandbox/nono/profile.ts.
@@ -65,10 +65,19 @@ fi
 # copy-install performs no wiring, and the record would otherwise bake this
 # machine's paths into every install.
 SHARE="$RESOURCES/share"
-PACKS_DIR="$SHARE/nono/packages/nolabs-ai"
+PACKS_DIR="$SHARE/nono/packages"
 LOCKFILE="$SHARE/nono/packages/lockfile.json"
-PACKS="claude codex opencode pi antigravity"
-if [ -f "$LOCKFILE" ] && [ -d "$PACKS_DIR/claude" ] && [ -d "$PACKS_DIR/codex" ] && [ -d "$PACKS_DIR/opencode" ] && [ -d "$PACKS_DIR/pi" ] && [ -d "$PACKS_DIR/antigravity" ]; then
+PACKS="$(cd "$(dirname "$0")" && node --input-type=module -e "
+import { NAMED_AGENTS } from './agents.mjs';
+console.log(Object.values(NAMED_AGENTS).map(({ sandbox }) => sandbox.pack).join(' '));
+")"
+vendored() {
+  [ -f "$LOCKFILE" ] || return 1
+  for pack in $PACKS; do
+    [ -d "$PACKS_DIR/$pack" ] || return 1
+  done
+}
+if vendored; then
   echo "nono agent packs already vendored"
 else
   echo "Vendoring nono agent packs into $SHARE/nono/packages..."
@@ -77,13 +86,14 @@ else
   PACKS_TMP="$(mktemp -d)"
   trap 'rm -rf "$PACKS_TMP"' EXIT
   for pack in $PACKS; do
-    if env -u XDG_CONFIG_HOME HOME="$PACKS_TMP" "$DEST/nono" pull "nolabs-ai/$pack" --silent; then
+    if env -u XDG_CONFIG_HOME HOME="$PACKS_TMP" "$DEST/nono" pull "$pack" --silent; then
       # Replace, don't merge: cp -R into an existing dir keeps files deleted
       # upstream, leaving the vendored tree out of sync with the lockfile.
       rm -rf "$PACKS_DIR/$pack"
-      cp -R "$PACKS_TMP/.config/nono/packages/nolabs-ai/$pack" "$PACKS_DIR/"
+      mkdir -p "$(dirname "$PACKS_DIR/$pack")"
+      cp -R "$PACKS_TMP/.config/nono/packages/$pack" "$PACKS_DIR/$pack"
     else
-      echo "Warning: failed to vendor nolabs-ai/$pack; first launch will pull it at runtime"
+      echo "Warning: failed to vendor $pack; first launch will pull it at runtime"
     fi
   done
   TMP_LOCKFILE="$PACKS_TMP/.config/nono/packages/lockfile.json"

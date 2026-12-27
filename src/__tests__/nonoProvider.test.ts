@@ -37,7 +37,7 @@ vi.mock('../sandbox/nono/profile', () => ({
   ensureUnionProfile: () => ensureUnionProfile(),
   missingPacks: (profile: string) => missingPacks(profile),
   ensureHooksGuardProfile: (checkout: string) => ensureHooksGuardProfile(checkout),
-  ensureAntigravityProfile: () => Promise.resolve('ouijit-antigravity'),
+  ensureAgentProfile: (_nono: string, id: string) => Promise.resolve(`ouijit-${id}`),
   ensureOuidGuardProfile: () => Promise.resolve('ouijit-ouid-guard-test'),
 }));
 vi.mock('../paths', async (importOriginal) => ({

@@ -25,7 +25,7 @@ Free and open source under AGPL-3.0. No account, no sign-in, no telemetry. Every
 
 ## Chat
 
-Describe the work in the main chat and it splits it into tasks across your projects, starts them, and follows each one: it hears when one finishes a turn, waits on an approval, changes column or has a hook fail. Tasks open as chats too, with Claude Code, Codex, Pi, OpenCode or any ACP agent, and a project can have a chat of its own. The main chat runs on the host, in the sandbox, or under a launcher of your own.
+Describe the work in the main chat and it splits it into tasks across your projects, starts them, and follows each one: it hears when one finishes a turn, waits on an approval, changes column or has a hook fail. Tasks open as chats too, with Claude Code, Codex, Pi, OpenCode, Antigravity or any ACP agent, and a project can have a chat of its own. The main chat runs on the host, in the sandbox, or under a launcher of your own.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="website/public/assets/screenshots/task-ask-dark.png">

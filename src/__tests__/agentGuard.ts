@@ -1,9 +1,10 @@
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { NAMED_AGENTS, type NamedAgentId } from '../agents/registry';
 import { writeFakeExecutable } from './fakeExecutable';
 
-export const AGENT_BINARIES = ['claude', 'codex', 'pi', 'opencode', 'agy'];
+export const AGENT_BINARIES = Object.values(NAMED_AGENTS).map((agent) => agent.command);
 
 export function realAgentMessage(binary: string): string {
   return `test reached the real ${binary} CLI; use a fake`;
@@ -23,15 +24,16 @@ process.chdir(home);
 
 // Recording a cassette is the one run that means to reach the real agents, signed
 // in as the user is, so their own config is linked into the test home.
-const AGENT_CONFIG = [
-  'Library/Keychains',
-  '.codex/auth.json',
-  '.pi/agent/auth.json',
-  '.local/share/opencode/auth.json',
-  '.gemini/antigravity-unified-session',
-];
+export const AGENT_LOGINS: Record<NamedAgentId, string> = {
+  claude: 'Library/Keychains',
+  codex: '.codex/auth.json',
+  pi: '.pi/agent/auth.json',
+  opencode: '.local/share/opencode/auth.json',
+  // Empty: it says to look in the Keychain, which claude's entry links in.
+  antigravity: '.gemini/antigravity-unified-session',
+};
 if (process.env.RECORD_CASSETTES === '1') {
-  for (const entry of AGENT_CONFIG) {
+  for (const entry of Object.values(AGENT_LOGINS)) {
     const real = path.join(os.homedir(), entry);
     if (!fs.existsSync(real)) continue;
     fs.mkdirSync(path.dirname(path.join(home, entry)), { recursive: true });

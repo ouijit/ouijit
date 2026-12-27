@@ -26,7 +26,8 @@ import { onResync } from '../../services/serverResync';
 import { useAppStore } from '../../stores/appStore';
 import { chatTrashed, confirmChatTrash, startHomeChat } from './homeChatActions';
 import { UNTITLED_CHAT, taskChatAgent, titleFromMessage, type ChatHookType } from '../../chat/preferences';
-import { AGENT_TERMINAL_COMMANDS, stillWorking } from '../../chat/model';
+import { namedAgent } from '../../agents/registry';
+import { stillWorking } from '../../chat/model';
 import type {
   ChatAgentId,
   ChatAttachment,
@@ -477,7 +478,7 @@ export async function sendChat(
  */
 export async function openAgentTerminal(id: string): Promise<void> {
   const term = terminalInstances.get(id);
-  const command = term?.chatAgent ? AGENT_TERMINAL_COMMANDS[term.chatAgent] : undefined;
+  const command = term?.chatAgent ? namedAgent(term.chatAgent)?.command : undefined;
   if (!term || !command) return;
   await addProjectTerminal(
     term.projectPath,

@@ -9,13 +9,13 @@ import { getNonoPath, isNonoInstalled, checkPlatformSupport } from './binary';
 import { sandboxGitGrants } from '../gitDir';
 import { getNonoProfile } from './config';
 import {
-  ensureAntigravityProfile,
+  ensureAgentProfile,
   ensureHooksGuardProfile,
   ensureOuidGuardProfile,
   ensureUnionProfile,
   missingPacks,
 } from './profile';
-import { runsAntigravity } from './antigravity';
+import { agentsNeedingOwnProfile } from './launchedAgents';
 import { sandboxCacheEnv } from './cacheEnv';
 import { buildNonoLaunch } from './argv';
 import { sandboxCacheDir } from '../cacheDir';
@@ -88,7 +88,9 @@ export const nonoProvider: SandboxProvider = {
     const guards = seatbelt ? [await ensureOuidGuardProfile()] : [];
     if (seatbelt && checkout && existsSync(path.join(checkout, '.git', 'hooks')))
       guards.push(await ensureHooksGuardProfile(checkout));
-    const agents = runsAntigravity(launch) ? [await ensureAntigravityProfile(getNonoPath())] : [];
+    const agents = await Promise.all(
+      agentsNeedingOwnProfile(launch).map((id) => ensureAgentProfile(getNonoPath(), id)),
+    );
     const holdsOuid = (dir: string) => `${getOuidDir()}${path.sep}`.startsWith(path.join(dir, path.sep));
 
     nonoLog.info('wrapping launch under nono', {

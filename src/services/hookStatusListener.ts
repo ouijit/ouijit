@@ -1,8 +1,7 @@
 import { terminalInstances } from '../components/terminal/terminalRegistry';
 
 /**
- * Route agent hook status (claude / codex / pi / opencode / agy) to the terminal it
- * names.
+ * Route agent hook status to the terminal it names.
  *
  * Install once for the life of the renderer: a push arriving while the
  * installing component is unmounted is gone, and no view is mounted for the

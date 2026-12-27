@@ -4,12 +4,12 @@ import Docs from '../../layouts/Docs.astro';
 <Docs slug="harnesses">
   <h1>Supported agents</h1>
   <p class="lead">
-    Claude Code, Codex, Pi, and OpenCode get live status indicators and learn the <code>ouijit</code> CLI
+    Claude Code, Codex, Pi, OpenCode, and Antigravity get live status indicators and learn the <code>ouijit</code> CLI
     automatically. No configuration required.
   </p>
 
   <h2>What you get</h2>
-  <p>Run <code>claude</code>, <code>codex</code>, <code>pi</code>, or <code>opencode</code> in any Ouijit terminal and two things happen:</p>
+  <p>Run <code>claude</code>, <code>codex</code>, <code>pi</code>, <code>opencode</code>, or <code>agy</code> in any Ouijit terminal and two things happen:</p>
   <ul>
     <li>
       <strong>Live status</strong>. The terminal card shows whether the agent is thinking or idle, visible
@@ -27,7 +27,11 @@ import Docs from '../../layouts/Docs.astro';
   </p>
   <p>
     OpenCode 2 runs on a private server in each Ouijit terminal instead of the shared background service,
-    so its session ends when you close the terminal.
+    so its session ends when you close the terminal. Antigravity runs the same way.
+  </p>
+  <p>
+    Ouijit keeps a plugin for Antigravity in <code>~/.gemini/config/plugins/ouijit</code>. It does nothing outside
+    Ouijit's terminals.
   </p>
 
   <h2>Notifications</h2>
