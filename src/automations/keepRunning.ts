@@ -4,6 +4,7 @@ import { automationKey } from '../chat/preferences';
 import { wakeFollower } from '../chat/wake';
 import { getAutomationRepo } from '../db';
 import { getLogger } from '../logger';
+import { sandboxForCommand } from '../sandbox/agentAccess';
 import { hostEnv, ouijitSessionEnv, sandboxLaunch } from '../sessionEnv';
 import type { AutomationDefinition } from './definition';
 import { listDefinitions, readDefinition } from './folder';
@@ -96,7 +97,8 @@ async function launch(entry: Kept): Promise<void> {
   if (entry.stopped) return;
   try {
     const def = requireDefinition(entry.id);
-    const sandbox = await sandboxSpec(def);
+    const spec = await sandboxSpec(def);
+    const sandbox = spec && sandboxForCommand(spec, entry.command);
     const base = await hostEnv(sandbox);
     revokeToken(tokenId(entry.id));
     const token = issueToken(tokenId(entry.id), sandbox ? 'sandbox' : 'host');

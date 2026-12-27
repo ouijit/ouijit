@@ -153,9 +153,9 @@ while (d := s.recv(65536)): sys.stdout.buffer.write(d); sys.stdout.buffer.flush(
     outside the repository, where a sandboxed agent cannot edit its own permissions.
   </p>
   <p>
-    Antigravity's profile can read everything in <code>~/.gemini</code>, including Gemini CLI's login, so
-    an Antigravity chat, a saved hook or script that runs <code>agy</code>, and
-    <code>ouijit sandbox -- agy</code> are what get it.
+    Antigravity's profile can read everything in <code>~/.gemini</code>, including Gemini CLI's login, so only
+    an Antigravity chat, or a command you start that runs <code>agy</code>, gets it. What another sandboxed agent
+    starts does not.
   </p>
   <p>
     A profile can extend nono's other agent packs. If it names one you don't have, on macOS the terminal doesn't start

@@ -97,7 +97,8 @@ afterAll(async () => {
 describe('a panel a sandboxed terminal adds', () => {
   test('runs in its own sandbox or opens its own machine at once, and waits for the user for anything else', async () => {
     const token = issueToken(sandboxed, 'sandbox');
-    const ownSandbox = { provider: 'custom', settings: repo };
+    // Settled at what the caller has, so a command naming another agent gets nothing of that agent's.
+    const ownSandbox = { provider: 'custom', settings: repo, agents: [] };
 
     // A runner runs in the caller's sandbox, over the project's host default.
     expect((await add(token, sandboxed, 'runner', { script: 'Dev' })).status).toBe(200);
@@ -178,7 +179,8 @@ describe('a panel a sandboxed terminal adds', () => {
 
 describe('a shell beside a terminal', () => {
   test('from a sandbox opens in that sandbox, or anywhere else once the user approves, and a sandbox reaches only the terminals in its own', async () => {
-    const ownSandbox = { provider: 'custom', settings: repo };
+    // Settled at what the caller has, so a command naming another agent gets nothing of that agent's.
+    const ownSandbox = { provider: 'custom', settings: repo, agents: [] };
     const token = issueToken(sandboxed, 'sandbox');
     expect((await add(token, sandboxed, 'runner', { shell: true })).status).toBe(200);
     expect(panelOps()).toMatchObject([{ action: 'add', kind: 'runner', shell: true, sandbox: ownSandbox }]);

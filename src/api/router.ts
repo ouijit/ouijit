@@ -518,7 +518,8 @@ const MAX_ASK_MESSAGE = 200;
 /** A sandboxed caller's own sandbox, which everything it starts runs in. */
 function callerSandbox(auth: SandboxCaller): SandboxSpec | null {
   if (!auth.sandboxed) return null;
-  return auth.sandbox ?? getSessionSpawnContext(auth.ptyId)?.sandbox ?? null;
+  const sandbox = auth.sandbox ?? getSessionSpawnContext(auth.ptyId)?.sandbox;
+  return sandbox ? { ...sandbox, agents: sandbox.agents ?? [] } : null;
 }
 
 function cliCaller(auth: SandboxCaller): CliCaller {

@@ -6,6 +6,7 @@ import type { AgentClient, AgentDriver, DriverContext, DriverSession, DriverSink
 import type {
   ChatCapabilities,
   ChatNode,
+  ChatCommand,
   ChatOption,
   FileChange,
   NodeStatus,
@@ -236,6 +237,9 @@ class AcpSession implements DriverSession {
   private cwd = '';
   /** The id each setting has in the agent's `configOptions`, for one that lists its settings there. */
   private readonly configIds = new Map<Setting, string>();
+  /** What the user picked, in the order they did, for a cleared chat to keep. */
+  private readonly picked = new Map<Setting, string>();
+  private commands: ChatCommand[] = [];
   /** The instructions as the agent's own `_meta`, sent with each session in place of the tagged preamble. */
   private systemPrompt: Json | undefined;
 
@@ -271,10 +275,11 @@ class AcpSession implements DriverSession {
     this.sink.session({ agentSessionId: this.sessionId });
   }
 
-  private readonly applySettings = (response: Json): void => {
-    this.applyModes(response.modes as Json | undefined);
-    this.applyModels(response.models as Json | undefined);
-    this.applyConfigOptions(response.configOptions);
+  /** Some agents answer `session/load` with null. */
+  private readonly applySettings = (response: Json | null): void => {
+    this.applyModes(response?.modes as Json | undefined);
+    this.applyModels(response?.models as Json | undefined);
+    this.applyConfigOptions(response?.configOptions);
   };
 
   private sessionParams(): Json {
@@ -309,6 +314,8 @@ class AcpSession implements DriverSession {
       ...(found.mode && { mode: found.mode.value, modes: found.mode.options }),
       effort: found.effort?.value,
       efforts: found.effort?.options ?? [],
+      // Sent again because whether `/effort` is among them may have changed.
+      commands: this.commands,
     });
   }
 
@@ -323,6 +330,8 @@ class AcpSession implements DriverSession {
       { sessionId: this.sessionId, configId, value },
       this.applySettings,
     );
+    this.picked.delete(setting);
+    this.picked.set(setting, value);
     return true;
   }
 
@@ -427,18 +436,15 @@ class AcpSession implements DriverSession {
         return;
       case 'available_commands_update': {
         const commands = Array.isArray(update.availableCommands) ? (update.availableCommands as Json[]) : [];
-        this.capabilities = { ...this.capabilities, commands: commands.length > 0 };
-        this.sink.session({
-          capabilities: this.capabilities,
-          commands: commands.map((command) => ({
-            name: String(command.name),
-            description: typeof command.description === 'string' ? command.description : undefined,
-            argumentHint:
-              typeof (command.input as Json | undefined)?.hint === 'string'
-                ? String((command.input as Json).hint)
-                : undefined,
-          })),
-        });
+        this.commands = commands.map((command) => ({
+          name: String(command.name),
+          description: typeof command.description === 'string' ? command.description : undefined,
+          argumentHint:
+            typeof (command.input as Json | undefined)?.hint === 'string'
+              ? String((command.input as Json).hint)
+              : undefined,
+        }));
+        this.sink.session({ commands: this.commands });
         return;
       }
       case 'current_mode_update':
@@ -600,6 +606,11 @@ class AcpSession implements DriverSession {
     this.tools.clear();
     this.sink.reset();
     this.sink.session({ agentSessionId: this.sessionId });
+    for (const [setting, value] of [...this.picked]) {
+      await this.setConfig(setting, value).catch((error) =>
+        this.sink.log('a cleared chat could not keep a setting', { setting, error: String(error) }),
+      );
+    }
   }
 
   async interrupt(): Promise<void> {

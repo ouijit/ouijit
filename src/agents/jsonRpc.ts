@@ -46,8 +46,12 @@ export class JsonRpcPeer {
     return new Promise<T>((resolve, reject) => {
       this.pending.set(id, {
         resolve: (result) => {
-          received?.(result as T);
-          resolve(result as T);
+          try {
+            received?.(result as T);
+            resolve(result as T);
+          } catch (error) {
+            reject(error as Error);
+          }
         },
         reject,
       });

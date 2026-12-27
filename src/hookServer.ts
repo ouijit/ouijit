@@ -1290,7 +1290,8 @@ export const ANTIGRAVITY_PLUGIN: Record<string, string> = {
     'field() { printf "%s" "$input" | sed -n "s/.*\\"$1\\": *\\"\\([^\\"]*\\)\\".*/\\1/p"; }',
     '',
     '# A subagent has a conversation of its own, and ends before the turn does.',
-    'if [ "$(field conversationId)" = "$(field rootConversationId)" ]; then',
+    'root="$(field rootConversationId)"',
+    'if [ -z "$root" ] || [ "$(field conversationId)" = "$root" ]; then',
     '  case "$1" in',
     '    reference)',
     '      if [ -r "$OUIJIT_REFERENCE_FILE" ]; then',
@@ -1338,8 +1339,7 @@ export const AGY_WRAPPER = [
   '}',
   'if [ -n "$NONO_CAP_FILE" ] && ! can_reach_gemini; then',
   '  echo "ouijit: this sandbox was not started for Antigravity, so agy cannot reach its login or conversations." >&2',
-  '  echo "Start it from a chat, or a saved hook or script, run \\`ouijit sandbox -- agy\\` in a terminal on the host, or add" >&2',
-  '  echo "\\"' + NAMED_AGENTS.antigravity.sandbox.pack + '\\" to extends in this project\'s sandbox profile." >&2',
+  '  echo "Start it yourself from a chat, a hook or a script, or run \\`ouijit sandbox -- agy\\` in a terminal on the host." >&2',
   '  exit 1',
   'fi',
   '',
@@ -1386,7 +1386,7 @@ const TERMINAL_INTEGRATIONS: Record<
 /**
  * Install the ouijit-hook helper script and the agents' wrappers into
  * ~/.config/Ouijit/bin/. The wrappers inject hooks at invocation time so we
- * never touch the agents' own settings.
+ * never touch the agents' own settings, only add Antigravity a plugin.
  */
 export function installWrapper(): void {
   try {
