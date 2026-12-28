@@ -516,6 +516,8 @@ offer_path() {
 offer_start() {
   has_terminal && [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] || return 0
   ask "Start $PRODUCT_NAME now?" y || return 0
+  # A terminal that closes with this script would end the app before setsid has detached it.
+  trap '' HUP
   setsid "$COMMAND_TARGET" </dev/null >/dev/null 2>&1 9>&- &
 }
 
