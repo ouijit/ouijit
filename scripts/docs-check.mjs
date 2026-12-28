@@ -123,7 +123,10 @@ const imageRefs = [
   ...docsPages.flatMap((page) =>
     [...page.text.matchAll(/<img[^>]*src="(\/[^"]+)"/g)].map((m) => [`website/public${m[1]}`, page.name]),
   ),
-].filter(([src]) => !/^https?:/.test(src));
+]
+  .filter(([src]) => !/^https?:/.test(src))
+  // GitHub shows an image ending in #gh-light-mode-only or #gh-dark-mode-only in that theme alone.
+  .map(([src, source]) => [src.replace(/#gh-(light|dark)-mode-only$/, ''), source]);
 
 for (const [ref, source] of imageRefs) {
   if (!fs.existsSync(path.join(REPO_ROOT, ref))) fail(`${source} references missing file: ${ref}`);
@@ -175,7 +178,7 @@ for (const [ref, source] of imageRefs) {
   requireVariants(scene, source);
   const other = variantPath(scene, theme === 'light' ? 'dark' : 'light');
   if (source === 'README' && !imageRefs.some(([r, s]) => r === other && s === source)) {
-    fail(`README shows ${ref} without ${other} — use a <picture> with both.`);
+    fail(`README shows ${ref} without ${other} — show each in its theme with #gh-light-mode-only and #gh-dark-mode-only.`);
   }
 }
 
@@ -205,6 +208,9 @@ for (const { name, text } of siteFiles) {
 }
 
 for (const file of fs.readdirSync(path.join(REPO_ROOT, SCREENSHOT_DIR))) {
+  if (!fs.readFileSync(path.join(REPO_ROOT, SCREENSHOT_DIR, file)).includes('iCCP')) {
+    fail(`${SCREENSHOT_DIR}${file} has no color profile, so browsers show its colors wrong — run \`npm run capture\`.`);
+  }
   const variant = file.match(/^(.+)-(light|dark)\.png$/);
   if (!variant) continue;
   const other = variantPath(variant[1], variant[2] === 'light' ? 'dark' : 'light');

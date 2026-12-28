@@ -4,48 +4,62 @@
 <meta charset="utf-8">
 <title>Hook runs · Ouijit</title>
 <style>
+  :root {
+    --text: light-dark(#1d1d1f, #dddee3);
+    --faint: light-dark(#75757d, #6d6f78);
+    --strong: light-dark(#3f3f46, #b9bbc2);
+    --line: light-dark(#0000001a, #ffffff0f);
+    --muted: light-dark(#6e6e76, #83858e);
+  }
   * { margin: 0; box-sizing: border-box; }
   ::-webkit-scrollbar { display: none; }
   body {
     font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
-    background: #0e0f12; color: #dddee3; min-height: 100vh; font-size: 13px; line-height: 16px;
+    background: light-dark(#ffffff, #0e0f12);
+    color: var(--text);
+    min-height: 100vh;
+    font-size: 13px;
+    line-height: 16px;
     -webkit-font-smoothing: antialiased;
   }
   header {
     display: flex; align-items: center; gap: 12px;
-    padding: 10px 20px; border-bottom: 1px solid #ffffff0f;
+    padding: 10px 20px; border-bottom: 1px solid var(--line);
   }
   .mark {
-    width: 20px; height: 20px; border-radius: 5px; background: #2a2c33;
-    color: #e6e7eb; font-size: 11px; font-weight: 700;
+    width: 20px; height: 20px; border-radius: 5px; background: light-dark(#e8e8ed, #2a2c33);
+    color: light-dark(#1d1d1f, #e6e7eb); font-size: 11px; font-weight: 700;
     display: grid; place-items: center;
   }
-  .crumb { color: #83858e; }
-  .crumb b { color: #dddee3; font-weight: 550; }
+  .crumb { color: var(--muted); }
+  .crumb b { color: var(--text); font-weight: 550; }
   main { padding: 22px 20px; }
   .head { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
   h1 { font-size: 18px; font-weight: 600; letter-spacing: -0.01em; }
-  .count { color: #6d6f78; font-size: 13px; }
+  .count { color: var(--faint); font-size: 13px; }
   .bar { display: flex; align-items: center; gap: 6px; margin-bottom: 12px; }
   .chip {
-    padding: 4px 9px; border-radius: 6px; border: 1px solid #ffffff14; background: #131418;
-    color: #b9bbc2; font-size: 12px; white-space: nowrap;
+    padding: 4px 9px;
+    border-radius: 6px;
+    border: 1px solid light-dark(#0000001f, #ffffff14);
+    background: light-dark(#f7f7f9, #131418);
+    color: var(--strong); font-size: 12px; white-space: nowrap;
   }
-  .chip span { color: #6d6f78; }
+  .chip span { color: var(--faint); }
   table { width: 100%; border-collapse: collapse; }
   th {
-    text-align: left; font-weight: 500; font-size: 11.5px; color: #6d6f78;
-    padding: 7px 8px; border-bottom: 1px solid #ffffff0f; white-space: nowrap;
+    text-align: left; font-weight: 500; font-size: 11.5px; color: var(--faint);
+    padding: 7px 8px; border-bottom: 1px solid var(--line); white-space: nowrap;
   }
-  td { padding: 9px 8px; border-bottom: 1px solid #ffffff0a; white-space: nowrap; }
+  td { padding: 9px 8px; border-bottom: 1px solid light-dark(#00000012, #ffffff0a); white-space: nowrap; }
   .num { text-align: right; font-variant-numeric: tabular-nums; }
-  .id { color: #9a9ca4; font-variant-numeric: tabular-nums; }
-  .run { font-family: ui-monospace, Menlo, monospace; font-size: 12px; color: #b9bbc2; }
-  .muted { color: #83858e; }
+  .id { color: light-dark(#61616a, #9a9ca4); font-variant-numeric: tabular-nums; }
+  .run { font-family: ui-monospace, Menlo, monospace; font-size: 12px; color: var(--strong); }
+  .muted { color: var(--muted); }
   .pill { font-size: 11px; font-weight: 550; padding: 2px 7px; border-radius: 99px; }
-  .ok { background: #3fb9501f; color: #7dd68a; }
-  .now { background: #ffffff0f; color: #b9bbc2; }
-  .bad { background: #f0525214; color: #f08a8a; }
+  .ok { background: light-dark(#1a7f371a, #3fb9501f); color: light-dark(#1a7f37, #7dd68a); }
+  .now { background: var(--line); color: var(--strong); }
+  .bad { background: light-dark(#cf222e14, #f0525214); color: light-dark(#cf222e, #f08a8a); }
 </style>
 </head>
 <body>

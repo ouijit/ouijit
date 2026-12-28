@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+import { previewTheme } from '../../theme/themeManager';
 import { renderPlanMarkdown } from '../../utils/renderPlanMarkdown';
 
 // Stub shiki — full grammar loading is irrelevant to the mermaid tests
@@ -143,5 +144,41 @@ describe('renderPlanMarkdown — images', () => {
     expect(src('raw')).toBe(`data:image/png;base64,${btoa('shots/raw html.png')}`);
     expect(src('remote')).toBe('https://example.com/remote.png');
     expect(src('gone')).toBeNull();
+  });
+
+  it("shows only the variant for the app's theme", async () => {
+    const local = (src: string) => `data:image/png;base64,${btoa(src)}`;
+    const loadLocalImage = async (src: string) => (src.includes('missing') ? null : local(src));
+    const md = [
+      '![suffix](light.png#gh-light-mode-only)![suffix](dark.png#gh-dark-mode-only)',
+      '<picture><source media="(prefers-color-scheme: dark)" srcset="dark.png 1x, dark@2x.png 2x"><img src="light.png" alt="local"></picture>',
+      '<picture><source media="(prefers-color-scheme: light)" srcset="https://example.com/light.png"><img src="https://example.com/dark.png" alt="remote"></picture>',
+      '<picture><source media="(prefers-color-scheme: dark)" srcset="missing.png"><img src="light.png" alt="missing"></picture>',
+    ].join('\n\n');
+
+    const shown = async (theme: 'light' | 'dark') => {
+      previewTheme(theme);
+      const container = document.createElement('div');
+      container.innerHTML = await renderPlanMarkdown(md, loadLocalImage);
+      return Array.from(container.querySelectorAll('img'), (img) => {
+        const source = Array.from(img.parentElement!.querySelectorAll('source')).find(
+          (el) => el.getAttribute('media') === '(min-width: 0)' && el.getAttribute('srcset'),
+        );
+        return [img.alt, source?.getAttribute('srcset') ?? img.getAttribute('src')];
+      });
+    };
+
+    expect(await shown('light')).toEqual([
+      ['suffix', local('light.png#gh-light-mode-only')],
+      ['local', local('light.png')],
+      ['remote', 'https://example.com/light.png'],
+      ['missing', local('light.png')],
+    ]);
+    expect(await shown('dark')).toEqual([
+      ['suffix', local('dark.png#gh-dark-mode-only')],
+      ['local', `${local('dark.png')} 1x, ${local('dark@2x.png')} 2x`],
+      ['remote', 'https://example.com/dark.png'],
+      ['missing', local('light.png')],
+    ]);
   });
 });

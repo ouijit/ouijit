@@ -82,28 +82,28 @@ const worktreesPath = path.join(codePath, `${PROJECT_NAME}-worktrees`);
 // wraps and tears.
 const CLAUDE_RULE = '\x1b[38;5;240m' + '─'.repeat(52) + '\x1b[0m\r\n';
 const CLAUDE_SCREEN = [
-  '\x1b[38;5;245m>\x1b[0m \x1b[38;5;252mSplit first-run setup into a stepper with\r\n',
+  '\x1b[38;5;245m>\x1b[0m Split first-run setup into a stepper with\r\n',
   '  saved progress, and move the welcome copy into a\r\n',
   '  reusable intro component so the marketing site\r\n',
-  '  can embed it too.\x1b[0m\r\n',
+  '  can embed it too.\r\n',
   '\r\n',
-  "\x1b[38;5;252m⏺\x1b[0m I'll persist the step in localStorage first, then\r\n",
+  "⏺ I'll persist the step in localStorage first, then\r\n",
   '  lift the welcome copy out into its own component.\r\n',
   '\r\n',
-  '\x1b[38;5;114m⏺\x1b[0m \x1b[1mEdit(src/onboarding/Stepper.tsx)\x1b[0m\r\n',
+  '\x1b[32m⏺\x1b[0m \x1b[1mEdit(src/onboarding/Stepper.tsx)\x1b[0m\r\n',
   '\x1b[38;5;244m  ⎿  Updated src/onboarding/Stepper.tsx with\x1b[0m\r\n',
   '\x1b[38;5;244m     15 additions and 5 removals\x1b[0m\r\n',
   '\r\n',
-  '\x1b[38;5;114m⏺\x1b[0m \x1b[1mBash(npm test -- onboarding)\x1b[0m\r\n',
+  '\x1b[32m⏺\x1b[0m \x1b[1mBash(npm test -- onboarding)\x1b[0m\r\n',
   '\x1b[38;5;244m  ⎿  Tests: 14 passed, 14 total\x1b[0m\r\n',
   '\r\n',
-  '\x1b[38;5;204m✳\x1b[0m Sautéing… \x1b[38;5;244m(47s · ↓ 3.2k tokens)\x1b[0m\r\n',
+  '\x1b[31m✳\x1b[0m Sautéing… \x1b[38;5;244m(47s · ↓ 3.2k tokens)\x1b[0m\r\n',
   '\x1b[38;5;244m  ⎿  Tip: Use /btw to ask a quick side question\x1b[0m\r\n',
   '\r\n',
   CLAUDE_RULE,
-  '\x1b[38;5;252m>\x1b[0m \x1b[7m \x1b[0m\r\n',
+  '> \x1b[7m \x1b[0m\r\n',
   CLAUDE_RULE,
-  '  \x1b[38;5;179m⏵⏵ auto mode on\x1b[0m \x1b[38;5;244m· esc to interrupt\x1b[0m\r\n',
+  '  \x1b[33m⏵⏵ auto mode on\x1b[0m \x1b[38;5;244m· esc to interrupt\x1b[0m\r\n',
 ].join('');
 
 const VITE_SCREEN = [
@@ -124,53 +124,63 @@ const PREVIEW_PAGE = `<!doctype html>
 <meta charset="utf-8">
 <title>Set up Ouijit</title>
 <style>
+  :root {
+    --text: light-dark(#1d1d1f, #dddee3);
+    --faint: light-dark(#75757d, #6d6f78);
+    --soft: light-dark(#61616a, #9a9ca4);
+    --accent: light-dark(#2f6fe0, #5f9bf5);
+    --line: light-dark(#0000001a, #ffffff0f);
+    --muted: light-dark(#6e6e76, #83858e);
+  }
   * { margin: 0; box-sizing: border-box; }
   ::-webkit-scrollbar { display: none; }
   body {
     font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
-    background: #0e0f12; color: #dddee3; min-height: 100vh; font-size: 14px;
+    background: light-dark(#ffffff, #0e0f12); color: var(--text); min-height: 100vh; font-size: 14px;
     -webkit-font-smoothing: antialiased;
   }
   header {
     display: flex; align-items: center; gap: 12px;
-    padding: 10px 20px; border-bottom: 1px solid #ffffff0f; font-size: 13px;
+    padding: 10px 20px; border-bottom: 1px solid var(--line); font-size: 13px;
   }
   .mark {
-    width: 20px; height: 20px; border-radius: 5px; background: #2a2c33;
-    color: #e6e7eb; font-size: 11px; font-weight: 700;
+    width: 20px; height: 20px; border-radius: 5px; background: light-dark(#e8e8ed, #2a2c33);
+    color: light-dark(#1d1d1f, #e6e7eb); font-size: 11px; font-weight: 700;
     display: grid; place-items: center;
   }
-  .crumb { color: #83858e; }
-  .crumb b { color: #dddee3; font-weight: 550; }
+  .crumb { color: var(--muted); }
+  .crumb b { color: var(--text); font-weight: 550; }
   main { max-width: 560px; margin: 0 auto; padding: 40px 24px 24px; }
-  .step { font-size: 12px; color: #83858e; margin-bottom: 6px; }
-  .bar { height: 2px; background: #24262c; border-radius: 1px; margin-bottom: 28px; }
-  .bar i { display: block; height: 2px; width: 66%; background: #5f9bf5; border-radius: 1px; }
+  .step { font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+  .bar { height: 2px; background: light-dark(#e8e8ed, #24262c); border-radius: 1px; margin-bottom: 28px; }
+  .bar i { display: block; height: 2px; width: 66%; background: var(--accent); border-radius: 1px; }
   h1 { font-size: 20px; font-weight: 600; letter-spacing: -0.01em; margin-bottom: 6px; }
-  .sub { color: #9a9ca4; margin-bottom: 28px; line-height: 1.5; }
+  .sub { color: var(--soft); margin-bottom: 28px; line-height: 1.5; }
   .field { margin-bottom: 18px; }
-  label { display: block; font-size: 12px; font-weight: 550; color: #b9bbc2; margin-bottom: 6px; }
+  label { display: block; font-size: 12px; font-weight: 550; color: light-dark(#3f3f46, #b9bbc2); margin-bottom: 6px; }
   input, .select {
     width: 100%; padding: 8px 10px; border-radius: 7px; font-size: 14px;
-    border: 1px solid #ffffff1a; background: #131418; color: #dddee3;
+    border: 1px solid light-dark(#00000026, #ffffff1a);
+    background: light-dark(#f7f7f9, #131418);
+    color: var(--text);
   }
-  .select { display: flex; justify-content: space-between; color: #dddee3; }
-  .select span:last-child { color: #6d6f78; }
-  .hint { font-size: 12px; color: #6d6f78; margin-top: 6px; }
+  .select { display: flex; justify-content: space-between; }
+  .select span:last-child { color: var(--faint); }
+  .hint { font-size: 12px; color: var(--faint); margin-top: 6px; }
   .row {
     display: flex; align-items: center; justify-content: space-between; gap: 16px;
-    padding: 14px 0; margin-top: 6px; border-top: 1px solid #ffffff0f;
+    padding: 14px 0; margin-top: 6px; border-top: 1px solid var(--line);
   }
-  .row p { color: #9a9ca4; font-size: 12px; margin-top: 2px; }
-  .toggle { width: 34px; height: 20px; border-radius: 10px; background: #5f9bf5; position: relative; flex-shrink: 0; }
+  .row p { color: var(--soft); font-size: 12px; margin-top: 2px; }
+  .toggle { width: 34px; height: 20px; border-radius: 10px; background: var(--accent); position: relative; flex-shrink: 0; }
   .toggle i { position: absolute; top: 2px; right: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; }
   .actions { display: flex; justify-content: space-between; align-items: center; margin-top: 30px; }
-  .back { color: #9a9ca4; background: none; border: none; font-size: 14px; }
+  .back { color: var(--soft); background: none; border: none; font-size: 14px; }
   .continue {
     padding: 8px 18px; border: none; border-radius: 7px; font-size: 14px; font-weight: 600;
-    background: #5f9bf5; color: #0b1018;
+    background: var(--accent); color: light-dark(#ffffff, #0b1018);
   }
-  footer { max-width: 560px; margin: 0 auto; padding: 0 24px 32px; font-size: 12px; color: #6d6f78; }
+  footer { max-width: 560px; margin: 0 auto; padding: 0 24px 32px; font-size: 12px; color: var(--faint); }
 </style>
 </head>
 <body>
@@ -222,33 +232,52 @@ const FEED_RULE = '\x1b[38;5;240m' + '─'.repeat(36) + '\x1b[0m\r\n';
 
 // Wrapped to the rule's width for the same reason.
 const FEED_SCREEN = [
-  '\x1b[38;5;245m>\x1b[0m \x1b[38;5;252mAdd an activity feed to the\r\n',
+  '\x1b[38;5;245m>\x1b[0m Add an activity feed to the\r\n',
   '  project page, polling the events\r\n',
-  '  table so it keeps up.\x1b[0m\r\n',
+  '  table so it keeps up.\r\n',
   '\r\n',
-  "\x1b[38;5;252m⏺\x1b[0m I'll add the query first, then\r\n",
+  "⏺ I'll add the query first, then\r\n",
   '  the component, then wire it in.\r\n',
   '\r\n',
-  '\x1b[38;5;114m⏺\x1b[0m \x1b[1mWrite(src/api/activity.ts)\x1b[0m\r\n',
+  '\x1b[32m⏺\x1b[0m \x1b[1mWrite(src/api/activity.ts)\x1b[0m\r\n',
   '\x1b[38;5;244m  ⎿  Wrote 16 lines\x1b[0m\r\n',
   '\r\n',
-  '\x1b[38;5;114m⏺\x1b[0m \x1b[1mEdit(src/project/ProjectPage.tsx)\x1b[0m\r\n',
+  '\x1b[32m⏺\x1b[0m \x1b[1mEdit(src/project/ProjectPage.tsx)\x1b[0m\r\n',
   '\x1b[38;5;244m  ⎿  Updated with 11 additions\x1b[0m\r\n',
   '\r\n',
-  '\x1b[38;5;204m✳\x1b[0m Simmering… \x1b[38;5;244m(1m 12s · ↓ 5.4k tokens)\x1b[0m\r\n',
+  '\x1b[31m✳\x1b[0m Simmering… \x1b[38;5;244m(1m 12s · ↓ 5.4k tokens)\x1b[0m\r\n',
   '\r\n',
   FEED_RULE,
-  '\x1b[38;5;252m>\x1b[0m \x1b[7m \x1b[0m\r\n',
+  '> \x1b[7m \x1b[0m\r\n',
   FEED_RULE,
-  '  \x1b[38;5;179m⏵⏵ auto mode on\x1b[0m \x1b[38;5;244m· esc to interrupt\x1b[0m\r\n',
+  '  \x1b[33m⏵⏵ auto mode on\x1b[0m \x1b[38;5;244m· esc to interrupt\x1b[0m\r\n',
 ].join('');
 
+// A webview's prefers-color-scheme is the computer's, not the theme being captured,
+// and its page stays open from one theme's shot to the next.
+const FOLLOW_THEME = `<script>
+  new EventSource('/theme').onmessage = (e) => (document.documentElement.style.colorScheme = e.data);
+</script>`;
+
 function startPreviewServer(port) {
+  let theme;
+  const pages = new Set();
   return new Promise((resolve) => {
     const server = http.createServer((req, res) => {
+      if (req.url === '/theme') {
+        res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+        res.write(`data: ${theme}\n\n`);
+        pages.add(res);
+        res.on('close', () => pages.delete(res));
+        return;
+      }
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-      res.end(req.url?.startsWith('/hook-runs') ? HOOK_RUNS_PAGE : PREVIEW_PAGE);
+      res.end((req.url?.startsWith('/hook-runs') ? HOOK_RUNS_PAGE : PREVIEW_PAGE) + FOLLOW_THEME);
     });
+    server.showTheme = (next) => {
+      theme = next;
+      for (const page of pages) page.write(`data: ${theme}\n\n`);
+    };
     // The preferred port matches the seeded vite screen's printed URL; when
     // something real is already listening there, any free port still works.
     server.once('error', () => server.listen(0, '127.0.0.1', () => resolve(server)));
@@ -1162,7 +1191,10 @@ async function main() {
   const child = spawn(
     launchableElectron() ?? String(require('electron')),
     [
-      ...(NATIVE ? [] : ['-r', path.join(REPO_ROOT, 'e2e', 'silent.cjs')]),
+      // The color profile is the one encodePng writes, whichever display this computer has.
+      ...(NATIVE
+        ? []
+        : ['-r', path.join(REPO_ROOT, 'e2e', 'silent.cjs'), '--force-color-profile=display-p3-d65']),
       MAIN,
       '--no-sandbox',
       '--use-mock-keychain',
@@ -1273,6 +1305,7 @@ async function main() {
       for (const theme of SCENE_THEMES) {
         const file = `${scene.file}-${theme}${SCALE === 2 ? '' : `@${SCALE}x`}.png`;
         console.log(`→ ${file}`);
+        previewServer.showTheme(theme);
         await capture({ ...payload, theme }, path.join(OUT_DIR, file), scene.settleMs);
       }
     }
