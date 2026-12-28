@@ -205,6 +205,9 @@ for (const { name, text } of siteFiles) {
 }
 
 for (const file of fs.readdirSync(path.join(REPO_ROOT, SCREENSHOT_DIR))) {
+  if (!fs.readFileSync(path.join(REPO_ROOT, SCREENSHOT_DIR, file)).includes('iCCP')) {
+    fail(`${SCREENSHOT_DIR}${file} has no color profile, so browsers show its colors wrong — run \`npm run capture\`.`);
+  }
   const variant = file.match(/^(.+)-(light|dark)\.png$/);
   if (!variant) continue;
   const other = variantPath(variant[1], variant[2] === 'light' ? 'dark' : 'light');

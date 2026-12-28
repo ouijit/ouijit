@@ -1191,7 +1191,10 @@ async function main() {
   const child = spawn(
     launchableElectron() ?? String(require('electron')),
     [
-      ...(NATIVE ? [] : ['-r', path.join(REPO_ROOT, 'e2e', 'silent.cjs')]),
+      // The color profile is the one encodePng writes, whichever display this computer has.
+      ...(NATIVE
+        ? []
+        : ['-r', path.join(REPO_ROOT, 'e2e', 'silent.cjs'), '--force-color-profile=display-p3-d65']),
       MAIN,
       '--no-sandbox',
       '--use-mock-keychain',
