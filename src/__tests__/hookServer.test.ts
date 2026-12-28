@@ -3,8 +3,9 @@ import * as http from 'node:http';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as os from 'node:os';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFile, execFileSync, spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
+import { promisify } from 'node:util';
 import { transformSync } from 'esbuild';
 
 import {
@@ -60,8 +61,10 @@ vi.mock('../paths', async (importOriginal) => ({
     _testBundle && fs.existsSync(path.join(_testBundle, name)) ? path.join(_testBundle, name) : name,
 }));
 
+let _testTerminal: { projectPath: string; worktreePath?: string } | null = null;
 vi.mock('../ptyManager', () => ({
   isPtyActive: () => true,
+  getPtySpawnContext: () => _testTerminal,
 }));
 
 // ── Test helpers ─────────────────────────────────────────────────────
@@ -1690,6 +1693,7 @@ describe('Antigravity in a terminal', () => {
   });
   afterEach(() => {
     _testHomedir = '';
+    _testTerminal = null;
     fs.rmSync(root, { recursive: true, force: true });
   });
 
@@ -1728,6 +1732,65 @@ describe('Antigravity in a terminal', () => {
     expect(run(['-c'], { STUB_HELP: 'Usage of agy:' }).argv).toEqual(['-c']);
     expect(run([], { OUIJIT_API_URL: '' })).toMatchObject({ argv: ['--no-server'], hook: '' });
     expect(run(['login', '--status'])).toMatchObject({ argv: ['login', '--status'], hook: '', reference: '' });
+  });
+
+  test("starts with its terminal's own folder trusted, and leaves the rest of agy's settings alone", async () => {
+    await startHookServer();
+    const worktree = path.join(root, 'a "quoted" \\ worktree');
+    fs.mkdirSync(path.join(worktree, 'src'), { recursive: true });
+    _testTerminal = { projectPath: root, worktreePath: worktree };
+    const token = issueToken('pty-agy', 'sandbox');
+    const start = (cwd: string, args: string[] = []) =>
+      promisify(execFile)(path.join(root, 'wrapper', 'agy'), args, {
+        cwd,
+        env: {
+          PATH: `${root}/stub:/usr/bin:/bin`,
+          HOME: root,
+          PWD: cwd,
+          STUB_HELP: '',
+          OUIJIT_API_URL: `http://127.0.0.1:${getApiPort()}`,
+          OUIJIT_API_TOKEN: token,
+          OUIJIT_SESSION_ID: 'pty-agy',
+        },
+      });
+
+    const dir = path.join(tmpHome, '.gemini', 'antigravity-cli');
+    const file = path.join(dir, 'settings.json');
+    expect((await start(worktree)).stdout).toContain('HOOK:');
+    expect(fs.existsSync(dir)).toBe(false);
+
+    const before = { other: { kept: true }, trustedWorkspaces: ['/elsewhere'] };
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(file, JSON.stringify(before), { mode: 0o600 });
+    for (const [cwd, args] of [
+      [root, []],
+      [path.join(worktree, 'src'), []],
+      [worktree, ['-p', 'hi']],
+    ] as const)
+      await start(cwd, [...args]);
+    expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toEqual(before);
+
+    await start(worktree);
+    await start(worktree);
+    expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toEqual({
+      ...before,
+      trustedWorkspaces: ['/elsewhere', worktree],
+    });
+    expect(fs.statSync(file).mode & 0o777).toBe(0o600);
+    expect(fs.readdirSync(dir)).toEqual(['settings.json']);
+
+    // A sandbox can put a link here, and Ouijit writes from outside it.
+    const outside = path.join(root, 'outside.json');
+    fs.writeFileSync(outside, '{}');
+    fs.rmSync(file);
+    fs.symlinkSync(outside, file);
+    await start(worktree);
+    expect(fs.readFileSync(outside, 'utf8')).toBe('{}');
+    fs.rmSync(file);
+
+    fs.writeFileSync(file, '{ not json');
+    expect((await start(worktree)).stdout).toContain('HOOK:');
+    expect(fs.readFileSync(file, 'utf8')).toBe('{ not json');
   });
 
   test('in a sandbox that was not started for it, it says how to start one that is', () => {

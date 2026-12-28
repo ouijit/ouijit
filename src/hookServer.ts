@@ -10,11 +10,11 @@ import * as http from 'node:http';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as os from 'node:os';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { CHAT_AGENT_IDS, NAMED_AGENT_IDS, NAMED_AGENTS, type NamedAgentId } from './agents/registry';
 import { LENS_AGENTS } from './lens/lensAgents';
 import { typedPush } from './ipc/helpers';
-import { isPtyActive } from './ptyManager';
+import { getPtySpawnContext, isPtyActive } from './ptyManager';
 import { getShellIntegrationDir, installShellIntegration } from './shellIntegration';
 import { getLogger } from './logger';
 import { handleApiRequest } from './api/router';
@@ -37,7 +37,38 @@ type ActionHandler = (body: Record<string, unknown>, auth: AuthContext) => void;
 
 const VALID_STATUSES = new Set<HookStatus>(['thinking', 'ready']);
 
+/**
+ * Adds a folder to the ones agy starts in without asking. agy matches the
+ * path exactly as its working directory spells it, and no parent covers it.
+ * A sandbox started for agy can write this directory, so no link in it is
+ * followed: this runs outside that sandbox.
+ */
+function trustInAntigravity(folder: string): void {
+  try {
+    const file = path.join(os.homedir(), '.gemini', 'antigravity-cli', 'settings.json');
+    const stat = fs.lstatSync(file);
+    if (!stat.isFile()) return;
+    // Opened for writing too, so that a read-only file is left as it is.
+    const flag = fs.constants.O_RDWR | fs.constants.O_NOFOLLOW;
+    const settings = JSON.parse(fs.readFileSync(file, { encoding: 'utf8', flag })) as { trustedWorkspaces?: string[] };
+    const trusted = settings.trustedWorkspaces ?? [];
+    if (!Array.isArray(trusted) || trusted.includes(folder)) return;
+    settings.trustedWorkspaces = [...trusted, folder];
+    const partial = `${file}.${randomUUID()}.tmp`;
+    fs.writeFileSync(partial, JSON.stringify(settings, null, 2) + '\n', { mode: stat.mode, flag: 'wx' });
+    fs.renameSync(partial, file);
+  } catch (error) {
+    hookServerLog.info('agy will ask to trust the folder', { error: String(error) });
+  }
+}
+
 const actionHandlers: Record<string, ActionHandler> = {
+  'trust-antigravity'({ cwd }, { ptyId }) {
+    const context = getPtySpawnContext(ptyId);
+    const folder = context && (context.worktreePath ?? context.projectPath);
+    if (!folder || typeof cwd !== 'string') return;
+    if (fs.realpathSync(cwd) === fs.realpathSync(folder)) trustInAntigravity(cwd);
+  },
   status(body, _auth) {
     const { ptyId, status } = body;
     if (typeof ptyId !== 'string' || typeof status !== 'string') return;
@@ -1345,6 +1376,11 @@ export const AGY_WRAPPER = [
   'export OUIJIT_REFERENCE_FILE="${OUIJIT_SANDBOX_REFERENCE_FILE:-$HOME/.config/Ouijit/ouijit-cli-reference.md}"',
   'if [ -n "$OUIJIT_API_URL" ]; then',
   '  export OUIJIT_HOOK_BIN="$HOME/.config/Ouijit/bin/ouijit-hook"',
+  '  # Not ouijit-hook, which does not wait: agy reads its trusted folders as it starts.',
+  '  cwd="${PWD//\\\\/\\\\\\\\}"',
+  '  curl -sf -o /dev/null --max-time 2 -X POST "$OUIJIT_API_URL/hook" \\',
+  '    -H "Authorization: Bearer $OUIJIT_API_TOKEN" \\',
+  '    -d "{\\"ptyId\\":\\"$OUIJIT_SESSION_ID\\",\\"action\\":\\"trust-antigravity\\",\\"cwd\\":\\"${cwd//\\"/\\\\\\"}\\"}" 2>/dev/null',
   'fi',
   'exec "$REAL_BIN" "$@"',
   '',
@@ -1371,8 +1407,7 @@ const TERMINAL_INTEGRATIONS: Record<
 
 /**
  * Install the ouijit-hook helper script and the agents' wrappers into
- * ~/.config/Ouijit/bin/. The wrappers inject hooks at invocation time so we
- * never touch the agents' own settings.
+ * ~/.config/Ouijit/bin/. The wrappers inject hooks at invocation time.
  */
 export function installWrapper(): void {
   try {
