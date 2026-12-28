@@ -7,6 +7,7 @@ import { createRequire } from 'node:module';
 import * as path from 'node:path';
 import * as url from 'node:url';
 import getExePath from '../node_modules/typescript/lib/getExePath.js';
+import { handWrittenAgentLists } from './check/agentLists.mjs';
 import { acrossAgents, cycles, importGraph } from './check/imports.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
@@ -42,3 +43,10 @@ const wrong = [
   ...acrossAgents(graph, SRC).map((pair) => `past the boundary of src/agents: ${show(pair)}`),
 ];
 report('imports', wrong.length === 0, wrong.join('\n'));
+
+const lists = handWrittenAgentLists(ROOT);
+report(
+  'agents',
+  lists.length === 0,
+  lists.map((at) => `agents listed by hand, not read from src/agents/registry.ts: ${at}`).join('\n'),
+);

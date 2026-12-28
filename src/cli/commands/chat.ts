@@ -4,6 +4,8 @@
  */
 
 import type { Command } from 'commander';
+import { CHAT_AGENT_IDS } from '../../agents/registry';
+import { oneOf } from '../../utils/oneOf';
 import { del, get, post, put, projectQuery } from '../api';
 import { printError, printJson, readBody } from '../output';
 import { startRefusal } from '../chatStart';
@@ -63,7 +65,7 @@ Examples:
     .option('--task <number>', 'the task, which must already be started; omitted, a chat on the project')
     .option('--prompt <text>', 'its first message, sent once the agent is up, or - to read it from stdin')
     .option('--from <chat-id>', 'another chat on the task, whose conversation so far it starts from')
-    .option('--agent <agent>', 'claude, codex, pi, opencode or acp; omitted, the chat setting')
+    .option('--agent <agent>', `${oneOf(CHAT_AGENT_IDS)}; omitted, the chat setting`)
     .option(
       '--model <id>',
       'the model, chosen before its first message; an id the agent lacks fails, listing those it has',

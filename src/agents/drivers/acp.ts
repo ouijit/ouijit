@@ -583,7 +583,6 @@ export async function startAcpSession(
 export function acpDriver(client: AgentClient): AgentDriver {
   return {
     id: 'acp',
-    label: 'ACP agent',
 
     async probe() {
       return { installed: true };

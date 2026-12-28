@@ -2,16 +2,12 @@
  * What drivers translate an agent's protocol into; nothing outside a driver
  * sees an agent's wire format.
  *
- * Leaf module: no imports, so a renderer can share it.
+ * Imports only the registry, a leaf, so a renderer can share it.
  */
 
-export type ChatAgentId = 'claude' | 'codex' | 'pi' | 'opencode' | 'acp';
+import type { ChatAgentId } from './registry';
 
-export const CHAT_AGENT_IDS: readonly ChatAgentId[] = ['claude', 'codex', 'pi', 'opencode', 'acp'];
-
-export function isChatAgentId(value: unknown): value is ChatAgentId {
-  return typeof value === 'string' && (CHAT_AGENT_IDS as readonly string[]).includes(value);
-}
+export { CHAT_AGENT_IDS, isChatAgentId, type ChatAgentId } from './registry';
 
 export type NodeStatus = 'pending' | 'running' | 'completed' | 'failed' | 'declined' | 'interrupted';
 

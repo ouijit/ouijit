@@ -751,7 +751,6 @@ async function startServer(client: AgentClient, context: DriverContext, binary: 
 export function opencodeDriver(client: AgentClient): AgentDriver {
   return {
     id: 'opencode',
-    label: 'opencode',
 
     oneShot(prompt) {
       const binary = resolveAgentBinary('opencode', client);

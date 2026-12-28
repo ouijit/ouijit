@@ -26,6 +26,8 @@ const SURROUNDINGS = [
   'package-lock.json',
   'patches',
   'scripts/download-nono.sh',
+  'scripts/agents.mjs',
+  'scripts/importLeaf.mjs',
   'scripts/build-holder.mjs',
   'scripts/build-ouid-payload.mjs',
   'src/ouid/cliExecutable.mjs',

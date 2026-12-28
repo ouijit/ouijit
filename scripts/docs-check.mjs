@@ -9,8 +9,8 @@
  *   2. Every screenshot the README and the site show is a scene `npm run
  *      capture` produces, in both a light and a dark variant, so a stale image
  *      is one command away from fresh.
- *   3. The harness list under "Agents" matches the wrapper binaries the app
- *      installs (src/hookServer.ts).
+ *   3. The README's "Agents", the harnesses page and llms.txt name every agent
+ *      in src/agents/registry.ts.
  *   4. Every `ouijit` invocation in README, docs-page code fences and the
  *      agent CLI reference (src/hookServer.ts) is a real CLI command.
  *   5. Every CLI command is mentioned in the docs pages and in the agent
@@ -24,7 +24,8 @@ import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { transformSync } from 'esbuild';
+import { NAMED_AGENTS } from './agents.mjs';
+import { importLeaf } from './importLeaf.mjs';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const readme = fs.readFileSync(path.join(REPO_ROOT, 'README.md'), 'utf8');
@@ -210,23 +211,24 @@ for (const file of fs.readdirSync(path.join(REPO_ROOT, SCREENSHOT_DIR))) {
   if (!fs.existsSync(path.join(REPO_ROOT, other))) fail(`${SCREENSHOT_DIR}${file} has no ${other} — capture both.`);
 }
 
-// 3. Harness list matches the wrappers the app installs.
+// 3. The lists of supported agents name every one the app has.
 const hookServer = fs.readFileSync(path.join(REPO_ROOT, 'src', 'hookServer.ts'), 'utf8');
-const wrappers = [...hookServer.matchAll(/export const (\w+)_WRAPPER\b/g)].map((m) => m[1].toLowerCase());
 const cliReference = hookServer.match(/export const CLI_REFERENCE = `([\s\S]*?)\n`;/)?.[1] ?? '';
 if (!cliReference) fail('Could not extract CLI_REFERENCE from src/hookServer.ts — this check is not running.');
 const harnessSection = readme.match(/## Agents\n([\s\S]*?)(?=\n## |$)/)?.[1] ?? '';
 
-for (const wrapper of wrappers) {
-  // Wrapper names are binary names (claude, codex, pi, opencode); the README
-  // lists product names, so match case-insensitively on the link text.
-  const pattern = { claude: /claude code/i, codex: /codex/i, pi: /\bpi\b/i, opencode: /opencode/i }[wrapper];
-  if (!pattern)
-    fail(
-      `New wrapper ${wrapper.toUpperCase()}_WRAPPER in hookServer.ts — add it to this check and to the README harness list.`,
-    );
-  else if (!pattern.test(harnessSection))
-    fail(`README "Agents" is missing ${wrapper} (the app installs a ${wrapper} wrapper).`);
+const llms = fs.readFileSync(path.join(REPO_ROOT, 'website', 'public', 'llms.txt'), 'utf8');
+
+for (const { label } of Object.values(NAMED_AGENTS)) {
+  // The docs write some names with other capitals than the app does.
+  const named = new RegExp(`\\b${label}\\b`, 'i');
+  for (const [where, text] of [
+    ['README "Agents"', harnessSection],
+    [`${DOCS_DIR}/harnesses.astro`, docsPages.find((page) => page.name.endsWith('/harnesses.astro')).text],
+    ['website/public/llms.txt', llms],
+  ]) {
+    if (!named.test(text)) fail(`${where} is missing ${label}, an agent in src/agents/registry.ts.`);
+  }
 }
 
 // 4. Every `ouijit` command in README and docs-page code fences exists in the
@@ -291,10 +293,7 @@ if (!cli) {
 }
 
 // 6. Wherever a sandbox's author or an agent reads about the CLI, the sandbox contract is stated, from its constant.
-const contractSource = fs.readFileSync(path.join(REPO_ROOT, 'src', 'sandbox', 'contract.ts'), 'utf8');
-const { SANDBOX_CONTRACT } = await import(
-  `data:text/javascript,${encodeURIComponent(transformSync(contractSource, { loader: 'ts', format: 'esm' }).code)}`
-);
+const { SANDBOX_CONTRACT } = await importLeaf(path.join(REPO_ROOT, 'src', 'sandbox', 'contract.ts'));
 if (!cliReference.includes('${SANDBOX_CONTRACT}')) fail('CLI_REFERENCE does not state ${SANDBOX_CONTRACT}.');
 for (const page of ['cli', 'sandbox']) {
   const text = fs.readFileSync(path.join(REPO_ROOT, DOCS_DIR, `${page}.astro`), 'utf8');
@@ -304,7 +303,7 @@ for (const page of ['cli', 'sandbox']) {
   )
     fail(`${DOCS_DIR}/${page}.astro does not state {SANDBOX_CONTRACT} from src/sandbox/contract.ts.`);
 }
-if (!fs.readFileSync(path.join(REPO_ROOT, 'website', 'public', 'llms.txt'), 'utf8').includes(SANDBOX_CONTRACT))
+if (!llms.includes(SANDBOX_CONTRACT))
   fail(`website/public/llms.txt does not state the sandbox contract: "${SANDBOX_CONTRACT}"`);
 
 if (failures.length > 0) {

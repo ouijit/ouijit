@@ -10,9 +10,9 @@ import * as path from 'node:path';
 import { getDriver } from '../../../chat/drivers';
 import { cleanTitle, generateTitle, titlePrompt } from '../../../chat/title';
 import { cassettePath, loadCassettes, recording, recordingSpawn, replayingSpawn } from './cassette';
+import { NAMED_AGENT_IDS, NAMED_AGENTS } from '../../../agents/registry';
 import { writeFakeExecutable } from '../../fakeExecutable';
 
-const AGENTS = ['claude', 'codex', 'pi', 'opencode'] as const;
 const MESSAGE = 'can you look at why the release workflow keeps failing on the notarize step and fix it';
 const originalPath = process.env.PATH;
 
@@ -20,7 +20,8 @@ beforeAll(() => {
   if (recording) return;
   // The drivers look for the agent on PATH before naming the command; replay never runs it.
   const fakeBin = fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-agents-'));
-  for (const agent of AGENTS) writeFakeExecutable(path.join(fakeBin, agent), '#!/bin/sh\n');
+  for (const agent of NAMED_AGENT_IDS)
+    writeFakeExecutable(path.join(fakeBin, NAMED_AGENTS[agent].command), '#!/bin/sh\n');
   process.env.PATH = `${fakeBin}:${originalPath}`;
 });
 
@@ -28,7 +29,7 @@ afterAll(() => {
   process.env.PATH = originalPath;
 });
 
-describe.each(AGENTS)('a conversation titled by %s', (agent) => {
+describe.each(NAMED_AGENT_IDS)('a conversation titled by %s', (agent) => {
   const name = `title-${agent}`;
   test.skipIf(!recording && !fs.existsSync(cassettePath(name)))(
     'is a few words summing up what it was asked',

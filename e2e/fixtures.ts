@@ -11,6 +11,8 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { execFile, execSync, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
+import { writeFakeExecutable } from '../src/__tests__/fakeExecutable';
+import { NAMED_AGENTS } from '../src/agents/registry';
 import { connectOuid } from '../src/ouid/secret';
 import { MAIN, launchableElectron } from './launchable.cjs';
 import { endProcessesIn } from './processes';
@@ -191,7 +193,15 @@ cd '${home}' && HOME='${home}' exec '${process.execPath}' '${relay}' /bin/sh -c 
  * models costs seconds. And a `trash` that keeps what a test sends there out
  * of the user's.
  */
-const agentPath = `${path.join(__dirname, 'fixtures', 'bin')}${path.delimiter}${process.env.PATH}`;
+const agentPath = [path.join(__dirname, 'fixtures', 'bin'), failingAgents(), process.env.PATH].join(path.delimiter);
+
+function failingAgents(): string {
+  const dir = fs.mkdtempSync(path.join(runDir, 'agents-'));
+  for (const { command } of Object.values(NAMED_AGENTS)) {
+    writeFakeExecutable(path.join(dir, command), '#!/bin/sh\nexit 1\n');
+  }
+  return dir;
+}
 
 /**
  * A home of the app's own under its user data. Launching writes `~/.config/Ouijit`,

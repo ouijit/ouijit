@@ -1,7 +1,7 @@
 import * as fs from 'node:fs';
 import { getAllProjects, getGlobalSetting, setGlobalSetting } from '../db';
 import { getWorktreesRoot } from '../paths';
-import { CHAT_SETTING_KEYS, parseChatSettings } from './preferences';
+import { CHAT_AGENT_LABELS, CHAT_SETTING_KEYS, parseChatSettings } from './preferences';
 import { issueToken, revokeToken } from '../apiAuth';
 import { hostEnv, ouijitSessionEnv, sandboxLaunch } from '../sessionEnv';
 import { sandboxCliAccessFor, sandboxReferenceEnv } from '../sandbox/cliAccess';
@@ -39,7 +39,7 @@ class SandboxRefused extends Error {}
 const LOGIN_CHECK_MS = 5000;
 const SANDBOX_CHECK_MS = 500;
 
-/** How Claude Code, Codex, pi and opencode say they have no login to work with. */
+/** How the agents say they have no login to work with. */
 const LOGGED_OUT =
   /not logged in|please run \/login|run `?codex login|invalid api key|authentication_error|unauthorized|\b401\b|no api key|credentials? (?:not found|missing)/i;
 
@@ -54,6 +54,7 @@ export async function launch(
   context: LaunchContext,
 ): Promise<void> {
   const driver = getDriver(session.info.agent);
+  const agentLabel = CHAT_AGENT_LABELS[session.info.agent];
   const id = session.info.id;
   stopLaunchWatch(session);
   session.emit({
@@ -67,10 +68,10 @@ export async function launch(
     if (!noSandbox && session.info.unsandboxed) session.emit({ type: 'session', patch: { unsandboxed: undefined } });
     const probe = await context.probe(session.info.agent);
     if (!probe.installed || probe.problem) {
-      throw new Error(probe.problem ?? `${driver.label} is not installed`);
+      throw new Error(probe.problem ?? `${agentLabel} is not installed`);
     }
     login = probe.login;
-    if (probe.loggedIn === false) throw new AgentLoggedOut(`${driver.label} is not logged in.`);
+    if (probe.loggedIn === false) throw new AgentLoggedOut(`${agentLabel} is not logged in.`);
     session.emit({ type: 'session', patch: { agentVersion: probe.version } });
     const stored = new Map<string, string | undefined>();
     await Promise.all(
@@ -110,7 +111,7 @@ export async function launch(
     }
     if (chosenMode) session.emit({ type: 'session', patch: { mode: chosenMode, pendingMode: null } });
     if (session.launchModel) {
-      await chooseModel(session, driver.label, session.launchModel);
+      await chooseModel(session, agentLabel, session.launchModel);
       session.launchModel = undefined;
     }
     session.emit({

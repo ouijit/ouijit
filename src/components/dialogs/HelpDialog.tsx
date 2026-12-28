@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { DialogOverlay } from './DialogOverlay';
 import { Icon } from '../terminal/Icon';
+import { NAMED_AGENT_IDS, NAMED_AGENTS } from '../../agents/registry';
 import type { HealthStatus } from '../../healthCheck';
 
 interface HelpDialogProps {
@@ -67,10 +68,9 @@ export function HelpDialog({ onClose }: HelpDialogProps) {
                 label="git"
                 hint="install via `xcode-select --install` (macOS) or your package manager"
               />
-              <HealthRow ok={health.claude} label="claude" hint="not on PATH" />
-              <HealthRow ok={health.codex} label="codex" hint="not on PATH" />
-              <HealthRow ok={health.pi} label="pi" hint="not on PATH" />
-              <HealthRow ok={health.opencode} label="opencode" hint="not on PATH" />
+              {NAMED_AGENT_IDS.map((id) => (
+                <HealthRow key={id} ok={health[id]} label={NAMED_AGENTS[id].command} hint="not on PATH" />
+              ))}
             </div>
           ) : (
             <div className="text-xs text-text-tertiary">Checking…</div>

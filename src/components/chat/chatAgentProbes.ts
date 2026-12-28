@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { DriverProbe } from '../../agents';
+import { NAMED_AGENT_IDS } from '../../agents/registry';
 import { CHAT_AGENT_IDS, type ChatAgentId } from '../../chat/model';
 import { machineHostOf } from '../../stores/machineStore';
 
@@ -20,8 +21,7 @@ function machineKey(projectPath?: string): string {
 
 function check(projectPath: string | undefined, fresh: boolean): void {
   const machine = machineKey(projectPath);
-  for (const agent of CHAT_AGENT_IDS) {
-    if (agent === 'acp') continue;
+  for (const agent of NAMED_AGENT_IDS) {
     void window.api.chat
       .probe(agent, projectPath, fresh)
       .then((probe) => {

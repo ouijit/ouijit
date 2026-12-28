@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import * as path from 'node:path';
+import { NAMED_AGENT_IDS, NAMED_AGENTS, type NamedAgentId } from './agents/registry';
 import { isNonoInstalled } from './sandbox/nono/binary';
 import { getWrapperBinDir } from './paths';
 import { probeGh } from './github/client';
@@ -12,12 +13,9 @@ const execFileAsync = promisify(execFile);
 
 const healthLog = getLogger().scope('health');
 
-export interface HealthStatus {
+/** Each named agent, by id, is whether its command is on PATH. */
+export interface HealthStatus extends Record<NamedAgentId, boolean> {
   git: boolean;
-  claude: boolean;
-  codex: boolean;
-  pi: boolean;
-  opencode: boolean;
   nono: boolean;
   gitVersion?: string;
   /** `gh` is on PATH. The GitHub panel needs it; nothing else does. */
@@ -46,8 +44,8 @@ async function detectGit(): Promise<{ ok: boolean; version?: string }> {
  *
  * `which codex` finds `~/.config/Ouijit/bin/codex` whether or not codex is
  * installed: that file is ours, a shell script that goes looking for the real
- * binary and only fails once it is run. Probing through it reports all four
- * agents present on a machine that has none of them.
+ * binary and only fails once it is run. Probing through it reports every
+ * agent present on a machine that has none of them.
  */
 export function withoutWrapperDir(pathValue: string, wrapperDir: string): string {
   return pathValue
@@ -67,24 +65,20 @@ async function detectAgent(binary: string): Promise<boolean> {
   }
 }
 
+async function detectAgents(): Promise<Record<NamedAgentId, boolean>> {
+  const found = await Promise.all(
+    NAMED_AGENT_IDS.map(async (id) => [id, await detectAgent(NAMED_AGENTS[id].command)] as const),
+  );
+  return Object.fromEntries(found) as Record<NamedAgentId, boolean>;
+}
+
 export async function checkHealth(): Promise<HealthStatus> {
   await userEnvLoaded();
   const on = process.env.PATH;
-  const [git, claude, codex, pi, opencode, nono, gh] = await Promise.all([
-    detectGit(),
-    detectAgent('claude'),
-    detectAgent('codex'),
-    detectAgent('pi'),
-    detectAgent('opencode'),
-    isNonoInstalled(),
-    probeGh(),
-  ]);
+  const [git, agents, nono, gh] = await Promise.all([detectGit(), detectAgents(), isNonoInstalled(), probeGh()]);
   cached = {
     git: git.ok,
-    claude,
-    codex,
-    pi,
-    opencode,
+    ...agents,
     nono,
     gitVersion: git.version,
     gh: gh.installed,
@@ -94,10 +88,7 @@ export async function checkHealth(): Promise<HealthStatus> {
   cachedOn = on;
   healthLog.info('health probe', {
     git: cached.git,
-    claude: cached.claude,
-    codex: cached.codex,
-    pi: cached.pi,
-    opencode: cached.opencode,
+    ...agents,
     nono: cached.nono,
     gitVersion: cached.gitVersion,
     gh: cached.gh,

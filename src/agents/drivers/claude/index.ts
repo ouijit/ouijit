@@ -31,7 +31,6 @@ async function claudeLogin(binary: string): Promise<{ loggedIn?: boolean; login:
 export function claudeDriver(client: AgentClient): AgentDriver {
   return {
     id: 'claude',
-    label: 'Claude Code',
 
     oneShot(prompt) {
       const binary = resolveAgentBinary('claude', client);

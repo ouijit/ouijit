@@ -5,6 +5,8 @@
 import * as webStreams from 'node:stream/web';
 import { vi, afterEach, beforeEach } from 'vitest';
 import { cleanup, configure } from '@testing-library/react';
+import { NAMED_AGENT_IDS } from '../../agents/registry';
+import { agentHealth } from '../agentHealth';
 import { resetFrecencyForTests } from '../../utils/paletteFrecency';
 import { useProjectStore } from '../../stores/projectStore';
 import { useProjectDataStore } from '../../stores/projectDataStore';
@@ -343,10 +345,7 @@ const mockApi = {
     // settings is not also a test about what is installed.
     check: vi.fn().mockResolvedValue({
       git: true,
-      claude: true,
-      codex: true,
-      pi: true,
-      opencode: true,
+      ...agentHealth(...NAMED_AGENT_IDS),
       nono: false,
       gh: true,
       ghVersionOk: true,

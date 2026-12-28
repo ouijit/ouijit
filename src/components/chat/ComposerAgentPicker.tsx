@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react';
 import { MenuPopover } from '../ui/Menu';
 import { Icon } from '../terminal/Icon';
 import { CHAT_AGENT_LABELS } from '../../chat/preferences';
-import { CHAT_AGENT_IDS, type ChatAgentId, type ChatSessionInfo } from '../../chat/model';
+import { NAMED_AGENT_IDS } from '../../agents/registry';
+import type { ChatAgentId, ChatSessionInfo } from '../../chat/model';
 import { openAgentLogin } from '../machines/machineActions';
 import { useMachineProbes } from './chatAgentProbes';
 import { switchChatAgent } from './chatActions';
@@ -59,7 +60,7 @@ export function ComposerAgentPicker({ cardId, info }: { cardId: string; info: Ch
         <Icon name={where.host ? 'hard-drives' : 'desktop'} className="w-3.5 h-3.5" />
         Agents on {where.name}
       </div>
-      {CHAT_AGENT_IDS.filter((agent) => agent !== 'acp').map((agent) => {
+      {NAMED_AGENT_IDS.map((agent) => {
         const probe = probes[agent];
         const selected = agent === info.agent;
         const missing = probe?.installed === false;

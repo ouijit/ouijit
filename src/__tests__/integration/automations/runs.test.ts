@@ -40,9 +40,9 @@ import { installAutomationEvents, stopAutomationEvents } from '../../../automati
 import { _resetCacheForTesting, addProject, getAutomationRepo, getChatRepo } from '../../../db';
 import { getTaskWithWorkspace } from '../../../taskLifecycle';
 import { cassettePath, loadCassette, loadCassettes, recording, recordingSpawn, replayingSpawn } from '../chat/cassette';
+import { NAMED_AGENT_IDS, NAMED_AGENTS } from '../../../agents/registry';
 import { writeFakeExecutable } from '../../fakeExecutable';
 
-const AGENTS = ['claude', 'codex', 'pi', 'opencode'] as const;
 const timeout = recording ? 240_000 : 20_000;
 const originalPath = process.env.PATH;
 let root: string;
@@ -60,10 +60,13 @@ beforeAll(() => {
     return;
   }
   const fakeBin = fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-agents-'));
-  for (const agent of AGENTS) {
+  for (const agent of NAMED_AGENT_IDS) {
     const name = `automation-run-${agent}`;
     if (!fs.existsSync(cassettePath(name))) continue;
-    writeFakeExecutable(path.join(fakeBin, agent), `#!/bin/sh\necho "${loadCassette(name).version ?? '99.0.0'}"\n`);
+    writeFakeExecutable(
+      path.join(fakeBin, NAMED_AGENTS[agent].command),
+      `#!/bin/sh\necho "${loadCassette(name).version ?? '99.0.0'}"\n`,
+    );
   }
   process.env.PATH = `${fakeBin}:${originalPath}`;
   process.env.CLAUDE_CONFIG_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-claude-'));
@@ -110,7 +113,7 @@ async function playCassette(agent: ChatAgentId, name: string): Promise<void> {
 const latest = (id: string) => () => runsOf(id)[0];
 const runById = (id: string, runId: string) => () => runsOf(id).find((run) => run.id === runId)!;
 
-describe.each(AGENTS)('a run on %s', (agent) => {
+describe.each(NAMED_AGENT_IDS)('a run on %s', (agent) => {
   const name = `automation-run-${agent}`;
   test.skipIf(!recording && !fs.existsSync(cassettePath(name)))(
     'is a fresh session told what woke it, ends with its turn, and folds what came meanwhile into the next run',

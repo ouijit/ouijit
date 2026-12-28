@@ -1,4 +1,6 @@
 import { describe, test, expect, vi, beforeEach } from 'vitest';
+import { NAMED_AGENT_IDS } from '../agents/registry';
+import { agentHealth } from './agentHealth';
 
 const execFileMock = vi.fn();
 const isNonoInstalledMock = vi.fn();
@@ -62,10 +64,7 @@ describe('healthCheck', () => {
     const status = await checkHealth();
     expect(status).toEqual({
       git: true,
-      claude: true,
-      codex: true,
-      pi: true,
-      opencode: true,
+      ...agentHealth(...NAMED_AGENT_IDS),
       nono: true,
       gitVersion: '2.39.5',
       ...GH_ABSENT,
@@ -83,10 +82,7 @@ describe('healthCheck', () => {
     const status = await checkHealth();
     expect(status).toEqual({
       git: false,
-      claude: false,
-      codex: false,
-      pi: false,
-      opencode: false,
+      ...agentHealth(),
       nono: false,
       gitVersion: undefined,
       ...GH_ABSENT,
@@ -105,10 +101,7 @@ describe('healthCheck', () => {
     const status = await checkHealth();
     expect(status).toEqual({
       git: true,
-      claude: false,
-      codex: true,
-      pi: false,
-      opencode: false,
+      ...agentHealth('codex'),
       nono: false,
       gitVersion: '2.41.0',
       ...GH_ABSENT,
@@ -127,10 +120,7 @@ describe('healthCheck', () => {
     const status = await checkHealth();
     expect(status).toEqual({
       git: true,
-      claude: false,
-      codex: false,
-      pi: true,
-      opencode: false,
+      ...agentHealth('pi'),
       nono: false,
       gitVersion: '2.42.0',
       ...GH_ABSENT,
@@ -149,10 +139,7 @@ describe('healthCheck', () => {
     const status = await checkHealth();
     expect(status).toEqual({
       git: true,
-      claude: false,
-      codex: false,
-      pi: false,
-      opencode: true,
+      ...agentHealth('opencode'),
       nono: false,
       gitVersion: '2.43.0',
       ...GH_ABSENT,
@@ -171,10 +158,7 @@ describe('healthCheck', () => {
     await checkHealth();
     expect(getCachedHealth()).toEqual({
       git: true,
-      claude: false,
-      codex: false,
-      pi: false,
-      opencode: false,
+      ...agentHealth(),
       nono: false,
       gitVersion: '2.40.0',
       ...GH_ABSENT,

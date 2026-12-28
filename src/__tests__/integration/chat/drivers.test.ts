@@ -15,6 +15,7 @@ import { CLI_REFERENCE } from '../../../hookServer';
 import { getCliReferencePath } from '../../../cliReferencePath';
 import { getDriver } from '../../../chat/drivers';
 import type { spawnAgentProcess } from '../../../agents';
+import { CHAT_AGENT_IDS, NAMED_AGENT_IDS, NAMED_AGENTS } from '../../../agents/registry';
 import { listTrash, purgeChat } from '../../../trash';
 import { _resetCacheForTesting, getChatRepo, setGlobalSetting } from '../../../db';
 import { taskKey } from '../../../chat/preferences';
@@ -45,10 +46,10 @@ beforeAll(() => {
   fs.writeFileSync(getCliReferencePath(), CLI_REFERENCE);
   if (recording) return;
   fakeBin = fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-agents-'));
-  for (const agent of ['claude', 'codex', 'pi', 'opencode'] as const) {
+  for (const agent of NAMED_AGENT_IDS) {
     if (!fs.existsSync(cassettePath(agent))) continue;
     const { version } = loadCassette(agent);
-    writeFakeExecutable(path.join(fakeBin, agent), `#!/bin/sh\necho "${version ?? '99.0.0'}"\n`);
+    writeFakeExecutable(path.join(fakeBin, NAMED_AGENTS[agent].command), `#!/bin/sh\necho "${version ?? '99.0.0'}"\n`);
   }
   process.env.PATH = `${fakeBin}:${originalPath}`;
   // Claude's history import reads its session files in-process rather than
@@ -132,7 +133,7 @@ function kinds(nodes: ChatNode[]): string[] {
   return nodes.map((node) => node.kind);
 }
 
-describe.each(['claude', 'codex', 'pi', 'opencode', 'acp'] as const)('%s in chat', (agent) => {
+describe.each(CHAT_AGENT_IDS)('%s in chat', (agent) => {
   const available = recording || fs.existsSync(cassettePath(agent));
 
   test.skipIf(!available)(
@@ -210,7 +211,7 @@ describe.each(['claude', 'codex', 'pi', 'opencode', 'acp'] as const)('%s in chat
   );
 });
 
-describe.each(['claude', 'codex', 'pi', 'opencode'] as const)('%s steered mid-turn', (agent) => {
+describe.each(NAMED_AGENT_IDS)('%s steered mid-turn', (agent) => {
   const name = `${agent}-steer`;
   const available = recording || fs.existsSync(cassettePath(name));
 
@@ -875,7 +876,7 @@ describe('pi with approvals on', () => {
   );
 });
 
-describe.each(['claude', 'codex', 'pi', 'opencode', 'acp'] as const)('%s told about Ouijit', (agent) => {
+describe.each(CHAT_AGENT_IDS)('%s told about Ouijit', (agent) => {
   const name = `${agent}-cli`;
   const available = recording || fs.existsSync(cassettePath(name));
 
@@ -910,7 +911,7 @@ describe.each(['claude', 'codex', 'pi', 'opencode', 'acp'] as const)('%s told ab
   );
 });
 
-describe.each(['claude', 'codex', 'pi', 'opencode', 'acp'] as const)('%s cleared', (agent) => {
+describe.each(CHAT_AGENT_IDS)('%s cleared', (agent) => {
   const name = `${agent}-clear`;
   const available = recording || fs.existsSync(cassettePath(name));
 
@@ -1000,7 +1001,7 @@ function solidPng(file: string, [r, g, b]: [number, number, number]): void {
   );
 }
 
-describe.each(['claude', 'codex', 'pi', 'opencode', 'acp'] as const)('%s seeing an image', (agent) => {
+describe.each(CHAT_AGENT_IDS)('%s seeing an image', (agent) => {
   const name = `${agent}-image`;
   const available = recording || fs.existsSync(cassettePath(name));
 

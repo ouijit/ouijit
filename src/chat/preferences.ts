@@ -1,14 +1,11 @@
+import { CHAT_AGENT_IDS, namedAgent } from '../agents/registry';
 import { isChatAgentId, type ChatAgentId, type WakeNote } from './model';
 import { isSandboxProviderId, type SandboxProviderId } from '../sandbox/types';
 import { DEFAULT_HOME_CHAT_INSTRUCTIONS } from './homeChatInstructions';
 
-export const CHAT_AGENT_LABELS: Record<ChatAgentId, string> = {
-  claude: 'Claude Code',
-  codex: 'Codex',
-  pi: 'Pi',
-  opencode: 'opencode',
-  acp: 'ACP agent',
-};
+export const CHAT_AGENT_LABELS = Object.fromEntries(
+  CHAT_AGENT_IDS.map((id) => [id, namedAgent(id)?.label ?? 'ACP agent']),
+) as Record<ChatAgentId, string>;
 
 /** globalSettings keys for the app-level chat preferences. Leaf module, shared by main and renderer. */
 export const CHAT_SETTING_KEYS = {

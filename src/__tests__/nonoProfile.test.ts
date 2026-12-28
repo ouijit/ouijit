@@ -4,6 +4,7 @@ import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
 
+import { NAMED_AGENTS } from '../agents/registry';
 import { ensureUnionProfile, installUnionProfile, missingPacks } from '../sandbox/nono/profile';
 import { getNonoProfile, setNonoProfile } from '../sandbox/nono/config';
 import { _resetCacheForTesting } from '../db';
@@ -23,7 +24,11 @@ vi.mock('../paths', () => ({
   resolveBundledResourceDir: (...segments: string[]) => resolveBundledResourceDir(...segments),
 }));
 
-const PACKS = ['nolabs-ai/claude', 'nolabs-ai/codex', 'nolabs-ai/opencode', 'nolabs-ai/pi'] as const;
+const PACKS = Object.values(NAMED_AGENTS)
+  .map((agent) => agent.sandbox)
+  .filter((sandbox) => sandbox.inSharedProfile)
+  .map((sandbox) => sandbox.pack)
+  .sort();
 const NONO = '/opt/bin/nono';
 
 let configBase: string; // stands in for $XDG_CONFIG_HOME

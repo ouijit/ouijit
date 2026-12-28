@@ -971,7 +971,7 @@ export interface ElectronAPI {
   ): () => void;
   hooks: HooksAPI;
   scripts: ScriptsAPI;
-  /** CLI agent hook events (claude/codex/pi/opencode) */
+  /** CLI agent hook events */
   agentHooks: AgentHooksAPI;
   plan: PlanAPI;
   /** CLI-driven terminal panel ops (markdown, browser, runner) */
@@ -1231,7 +1231,7 @@ export interface CaptureAPI {
   onNavigate(callback: (payload: import('./capture/types').CaptureNavigatePayload) => void): () => void;
 }
 
-/** CLI agent hook events, covering claude, codex, pi and opencode alike. */
+/** CLI agent hook events, whichever agent they come from. */
 export interface AgentHooksAPI {
   onStatus(callback: (ptyId: PtyId, status: HookStatus) => void): () => void;
   getStatus(ptyId: PtyId): Promise<HookStatusEntry | null>;

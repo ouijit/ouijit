@@ -20,6 +20,7 @@ import * as path from 'node:path';
 import { createHash } from 'node:crypto';
 import { chromium } from '@playwright/test';
 import koffi from 'koffi';
+import { NAMED_AGENTS } from './agents.mjs';
 import { askForDockIcon } from './dockIcon.mjs';
 
 askForDockIcon();
@@ -88,8 +89,8 @@ function setUp() {
   // Electron's safeStorage and ouid's Keychain find the login keychain under HOME.
   fs.symlinkSync(path.join(os.homedir(), 'Library', 'Keychains'), path.join(home, 'Library', 'Keychains'));
   fs.mkdirSync(bin);
-  for (const agent of ['claude', 'codex', 'pi', 'opencode']) {
-    fs.writeFileSync(path.join(bin, agent), '#!/bin/sh\necho "stand-in: no real agent here" >&2\nexit 97\n', {
+  for (const { command } of Object.values(NAMED_AGENTS)) {
+    fs.writeFileSync(path.join(bin, command), '#!/bin/sh\necho "stand-in: no real agent here" >&2\nexit 97\n', {
       mode: 0o755,
     });
   }

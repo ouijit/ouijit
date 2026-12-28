@@ -663,7 +663,6 @@ export async function piSessionFile(id: string, cwd: string, root = piSessionsDi
 export function piDriver(client: AgentClient): AgentDriver {
   return {
     id: 'pi',
-    label: 'Pi',
 
     oneShot(prompt) {
       const binary = resolveAgentBinary('pi', client);

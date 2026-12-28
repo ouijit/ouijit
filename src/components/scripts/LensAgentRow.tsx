@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { oneOf } from '../../utils/oneOf';
 import type { HealthStatus } from '../../healthCheck';
 import { LENS_AGENTS, resolveLensAgent } from '../../lens/lensAgents';
 import { Icon } from '../terminal/Icon';
@@ -37,7 +38,9 @@ export function LensAgentRow({ projectPath }: { projectPath: string }) {
 
   if (here.length === 0) {
     return (
-      <div className="px-4 py-3 text-[13px] text-text-tertiary">Lenses need Claude Code, Codex or pi installed.</div>
+      <div className="px-4 py-3 text-[13px] text-text-tertiary">
+        Lenses need {oneOf(LENS_AGENTS.map((agent) => agent.label))} installed.
+      </div>
     );
   }
 
