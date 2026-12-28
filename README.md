@@ -1,6 +1,7 @@
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="website/public/assets/ouijit-logo.svg">
-  <img alt="ouijit" src="website/public/assets/ouijit-logo-dark.svg" width="160">
+  <source media="(prefers-color-scheme: light)" srcset="website/public/assets/ouijit-logo-dark.svg">
+  <img alt="ouijit" src="website/public/assets/ouijit-logo.svg" width="160">
 </picture>
 
 <br><br>
