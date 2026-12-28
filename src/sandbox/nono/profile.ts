@@ -93,9 +93,8 @@ export function ensureAgentProfile(nonoPath: string, id: NamedAgentId): Promise<
     open_urls: { ...open_urls, allow_origins: [...new Set([...open_urls.allow_origins, ...openOrigins])] },
   };
   return oneAtATime(async () => {
-    const root = nonoConfigRoot();
-    await ensurePacks(nonoPath, root, [pack]);
-    await writeProfile(root, profile);
+    await ensurePacks(nonoPath, nonoConfigRoot(), [pack]);
+    await writeProfile(profile);
     for (const folder of firstRunFolders) {
       await fs.mkdir(path.join(os.homedir(), folder), { recursive: true });
     }
@@ -140,9 +139,8 @@ export async function missingPacks(profile: string, seen = new Set<string>()): P
  * `ensureUnionProfile`.
  */
 export async function installUnionProfile(nonoPath: string): Promise<void> {
-  const root = nonoConfigRoot();
-  await ensurePacks(nonoPath, root, PROFILE_PACKAGES);
-  await writeProfile(root, UNION_PROFILE);
+  await ensurePacks(nonoPath, nonoConfigRoot(), PROFILE_PACKAGES);
+  await writeProfile(UNION_PROFILE);
 }
 
 /**
@@ -371,7 +369,7 @@ export function ensureOuidGuardProfile(): Promise<string> {
  */
 async function ensureGuardProfile(kind: string, of: string, deny: string[]): Promise<string> {
   const name = `${OUIJIT_PROFILE_NAME}-${kind}-${createHash('sha1').update(of).digest('hex').slice(0, 10)}`;
-  await writeProfile(nonoConfigRoot(), { meta: { name }, filesystem: { deny } });
+  await writeProfile({ meta: { name }, filesystem: { deny } });
   return name;
 }
 
@@ -380,12 +378,8 @@ export function nonoProfilesDir(): string {
 }
 
 /** Write one of Ouijit's profiles, skipping the write when the file already matches. */
-async function writeProfile(
-  root: string,
-  profile: { meta: { name: string } } & Record<string, unknown>,
-): Promise<void> {
-  const profilesDir = path.join(root, 'profiles');
-  const file = path.join(profilesDir, `${profile.meta.name}.json`);
+async function writeProfile(profile: { meta: { name: string } } & Record<string, unknown>): Promise<void> {
+  const file = path.join(nonoProfilesDir(), `${profile.meta.name}.json`);
   const desired = `${JSON.stringify(profile, null, 2)}\n`;
 
   try {
@@ -393,7 +387,7 @@ async function writeProfile(
   } catch {
     // Absent or unreadable — fall through and (re)write it.
   }
-  await fs.mkdir(profilesDir, { recursive: true });
+  await fs.mkdir(nonoProfilesDir(), { recursive: true });
   // Another terminal's nono may be reading it.
   const written = `${file}.${randomBytes(4).toString('hex')}`;
   await fs.writeFile(written, desired, 'utf8');

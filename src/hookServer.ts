@@ -1253,34 +1253,21 @@ export const OPENCODE_WRAPPER = [
 // agy reads hooks only from files, none of them named by a flag, so they go in
 // a plugin of Ouijit's own. It does nothing without what the wrapper exports.
 
-/** Where agy loads a user's plugins from. */
-function getAntigravityPluginDir(): string {
-  return path.join(os.homedir(), '.gemini', 'config', 'plugins', 'ouijit');
-}
-
 const antigravityHook = (action: string) => [{ type: 'command', command: `sh ./ouijit.sh ${action}` }];
 
 export const ANTIGRAVITY_PLUGIN: Record<string, string> = {
-  'plugin.json': `${JSON.stringify(
-    {
-      name: 'ouijit',
-      version: '1.0.0',
-      description: 'Reports status to Ouijit terminals. Does nothing outside them.',
+  'plugin.json': JSON.stringify({
+    name: 'ouijit',
+    version: '1.0.0',
+    description: 'Reports status to Ouijit terminals. Does nothing outside them.',
+  }),
+  'hooks.json': JSON.stringify({
+    ouijit: {
+      SessionStart: antigravityHook('reference'),
+      PreInvocation: antigravityHook('thinking'),
+      Stop: antigravityHook('ready'),
     },
-    null,
-    2,
-  )}\n`,
-  'hooks.json': `${JSON.stringify(
-    {
-      ouijit: {
-        SessionStart: antigravityHook('reference'),
-        PreInvocation: antigravityHook('thinking'),
-        Stop: antigravityHook('ready'),
-      },
-    },
-    null,
-    2,
-  )}\n`,
+  }),
   'ouijit.sh': [
     '#!/bin/sh',
     '# Ouijit Antigravity plugin - reports session status to the terminal and gives',
@@ -1288,6 +1275,9 @@ export const ANTIGRAVITY_PLUGIN: Record<string, string> = {
     'input="$(cat)"',
     '[ -n "$OUIJIT_HOOK_BIN$OUIJIT_REFERENCE_FILE" ] || { printf "{}"; exit 0; }',
     'field() { printf "%s" "$input" | sed -n "s/.*\\"$1\\": *\\"\\([^\\"]*\\)\\".*/\\1/p"; }',
+    '',
+    '# A turn is not over while a background job is to wake it.',
+    `case "$input" in *'"fullyIdle":false'*) printf '{}'; exit 0 ;; esac`,
     '',
     '# A subagent has a conversation of its own, and ends before the turn does.',
     'if [ "$(field conversationId)" = "$(field rootConversationId)" ]; then',
@@ -1318,10 +1308,12 @@ export const AGY_WRAPPER = [
   '# ouijit-hook, and keeps the session in a process of its own.',
   buildWrapperResolver('antigravity'),
   '',
-  '# agy subcommands do not start a session here.',
+  '# agy subcommands do not start a session here, and neither does printing one answer.',
   'for arg in "$@"; do',
   '  case "$arg" in',
   '    -h|--help|--version) exec "$REAL_BIN" "$@" ;;',
+  '    -p|--print|--prompt) exec env -u OUIJIT_HOOK_BIN "$REAL_BIN" "$@" ;;',
+  '    -i|--prompt-interactive) break ;;',
   '    -*) continue ;;',
   '    acp|agent|agents|agentview|changelog|conversations|help|install|login|logout|mcp|mic-serve|models|plugin|plugins|remote-control|server|update|usage)',
   '      exec "$REAL_BIN" "$@"',
@@ -1333,8 +1325,7 @@ export const AGY_WRAPPER = [
   '# nono gives a sandbox access to ~/.gemini only where it was started for agy.',
   'if [ -n "$NONO_CAP_FILE" ] && [ ! -w "$HOME/.gemini/antigravity-cli" ]; then',
   '  echo "ouijit: this sandbox was not started for Antigravity, so agy cannot reach its login or conversations." >&2',
-  '  echo "Start it from a hook or a chat, run \\`ouijit sandbox -- agy\\` in a terminal on the host, or add" >&2',
-  '  echo "\\"' + NAMED_AGENTS.antigravity.sandbox.pack + '\\" to extends in this project\'s sandbox profile." >&2',
+  '  echo "Start it from a hook or a chat, or run \\`ouijit sandbox -- agy\\` in a terminal on the host." >&2',
   '  exit 1',
   'fi',
   '',
@@ -1372,7 +1363,7 @@ const TERMINAL_INTEGRATIONS: Record<
   antigravity: {
     wrapper: AGY_WRAPPER,
     loads: Object.entries(ANTIGRAVITY_PLUGIN).map(([name, content]) => ({
-      path: () => path.join(getAntigravityPluginDir(), name),
+      path: () => path.join(os.homedir(), '.gemini', 'config', 'plugins', 'ouijit', name),
       content,
     })),
   },

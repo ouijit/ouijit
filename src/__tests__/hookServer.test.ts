@@ -1721,6 +1721,8 @@ describe('Antigravity in a terminal', () => {
     expect(session.hook).toMatch(/\/\.config\/Ouijit\/bin\/ouijit-hook$/);
     expect(session.reference).toMatch(/\/ouijit-cli-reference\.md$/);
     expect(run(['-c']).argv).toEqual(['--no-server', '-c']);
+    expect(run(['-i', 'update']).argv).toEqual(['--no-server', '-i', 'update']);
+    expect(run(['-p', 'hi'], { OUIJIT_HOOK_BIN: '/outer' })).toMatchObject({ argv: ['-p', 'hi'], hook: '' });
     expect(run(['--server', '-c']).argv).toEqual(['--server', '-c']);
     // An agy from before the shared server refuses a flag it does not know.
     expect(run(['-c'], { STUB_HELP: 'Usage of agy:' }).argv).toEqual(['-c']);
@@ -1748,7 +1750,7 @@ describe('Antigravity in a terminal', () => {
     const text = 'a\ttab, a \\ backslash, "quotes", `ticks`, $HOME, 100%s and é\n\nouijit task list\n';
     fs.writeFileSync(reference, text);
     const ouijit = { OUIJIT_HOOK_BIN: path.join(root, 'hook'), OUIJIT_REFERENCE_FILE: reference };
-    const fire = (event: string, rootConversationId: string, env: Record<string, string>) =>
+    const fire = (event: string, rootConversationId: string, env: Record<string, string>, fullyIdle = true) =>
       JSON.parse(
         execFileSync('/bin/sh', ['-c', hooks[event][0].command], {
           cwd: plugin,
@@ -1757,6 +1759,7 @@ describe('Antigravity in a terminal', () => {
             conversationId: 'c1',
             lastUserInput: 'say "conversationId":"c2"',
             rootConversationId,
+            fullyIdle,
           }),
           encoding: 'utf8',
         }),
@@ -1766,6 +1769,7 @@ describe('Antigravity in a terminal', () => {
       injectSteps: [{ systemMessage: { systemMessage: text } }],
     });
     expect(fire('PreInvocation', 'c1', ouijit)).toEqual({});
+    expect(fire('Stop', 'c1', ouijit, false)).toEqual({});
     expect(fire('Stop', 'c1', ouijit)).toEqual({});
     for (const event of ['SessionStart', 'PreInvocation', 'Stop']) {
       expect(fire(event, 'parent', ouijit)).toEqual({});

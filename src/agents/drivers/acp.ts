@@ -235,6 +235,7 @@ class AcpSession implements DriverSession {
   private cwd = '';
   /** The id each setting has in the agent's `configOptions`, for one that lists its settings there. */
   private readonly configIds = new Map<Setting, string>();
+  private current: Partial<Record<Setting, string>> = {};
   /** The instructions as the agent's own `_meta`, sent with each session in place of the tagged preamble. */
   private systemPrompt: Json | undefined;
 
@@ -255,10 +256,7 @@ class AcpSession implements DriverSession {
     if (resume && !resume.fork && agent.loadSession === true) {
       this.sessionId = resume.agentSessionId;
       this.replaying = true;
-      response = await this.rpc.request<Json>('session/load', {
-        sessionId: this.sessionId,
-        ...this.sessionParams(),
-      });
+      response = await this.rpc.request<Json>('session/load', { sessionId: this.sessionId, ...this.sessionParams() });
       this.replaying = false;
       this.sink.history(this.replayed.splice(0));
     } else {
@@ -287,11 +285,9 @@ class AcpSession implements DriverSession {
       const options = selectOptions(config.options);
       if (!setting || found[setting] || options.length === 0) continue;
       this.configIds.set(setting, String(config.id));
-      found[setting] = {
-        value: typeof config.currentValue === 'string' ? config.currentValue : undefined,
-        options,
-      };
+      found[setting] = { value: typeof config.currentValue === 'string' ? config.currentValue : undefined, options };
     }
+    this.current = { mode: found.mode?.value, model: found.model?.value, effort: found.effort?.value };
     this.capabilities = {
       ...this.capabilities,
       ...(found.model && { models: true }),
@@ -590,6 +586,7 @@ class AcpSession implements DriverSession {
   }
 
   async clear(): Promise<void> {
+    const before = this.current;
     const response = await this.rpc.request<Json>('session/new', this.sessionParams());
     this.sessionId = String(response.sessionId);
     this.instructions = this.initialInstructions;
@@ -598,6 +595,11 @@ class AcpSession implements DriverSession {
     this.sink.reset();
     this.sink.session({ agentSessionId: this.sessionId });
     this.applyConfigOptions(response.configOptions);
+    // In this order: a mode can bring a model, and a model its efforts.
+    for (const setting of ['mode', 'model', 'effort'] as const) {
+      const value = before[setting];
+      if (value && value !== this.current[setting]) await this.setConfig(setting, value);
+    }
   }
 
   async interrupt(): Promise<void> {
