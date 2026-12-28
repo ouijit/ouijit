@@ -128,11 +128,43 @@ async function preRenderMermaid(tokens: Token[], svgs: Map<string, string>): Pro
 }
 
 const URL_SCHEME_RE = /^([a-z][a-z0-9+.-]*:|\/\/)/i;
+const SRCSET_CANDIDATE_RE = /([^\s,]\S*[^\s,])(\s+[^,]+)?/g;
 
 type LoadLocalImage = (src: string) => Promise<string | null>;
 
 function hasLocalCandidate(srcset: string): boolean {
-  return srcset.split(',').some((candidate) => !URL_SCHEME_RE.test(candidate.trim()));
+  return Array.from(srcset.matchAll(SRCSET_CANDIDATE_RE)).some(([candidate]) => !URL_SCHEME_RE.test(candidate));
+}
+
+async function inlineSrcset(srcset: string, loadLocalImage: LoadLocalImage): Promise<string> {
+  const candidates = await Promise.all(
+    Array.from(srcset.matchAll(SRCSET_CANDIDATE_RE), async ([candidate, src, descriptor = '']) => {
+      if (URL_SCHEME_RE.test(src)) return candidate;
+      const url = await loadLocalImage(src).catch((): null => null);
+      return url && url + descriptor;
+    }),
+  );
+  return candidates.filter(Boolean).join(', ');
+}
+
+/** Media queries follow the system's theme, which the app's can differ from. */
+async function showThemeVariants(root: ParentNode, loadLocalImage: LoadLocalImage): Promise<void> {
+  const theme = getResolvedTheme();
+  for (const img of root.querySelectorAll('img')) {
+    const only = /#gh-(light|dark)-mode-only$/.exec(img.getAttribute('src') ?? '')?.[1];
+    if (only && only !== theme) img.remove();
+  }
+  await Promise.all(
+    Array.from(root.querySelectorAll('source[media][srcset]'), async (source) => {
+      const media = source.getAttribute('media')!;
+      const resolved = media.replace(/\(\s*prefers-color-scheme\s*:\s*(light|dark)\s*\)/gi, (_, scheme: string) =>
+        scheme.toLowerCase() === theme ? '(min-width: 0)' : '(max-width: 0)',
+      );
+      if (resolved === media) return;
+      source.setAttribute('media', resolved);
+      source.setAttribute('srcset', await inlineSrcset(source.getAttribute('srcset')!, loadLocalImage));
+    }),
+  );
 }
 
 async function inlineLocalImages(root: ParentNode, loadLocalImage: LoadLocalImage): Promise<void> {
@@ -182,6 +214,7 @@ export async function renderPlanMarkdown(md: string, loadLocalImage: LoadLocalIm
   // A template's content is inert, so an image in it loads nothing before its src is rewritten.
   const template = document.createElement('template');
   template.innerHTML = DOMPurify.sanitize(linkedHtml);
+  await showThemeVariants(template.content, loadLocalImage);
   await inlineLocalImages(template.content, loadLocalImage);
   return template.innerHTML;
 }
