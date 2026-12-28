@@ -5,6 +5,7 @@
  * truecolor (RGB/RGBA), non-interlaced.
  */
 
+import * as fs from 'node:fs';
 import * as zlib from 'node:zlib';
 
 const SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
@@ -113,6 +114,15 @@ function chunk(type, data) {
   return Buffer.concat([header, data, crc]);
 }
 
+// Captures and the window frame are both in Display P3. Without its profile a
+// browser reads their colors as sRGB, which dulls and shifts them.
+const DISPLAY_P3 = '/System/Library/ColorSync/Profiles/Display P3.icc';
+
+function colorProfile() {
+  // A name, its terminator, and 0 for the only compression PNG has.
+  return Buffer.concat([Buffer.from('Display P3\0\0', 'latin1'), zlib.deflateSync(fs.readFileSync(DISPLAY_P3))]);
+}
+
 export function encodePng({ width, height, rgba }) {
   const ihdr = Buffer.alloc(13);
   ihdr.writeUInt32BE(width, 0);
@@ -129,6 +139,7 @@ export function encodePng({ width, height, rgba }) {
   return Buffer.concat([
     SIGNATURE,
     chunk('IHDR', ihdr),
+    chunk('iCCP', colorProfile()),
     chunk('IDAT', zlib.deflateSync(raw, { level: 9 })),
     chunk('IEND', Buffer.alloc(0)),
   ]);
