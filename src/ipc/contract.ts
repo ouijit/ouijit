@@ -774,7 +774,7 @@ export interface IpcPushContract {
   'cli:ask-op': { args: [op: CliAskOp] };
   'plan:content-changed': { args: [planPath: string, content: string] };
   health: { args: [status: HealthStatus] };
-  'update-available': { args: [info: { version: string; url: string }] };
+  'update-available': { args: [notice: import('../types').UpdateNotice] };
   'update-status': { args: [status: import('../types').UpdateStatus] };
   'shell-unsupported': { args: [info: { shell: string }] };
   'sandbox-launch-failed': { args: [info: SandboxLaunchFailedPayload] };

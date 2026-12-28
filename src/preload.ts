@@ -437,7 +437,7 @@ contextBridge.exposeInMainWorld('api', {
     onUpdate: (callback: (status: import('./healthCheck').HealthStatus) => void) => typedListen('health', callback),
   },
 
-  onUpdateAvailable: (callback: (info: { version: string; url: string }) => void) =>
+  onUpdateAvailable: (callback: (notice: import('./types').UpdateNotice) => void) =>
     typedListen('update-available', callback),
   onUpdateStatus: (callback: (status: import('./types').UpdateStatus) => void) =>
     typedListen('update-status', callback),

@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 // Usage: xvfb-run -a node scripts/smoke-linux.mjs <build> [--update=<newer build>]
-//   build: a Linux .zip, or a .deb, which is installed with sudo apt-get and removed again.
+//   build: a Linux .zip; a .deb, which is installed with sudo apt-get and removed again; or a .tar.xz with its
+//   .manifest beside it, which website/public/install.sh installs from a server on this computer. That one keeps
+//   Chromium's sandbox on, updates through the app, and with --update=next to a copy of itself numbered higher.
 //
 // The Linux app and its ouid, as a user runs them, on a machine with a systemd
 // user manager: launches the app with a throwaway HOME and user data, finds
@@ -13,10 +15,14 @@
 // ouid, no holder, no unit.
 
 import { execFileSync, spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as net from 'node:net';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { IDENTITY } from '../src/appIdentities.mjs';
+import { packLinuxArchive } from './pack-linux-archive.mjs';
+import { serveReleases } from './release-server.mjs';
 
 const ANSWER_TIMEOUT_MS = 90_000;
 const CHAT_CASSETTE = path.join(import.meta.dirname, '..', 'e2e', 'cassettes', 'chat-switching');
@@ -28,11 +34,17 @@ const DEB_APP = '/usr/lib/ouijit/ouijit';
 const build = process.argv.slice(2).find((arg) => !arg.startsWith('--'));
 const update = process.argv.find((arg) => arg.startsWith('--update='))?.slice(9);
 // A socket path has to fit in sun_path, so the user-data directory stays short.
-const root = fs.realpathSync(fs.mkdtempSync('/tmp/ouijit-linux-smoke-'));
+// Several builds at once are more than some distros' in-memory /tmp holds.
+const root = fs.realpathSync(fs.mkdtempSync('/var/tmp/ouijit-smoke-'));
 const userData = path.join(root, 'd');
 const home = path.join(root, 'home');
 const project = path.join(root, 'project');
 const zipDir = path.join(root, 'app');
+const scripted = !!build?.endsWith('.tar.xz');
+const installRoot = path.join(home, '.local', 'share', 'ouijit');
+const INSTALL_SCRIPT = path.join(import.meta.dirname, '..', 'website', 'public', 'install.sh');
+/** The one the script adds for an install here, and no other's. */
+const PROFILE = `/etc/apparmor.d/ouijit-${createHash('sha256').update(installRoot).digest('hex').slice(0, 12)}`;
 let installedDeb = false;
 let app = null;
 let step = 'start';
@@ -98,8 +110,78 @@ function uninstall(executable) {
   } else fs.rmSync(path.dirname(executable), { recursive: true, force: true });
 }
 
-function launch(executable) {
-  const env = {
+let releases = null;
+
+function publish(archive) {
+  const manifest = archive.replace(/\.tar\.xz$/, '.manifest');
+  const version = /^version=(.*)$/m.exec(fs.readFileSync(manifest, 'utf8'))[1];
+  releases.publish(version, [archive, manifest]);
+  return version;
+}
+
+/** The build again, as the patch release after it. */
+function nextBuild(archive) {
+  const dir = path.join(root, 'next');
+  fs.mkdirSync(dir);
+  sh('tar', ['-xJpf', archive, '-C', dir]);
+  const packaged = path.join(dir, fs.readdirSync(dir)[0]);
+  const file = path.join(packaged, 'resources', 'app', 'package.json');
+  const pkg = JSON.parse(fs.readFileSync(file, 'utf8'));
+  const [major, minor, patch] = pkg.version.split('-')[0].split('.').map(Number);
+  const prerelease = pkg.version.includes('-') ? '-next' : '';
+  pkg.version = `${major}.${minor}.${patch + 1}${prerelease}`;
+  fs.writeFileSync(file, JSON.stringify(pkg));
+  const [packed] = packLinuxArchive(packaged, path.join(root, 'next-release'), {
+    identity: IDENTITY,
+    arch: 'x64',
+    version: pkg.version,
+    level: '-0',
+  });
+  fs.rmSync(dir, { recursive: true });
+  return packed;
+}
+
+/** `curl … | sh` in a terminal, answering yes to each question it asks but the last, which offers to start the app. */
+async function runInstallScript(args = []) {
+  const child = spawn('script', ['-qefc', `cat '${INSTALL_SCRIPT}' | sh -s -- ${args.join(' ')}`, '/dev/null'], {
+    env: { ...appEnv(), SHELL: '/bin/sh', OUIJIT_INSTALL_BASE: releases.url },
+    stdio: ['pipe', 'pipe', 'inherit'],
+  });
+  let output = '';
+  let asked = 0;
+  child.stdout.on('data', (chunk) => {
+    output += chunk;
+    process.stdout.write(chunk);
+    const questions = [...output.matchAll(/^.*\[(?:Y\/n|y\/N)\] /gm)];
+    for (const [question] of questions.slice(asked)) child.stdin.write(question.includes('Start ') ? 'n\n' : 'y\n');
+    asked = questions.length;
+  });
+  const code = await new Promise((resolve) => child.once('exit', resolve));
+  if (code !== 0) fail(`the install script ended with ${code}`);
+}
+
+async function installWithScript(archive) {
+  releases = await serveReleases();
+  publish(path.resolve(archive));
+  await runInstallScript();
+  return path.join(installRoot, 'current', 'ouijit');
+}
+
+/** The app's own process, which after it restarted itself is not a child of this one. */
+function appPid() {
+  for (const pid of fs.readdirSync('/proc').filter((name) => /^\d+$/.test(name))) {
+    try {
+      if (!fs.readlinkSync(`/proc/${pid}/exe`).startsWith(path.join(installRoot, 'versions'))) continue;
+      if (!fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').includes('--type=')) return Number(pid);
+    } catch {
+      // gone, or another user's
+    }
+  }
+  return null;
+}
+
+function appEnv() {
+  return {
     ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('OUIJIT_'))),
     HOME: home,
     XDG_CONFIG_HOME: path.join(home, '.config'),
@@ -111,10 +193,16 @@ function launch(executable) {
     OUIJIT_E2E_STUB_AGENTS: '1',
     OUIJIT_E2E_CHAT: CHAT_CASSETTE,
     OUIJIT_RETIRE_IDLE_MS: String(APP_GONE_MS),
+    // With nothing newer there yet, for the check at each launch.
+    ...(releases && { OUIJIT_UPDATE_FEED: releases.url }),
   };
+}
+
+function launch(executable) {
+  const env = appEnv();
   fs.rmSync(path.join(userData, 'e2e-api.json'), { force: true });
-  // Only the package installs chrome-sandbox setuid root, which Chromium needs where user namespaces are off.
-  const args = ['--password-store=basic', ...(installedDeb ? [] : ['--no-sandbox'])];
+  // A zip has neither the package's setuid chrome-sandbox nor the script's AppArmor profile.
+  const args = ['--password-store=basic', ...(installedDeb || scripted ? [] : ['--no-sandbox'])];
   const child = spawn(executable, args, {
     env,
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -137,6 +225,11 @@ async function windowUp() {
 async function quit() {
   const running = app;
   app = null;
+  if (running.pid) {
+    process.kill(running.pid, 'SIGTERM');
+    await until('the app to quit', async () => !alive(running.pid), 20_000);
+    return;
+  }
   running.child.kill('SIGTERM');
   const code = await Promise.race([running.exited, sleep(20_000).then(() => 'timeout')]);
   if (code !== 0) fail(`the app quit with ${code}:\n${running.output().slice(-3000)}`);
@@ -272,6 +365,25 @@ function appConnectedTo(pid) {
   );
 }
 
+/** Check for Updates… in the running version, with its offer taken, up to the new version's window. */
+async function updateThroughApp(executable, archive) {
+  const newer = publish(archive);
+  await quit();
+  fs.writeFileSync(path.join(userData, 'e2e-update-feed'), releases.url);
+  launch(executable);
+  const before = app;
+  const code = await Promise.race([before.exited, sleep(ANSWER_TIMEOUT_MS).then(() => 'timeout')]);
+  if (code !== 0) fail(`the app did not restart for the update (${code}):\n${before.output().slice(-3000)}`);
+  fs.rmSync(path.join(userData, 'e2e-api.json'), { force: true });
+  const pid = await until('the app to open again', async () => appPid());
+  app = { pid };
+  await until('its window', async () => fs.existsSync(path.join(userData, 'e2e-api.json')));
+  const running = path.basename(path.dirname(fs.readlinkSync(`/proc/${pid}/exe`)));
+  if (running !== newer) fail(`${running} opened, not ${newer}`);
+  const versions = path.join(installRoot, 'versions');
+  await until('the old version to be deleted', async () => fs.readdirSync(versions).join() === newer);
+}
+
 async function main() {
   if (!build) fail('usage: smoke-linux.mjs <build.zip|build.deb> [--update=<newer build>]');
   if (process.getuid() === 0) fail('run it as a normal user: root can read files a user cannot');
@@ -284,7 +396,7 @@ async function main() {
   for (const dir of [userData, home, project]) fs.mkdirSync(dir, { recursive: true });
 
   say('install the app');
-  let executable = install(build);
+  let executable = scripted ? await installWithScript(build) : install(build);
   const version = appVersion(executable);
 
   say(`launch ${version}`);
@@ -297,6 +409,10 @@ async function main() {
   if (appScope.endsWith(unitOf(ouidPid))) fail(`ouid shares the app's cgroup ${appScope}`);
 
   say('run a terminal');
+  // One that starts ends the terminals of folders that are not projects.
+  sh('git', ['init', '-q', project]);
+  const added = await client.invoke('add-project', [project]);
+  if (!added?.success) fail(`add-project: ${JSON.stringify(added)}`);
   const spawned = await client.invoke('pty:spawn', [{ cwd: project, projectPath: project, cols: 80, rows: 24 }]);
   if (!spawned?.success) fail(`pty:spawn: ${JSON.stringify(spawned)}`);
   const ptyId = spawned.ptyId;
@@ -331,15 +447,20 @@ async function main() {
   client.close();
 
   if (update) {
-    say('install the update over the running app and ouid');
-    executable = install(update);
-    const newer = appVersion(executable);
-    await quit();
-    if (!alive(ouidPid)) fail('ouid went with the install');
+    if (scripted) {
+      say('update through the app, which restarts itself');
+      await updateThroughApp(executable, update === 'next' ? nextBuild(path.resolve(build)) : path.resolve(update));
+    } else {
+      say('install the update over the running app and ouid');
+      executable = install(update);
+      await quit();
+      if (!alive(ouidPid)) fail('ouid went with the install');
 
-    say(`launch ${newer}, which replaces the older ouid`);
-    launch(executable);
-    await windowUp();
+      say(`launch ${appVersion(executable)}, which replaces the older ouid`);
+      launch(executable);
+      await windowUp();
+    }
+    const newer = appVersion(executable);
     await until('the older ouid to go', async () => !alive(ouidPid), 60_000);
     client = await ouidOfApp(newer);
     if (client.hello.version === ouidVersion) fail(`the new ouid is ${ouidVersion} too`);
@@ -361,19 +482,29 @@ async function main() {
 
   say('quit the app and remove it');
   await quit();
-  uninstall(executable);
+  if (scripted) {
+    await runInstallScript(['--uninstall']);
+    const left = sh('find', [path.join(home, '.local'), '-name', '*ouijit*']);
+    if (left) fail(`the install script left:\n${left}`);
+    // Before the wait: ouid deletes it too, once it finds its app gone.
+    if (fs.existsSync(path.join(userData, 'ouid', 'install'))) fail('it left its install behind');
+  } else uninstall(executable);
 
-  say(`find ouid, its holders and its unit gone within ${APP_GONE_MS / 1000 + 30}s`);
-  await until('nothing left running', async () => !leftovers() && !units().length, APP_GONE_MS + 30_000).catch(() =>
+  const limitMs = scripted ? 30_000 : APP_GONE_MS + 30_000;
+  say(`find ouid, its holders and its unit gone within ${limitMs / 1000}s`);
+  await until('nothing left running', async () => !leftovers() && !units().length, limitMs).catch(() =>
     fail(`left running:\n${leftovers()}\nunits: ${units().join(', ')}`),
   );
-  const exited = fs
-    .readFileSync(path.join(userData, 'ouid', 'ouid.log'), 'utf8')
-    .split('\n')
-    .filter((line) => line.includes('"msg":"exited"'))
-    .at(-1);
-  if (!exited?.includes('no longer runs a server')) fail(`ouid's last exit was ${exited}`);
   if (fs.existsSync(path.join(userData, 'ouid', 'install'))) fail('it left its install behind');
+  if (!fs.existsSync(path.join(userData, 'ouijit.db'))) fail("it deleted the user's data");
+  if (!scripted) {
+    const exited = fs
+      .readFileSync(path.join(userData, 'ouid', 'ouid.log'), 'utf8')
+      .split('\n')
+      .filter((line) => line.includes('"msg":"exited"'))
+      .at(-1);
+    if (!exited?.includes('no longer runs a server')) fail(`ouid's last exit was ${exited}`);
+  }
   console.log('smoke-linux: passed');
 }
 
@@ -390,10 +521,23 @@ try {
       );
   }
 } finally {
-  if (app) app.child.kill('SIGKILL');
+  if (app?.child) app.child.kill('SIGKILL');
+  releases?.close();
+  if (fs.existsSync(PROFILE)) {
+    execFileSync('sudo', ['apparmor_parser', '-R', PROFILE], { stdio: 'ignore' });
+    execFileSync('sudo', ['rm', '-f', PROFILE], { stdio: 'ignore' });
+  }
   for (const unit of units()) {
-    execFileSync('systemctl', ['--user', 'kill', '--signal=SIGKILL', unit], { stdio: 'ignore' });
-    execFileSync('systemctl', ['--user', 'stop', unit], { stdio: 'ignore' });
+    for (const args of [
+      ['kill', '--signal=SIGKILL', unit],
+      ['stop', unit],
+    ]) {
+      try {
+        execFileSync('systemctl', ['--user', ...args], { stdio: 'ignore' });
+      } catch {
+        // already gone
+      }
+    }
   }
   for (const line of leftovers().split('\n').filter(Boolean)) {
     try {

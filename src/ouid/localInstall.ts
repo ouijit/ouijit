@@ -11,18 +11,15 @@
  * holders, keep that version's directory until they have all gone.
  */
 
-import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { promisify } from 'node:util';
 import { ouidSocketPathFor } from '../paths';
 import { installDecision, stampsFor, type Stamps } from './installs';
 import { bootoutJob, localLabel } from './launch';
 import { connectOuid } from './secret';
 import { registerWithLaunchServices } from '../macAppBundle';
-
-const execFileAsync = promisify(execFile);
+import { usersOf } from '../utils/processes';
 
 const SERVER_APP = 'Ouijit Server.app';
 const SERVER_EXECUTABLE = path.join(SERVER_APP, 'Contents', 'MacOS', 'Ouijit Server');
@@ -67,25 +64,6 @@ function installed(dir: string, upgraded: boolean): LocalInstall {
     generation: Number(stamps.generation),
     upgraded,
   };
-}
-
-/** Pids of processes with a file under `dir` open or mapped: an ouid run from it, or a holder. */
-async function usersOf(dir: string): Promise<number[]> {
-  if (process.platform === 'darwin') {
-    const { stdout } = await execFileAsync('/usr/sbin/lsof', ['-n', '-t', '+D', dir]).catch(
-      (error: { stdout?: string }) => ({ stdout: error.stdout ?? '' }),
-    );
-    return stdout.split('\n').filter(Boolean).map(Number);
-  }
-  const users: number[] = [];
-  for (const pid of fs.readdirSync('/proc').filter((name) => /^\d+$/.test(name))) {
-    try {
-      if (fs.readFileSync(`/proc/${pid}/maps`, 'utf8').includes(`${dir}/`)) users.push(Number(pid));
-    } catch {
-      // gone, or another user's
-    }
-  }
-  return users;
 }
 
 async function prune(dir: string): Promise<void> {

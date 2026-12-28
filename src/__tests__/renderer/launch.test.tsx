@@ -60,7 +60,7 @@ describe('launch', () => {
     act(() => vi.mocked(window.api.onUpdateStatus).mock.calls.at(-1)![0]({ kind: 'checking' }));
     expect(screen.getByText('Checking for updates…')).toBeTruthy();
     act(() => vi.mocked(window.api.onUpdateStatus).mock.calls.at(-1)![0]({ kind: 'done' }));
-    act(() => vi.mocked(window.api.onUpdateAvailable).mock.calls.at(-1)![0]({ version: '1.14.1', url: 'https://x' }));
+    act(() => vi.mocked(window.api.onUpdateAvailable).mock.calls.at(-1)![0]({ version: '1.14.1', how: '' }));
     expect(screen.getByText('Version 1.14.1 is available')).toBeTruthy();
 
     act(() => failed({ reason: 'newer', version: '1.13.0+1765000000000' }));

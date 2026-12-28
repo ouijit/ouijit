@@ -18,6 +18,8 @@ import {
   SERVER_HOLDER,
 } from './scripts/build-ouid-payload.mjs';
 import { checkMacosMinimum } from './scripts/check-macos-minimum.mjs';
+import { packLinuxArchive } from './scripts/pack-linux-archive.mjs';
+import { IDENTITY as identity, assetBase } from './src/appIdentities.mjs';
 
 const dmgSigningIdentity = resolveSigningIdentity();
 
@@ -27,7 +29,7 @@ const dmgSigningIdentity = resolveSigningIdentity();
 const updateCheck = process.env.OUIJIT_UPDATE_CHECK === '1';
 const testHome = process.env.OUIJIT_TEST_BUILD_HOME || updateCheck;
 const UPDATE_CHECK_ROOT = '/private/tmp/ouijit-update-check';
-const appName = testHome ? 'ouijit-test' : 'ouijit';
+const appName = testHome ? `${identity.slug}-test` : identity.slug;
 const appBundleId = testHome ? 'com.electron.ouijit.test' : 'com.electron.ouijit';
 // The holder in Ouijit Server.app is signed with this identifier too, so macOS takes it for the same app.
 const ouidBundleId = testHome ? 'com.ouijit.ouid.test' : 'com.ouijit.ouid';
@@ -52,7 +54,7 @@ const config: ForgeConfig = {
   packagerConfig: {
     // The bundle and what macOS shows. The runtime name stays the package's, since userData and Electron's
     // safeStorage Keychain item are named after it.
-    name: process.platform === 'darwin' && (!testHome || updateCheck) ? 'Ouijit' : appName,
+    name: process.platform === 'darwin' && (!testHome || updateCheck) ? identity.productName : appName,
     // The executable takes this name too, and on macOS it has to stay the bundle's. Where the running app's
     // executable is named as its bundle, Squirrel.Mac's ShipIt installs an update at <update's executable>.app
     // and relaunches through the ShipIt at the old path, which is then gone; the same name keeps the path.
@@ -166,9 +168,9 @@ const config: ForgeConfig = {
           // maker-deb stamps the version between underscores (ouijit_1.0.6_amd64), out of the pattern's reach.
           const stripped =
             ext === '.dmg' || (ext === '.zip' && result.platform === 'darwin')
-              ? `ouijit-darwin-${result.arch}`
+              ? assetBase(identity, 'darwin', result.arch)
               : ext === '.deb'
-                ? `ouijit-linux-${result.arch}`
+                ? assetBase(identity, 'linux', result.arch)
                 : // Match patterns like "ouijit-1.0.6-darwin-arm64" or "ouijit-darwin-arm64-1.0.6"
                   base.replace(/-\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+$)?/, '');
           if (stripped === base) return artifact;
@@ -177,6 +179,18 @@ const config: ForgeConfig = {
           console.log(`Renamed ${path.basename(artifact)} → ${stripped + ext}`);
           return newPath;
         });
+      }
+
+      for (const result of makeResults) {
+        if (result.platform !== 'linux' || !result.artifacts.some((artifact) => artifact.endsWith('.zip'))) continue;
+        const packaged = path.join(__dirname, 'out', `${appName}-${result.platform}-${result.arch}`);
+        result.artifacts.push(
+          ...packLinuxArchive(packaged, path.dirname(result.artifacts[0]), {
+            identity,
+            arch: result.arch,
+            version: result.packageJSON.version,
+          }),
+        );
       }
 
       for (const result of makeResults) {
@@ -195,7 +209,7 @@ const config: ForgeConfig = {
 
       if (process.env.SKIP_NOTARIZE) return;
 
-      const appPath = path.join(options.outputPaths[0], 'Ouijit.app');
+      const appPath = path.join(options.outputPaths[0], `${identity.productName}.app`);
 
       if (!fs.existsSync(appPath)) {
         console.log('App not found for notarization:', appPath);
@@ -217,7 +231,7 @@ const config: ForgeConfig = {
         // Mounted volume title only. Leave `name` unset so the DMG filename is
         // renamed to a stable, arch-distinct name in the postMake hook below
         // (where targetArch is available, unlike here in the static config).
-        title: 'Ouijit',
+        title: identity.productName,
         icon: './src/assets/icons/icon.icns',
         background: './src/assets/dmg/background.png',
         format: 'ULFO',

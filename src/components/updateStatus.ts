@@ -15,7 +15,9 @@ function toastFor(status: UpdateStatus): Parameters<ReturnType<typeof useProject
     case 'up-to-date':
       return ["You're up to date"];
     case 'failed':
-      return ["Couldn't check for updates", 'error'];
+      return status.reason
+        ? [`Couldn't update Ouijit: ${status.reason}`, { type: 'error', persistent: true }]
+        : ["Couldn't check for updates", 'error'];
     case 'install-failed':
       return ["Couldn't install the update. Check for updates to try again.", { type: 'error', persistent: true }];
     case 'restart-waiting':
@@ -39,14 +41,19 @@ export function listenForUpdateStatus(): () => void {
   });
 }
 
-/** App update available (Linux — macOS uses native Squirrel dialog) */
+/** A version this copy of the app does not install itself. */
 export function listenForAvailableUpdate(): () => void {
-  return window.api.onUpdateAvailable((info) => {
-    useProjectStore.getState().addToast(`Version ${info.version} is available`, {
-      type: 'info',
-      persistent: true,
-      actionLabel: 'Download',
-      onAction: () => window.api.openExternal(info.url),
-    });
+  return window.api.onUpdateAvailable(({ version, how, action }) => {
+    useProjectStore
+      .getState()
+      .addToast(how ? `Version ${version} is available. ${how}` : `Version ${version} is available`, {
+        type: 'info',
+        persistent: true,
+        actionLabel: action?.label,
+        onAction:
+          action &&
+          (() =>
+            'url' in action ? window.api.openExternal(action.url) : void navigator.clipboard.writeText(action.copy)),
+      });
   });
 }

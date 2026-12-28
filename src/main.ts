@@ -9,7 +9,16 @@ import started from 'electron-squirrel-startup';
 import log from './log';
 import { setLogger, type Logger } from './logger';
 import { getOuidDir, setUserDataPath } from './paths';
-import { initUpdater, cleanupUpdater, checkForUpdatesNow, installTestUpdate, cancelUpdate } from './updater';
+import {
+  initUpdater,
+  cleanupUpdater,
+  checkForUpdatesNow,
+  installTestUpdate,
+  cancelUpdate,
+  versionSettled,
+} from './updater';
+import { ownerResources } from './updates/installKind';
+import { checkInstall } from './checkInstall';
 import { chatsHoldingRestart } from './restartWait';
 import { hasFullDiskAccess, privacySettingsUrl } from './fullDiskAccess';
 import { QUIT_SHEET_KEY, startSessionMenus, totals } from './sessionMenus';
@@ -58,7 +67,8 @@ const execFileAsync = promisify(execFile);
 const OUID_ANSWER_MS = 30_000;
 const START_AT_LOGIN_KEY = 'ouid:startAtLogin';
 
-if (process.argv.includes('--remove-background-item')) removeBackgroundItem();
+if (process.argv.includes('--check-install')) checkInstall();
+else if (process.argv.includes('--remove-background-item')) removeBackgroundItem();
 else startApp();
 
 /** Stops this app's ouid and deletes what it installed, as uninstalling needs. */
@@ -133,7 +143,9 @@ function ouidArgs(userData: string, extra: { worktreesRoot?: string; resourcesRo
     ...(extra.worktreesRoot ? [`--worktrees=${extra.worktreesRoot}`] : []),
     ...(extra.resourcesRoot ? [`--resources=${extra.resourcesRoot}`] : []),
     ...(ouidOwner() ? [`--exit-with=${ouidOwner()}`] : []),
-    ...(app.isPackaged && !ouidOwner() ? [`--app-resources=${process.resourcesPath}`] : []),
+    ...(app.isPackaged && !ouidOwner()
+      ? [`--app-resources=${ownerResources(process.execPath, process.resourcesPath)}`]
+      : []),
   ];
 }
 
@@ -842,7 +854,7 @@ function startApp(): void {
     client.onConnect((hello, first) => {
       bindOuidChannels(hello);
       if (app.isPackaged && hello.invoke.includes('ouid:owner'))
-        void invoke('ouid:owner', process.resourcesPath).catch(() => undefined);
+        void invoke('ouid:owner', ownerResources(process.execPath, process.resourcesPath)).catch(() => undefined);
       if (first)
         void settings
           .get(START_AT_LOGIN_KEY)
@@ -870,6 +882,7 @@ function startApp(): void {
       });
     }
     const launch = await ouidReady;
+    versionSettled();
     appLog.info('ouid ready', {
       ms: launch.connectedAt - launch.processStartAt,
       started: launch.ouidStartAt !== null,

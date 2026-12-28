@@ -18,7 +18,25 @@ const KEPT_ENVIRONMENTS = 3;
 
 const digest = (data) => createHash('sha1').update(data).digest('base64url').slice(0, 14);
 
-const TOOLS = ['git', 'zsh', 'bash', 'fish', 'sh', 'node', 'nono', 'which', 'subl', 'code', 'xcrun'];
+const TOOLS = [
+  'git',
+  'zsh',
+  'bash',
+  'fish',
+  'sh',
+  'node',
+  'nono',
+  'which',
+  'subl',
+  'code',
+  'xcrun',
+  'dash',
+  'curl',
+  'tar',
+  'xz',
+  'flock',
+  'script',
+];
 // Passed through to the tests, and able to change what they do.
 const VARIABLES = [
   'CI',

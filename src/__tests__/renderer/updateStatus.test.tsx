@@ -1,7 +1,7 @@
 import { expect, test, vi } from 'vitest';
-import { listenForUpdateStatus } from '../../components/updateStatus';
+import { listenForAvailableUpdate, listenForUpdateStatus } from '../../components/updateStatus';
 import { useProjectStore } from '../../stores/projectStore';
-import type { UpdateStatus } from '../../types';
+import type { UpdateNotice, UpdateStatus } from '../../types';
 
 test('a check for updates shows as one toast that each step replaces, and the download or the wait on chats after it can be cancelled from it', () => {
   let push: (status: UpdateStatus) => void = () => {};
@@ -30,5 +30,39 @@ test('a check for updates shows as one toast that each step replaces, and the do
   expect(window.api.cancelUpdate).toHaveBeenCalledTimes(2);
   push({ kind: 'up-to-date' });
   expect(shown()).toEqual(["You're up to date"]);
+  push({ kind: 'failed', reason: 'it needs 900 MB free in /home/me' });
+  expect(shown()).toEqual(["Couldn't update Ouijit: it needs 900 MB free in /home/me"]);
   stop();
+});
+
+test('a version this copy does not install itself says how to get it, and its button does the first step', async () => {
+  let push: (notice: UpdateNotice) => void = () => {};
+  const api = window.api as unknown as Record<string, unknown>;
+  api.onUpdateAvailable = vi.fn((callback: (notice: UpdateNotice) => void) => {
+    push = callback;
+    return () => {};
+  });
+  api.openExternal = vi.fn();
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal('navigator', Object.assign(Object.create(navigator), { clipboard: { writeText } }));
+  useProjectStore.setState({ toasts: [] });
+  const stop = listenForAvailableUpdate();
+  const toast = () => useProjectStore.getState().toasts.at(-1)!;
+
+  push({ version: '1.15.0', how: 'Install it with apt.', action: { label: 'Download', url: 'https://x/a.deb' } });
+  expect(toast()).toMatchObject({
+    message: 'Version 1.15.0 is available. Install it with apt.',
+    actionLabel: 'Download',
+  });
+  toast().onAction?.();
+  expect(window.api.openExternal).toHaveBeenCalledWith('https://x/a.deb');
+
+  push({ version: '1.15.0', how: 'Run this.', action: { label: 'Copy Command', copy: 'curl | sh' } });
+  toast().onAction?.();
+  expect(writeText).toHaveBeenCalledWith('curl | sh');
+
+  push({ version: '1.15.0', how: 'From the AUR.' });
+  expect(toast()).toMatchObject({ actionLabel: undefined, onAction: undefined, persistent: true });
+  stop();
+  vi.unstubAllGlobals();
 });

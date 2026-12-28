@@ -257,7 +257,7 @@ export function AppGeneralSettings() {
         />
         <ToggleRow
           label="Check for updates automatically"
-          description="When off, Ouijit won't contact the update service or download new versions."
+          description="When off, Ouijit looks for new versions only when you choose Check for Updates…."
           checked={autoUpdate}
           onChange={() => void setAutoUpdate(!autoUpdate)}
         />

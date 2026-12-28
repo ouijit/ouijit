@@ -1,5 +1,8 @@
+import * as fs from 'node:fs';
 import * as http from 'node:http';
 import type { AddressInfo } from 'node:net';
+import * as os from 'node:os';
+import * as path from 'node:path';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { autoUpdater } from 'electron';
 import {
@@ -14,6 +17,7 @@ import {
 import { semverGt } from '../utils/semver';
 import { betaVersionProblem } from '../../scripts/check-beta-version.mjs';
 import type { AppSettings } from '../ipc/appIpc';
+import type { InstallKind } from '../updates/installKind';
 
 const mockGetVersion = vi.fn(() => '1.0.0');
 const mockFetch = vi.fn();
@@ -68,12 +72,19 @@ type GitHubRelease = {
 let releases: GitHubRelease[] = [];
 
 function publish(tag: string, { prerelease = false, draft = false } = {}): void {
-  const assets = ['darwin-arm64.zip', 'darwin-arm64.dmg', 'darwin-x64.zip', 'darwin-x64.dmg', 'linux-x64.zip'].map(
-    (suffix) => ({
-      name: `ouijit-${suffix}`,
-      browser_download_url: `https://github.com/ouijit/ouijit/releases/download/${tag}/ouijit-${suffix}`,
-    }),
-  );
+  const assets = [
+    'darwin-arm64.zip',
+    'darwin-arm64.dmg',
+    'darwin-x64.zip',
+    'darwin-x64.dmg',
+    'linux-x64.zip',
+    'linux-x64.deb',
+    'linux-x64.tar.xz',
+    'linux-x64.manifest',
+  ].map((suffix) => ({
+    name: `ouijit-${suffix}`,
+    browser_download_url: `https://github.com/ouijit/ouijit/releases/download/${tag}/ouijit-${suffix}`,
+  }));
   releases.unshift({
     tag_name: tag,
     html_url: `https://github.com/ouijit/ouijit/releases/tag/${tag}`,
@@ -90,7 +101,9 @@ async function github(url: string, init?: RequestInit) {
   const respond = (status: number, body: unknown) => ({ ok: status === 200, status, json: async () => body });
   const visible = releases.filter((release) => !release.draft);
   if (pathname === '/repos/ouijit/ouijit/releases') {
-    return respond(200, visible.slice(0, Number(searchParams.get('per_page') ?? 30)));
+    const perPage = Number(searchParams.get('per_page') ?? 30);
+    const from = (Number(searchParams.get('page') ?? 1) - 1) * perPage;
+    return respond(200, visible.slice(from, from + perPage));
   }
   const tag = /^\/repos\/ouijit\/ouijit\/releases\/tags\/(.+)$/.exec(pathname)?.[1];
   const release = tag && visible.find((candidate) => candidate.tag_name === tag);
@@ -163,6 +176,8 @@ describe('beta numbering', () => {
 });
 
 describe('checkForLinuxUpdate', () => {
+  const check = (kind: InstallKind = 'by-hand') => checkForLinuxUpdate(mockWindow, async () => kind);
+
   beforeEach(() => {
     _resetForTesting();
     mockGetVersion.mockReturnValue('1.12.0');
@@ -172,16 +187,17 @@ describe('checkForLinuxUpdate', () => {
     publish('v1.12.0');
     publish('v1.13.0-beta.1', { prerelease: true });
     publish('v1.13.0-beta.2');
-    await checkForLinuxUpdate(mockWindow);
+    await check();
     expect(mockTypedPush).not.toHaveBeenCalled();
 
     publish('v1.12.1');
-    await checkForLinuxUpdate(mockWindow);
-    await checkForLinuxUpdate(mockWindow);
+    await check();
+    await check();
     expect(mockTypedPush).toHaveBeenCalledTimes(1);
     expect(mockTypedPush).toHaveBeenCalledWith('update-available', {
       version: '1.12.1',
-      url: 'https://github.com/ouijit/ouijit/releases/tag/v1.12.1',
+      how: expect.stringContaining('curl -fsSL https://ouijit.com/install.sh | sh'),
+      action: { label: 'Copy Command', copy: 'curl -fsSL https://ouijit.com/install.sh | sh' },
     });
   });
 
@@ -189,22 +205,62 @@ describe('checkForLinuxUpdate', () => {
     mockGetVersion.mockReturnValue('1.13.0-beta.1');
     publish('v1.13.0-beta.1', { prerelease: true });
     publish('v1.12.1');
-    await checkForLinuxUpdate(mockWindow);
+    await check();
     expect(mockTypedPush).not.toHaveBeenCalled();
 
     publish('v1.13.0-beta.2', { prerelease: true });
-    await checkForLinuxUpdate(mockWindow);
+    await check();
+    // The install script has only stable releases.
+    expect(mockTypedPush.mock.lastCall![1].action).toEqual({
+      label: 'Download',
+      url: 'https://github.com/ouijit/ouijit/releases/tag/v1.13.0-beta.2',
+    });
     publish('v1.13.0');
     publish('v2.0.0');
-    await checkForLinuxUpdate(mockWindow);
+    await check();
     expect(mockTypedPush.mock.calls.map(([, payload]) => payload.version)).toEqual(['1.13.0-beta.2']);
+  });
+
+  it('finds the latest release behind any number of other channels’', async () => {
+    publish('v1.11.0');
+    publish('v1.12.1');
+    for (let night = 1; night <= 40; night++) publish(`nightly-1.13.0-${night}`);
+    for (let beta = 1; beta <= 30; beta++) publish(`v1.13.0-beta.${beta}`, { prerelease: true });
+    await check();
+    expect(mockTypedPush.mock.calls.map(([, notice]) => notice.version)).toEqual(['1.12.1']);
+
+    mockTypedPush.mockClear();
+    mockGetVersion.mockReturnValue('1.12.1');
+    await check();
+    expect(mockTypedPush).not.toHaveBeenCalled();
+  });
+
+  it('tells each kind of package how it is updated', async () => {
+    publish('v1.12.1');
+    const notices = [];
+    for (const kind of ['deb', 'pacman'] as const) {
+      _resetForTesting();
+      await check(kind);
+      notices.push(mockTypedPush.mock.lastCall![1]);
+    }
+    expect(notices).toEqual([
+      {
+        version: '1.12.1',
+        how: expect.stringContaining('sudo apt install ./ouijit-linux-x64.deb'),
+        action: {
+          label: 'Download',
+          url: 'https://github.com/ouijit/ouijit/releases/download/v1.12.1/ouijit-linux-x64.deb',
+        },
+      },
+      { version: '1.12.1', how: expect.stringMatching(/ouijit-bin.*few hours/) },
+    ]);
   });
 
   it('carries on through an API error or a network failure', async () => {
     mockFetch.mockResolvedValueOnce({ ok: false, status: 403 });
-    await checkForLinuxUpdate(mockWindow);
+    await check();
     mockFetch.mockRejectedValueOnce(new Error('network failure'));
-    await checkForLinuxUpdate(mockWindow);
+    await check();
     expect(mockTypedPush).not.toHaveBeenCalled();
   });
 });
@@ -227,6 +283,51 @@ describe('initUpdater opt-out gates', () => {
   it('returns early in dev mode (not packaged)', async () => {
     await initUpdater(mockWindow, settings, NO_CHATS);
     expect(mockFetch).not.toHaveBeenCalled();
+  });
+});
+
+describe.skipIf(process.platform !== 'linux' || process.arch !== 'x64')('a copy the install script made', () => {
+  let root: string;
+  const realExecutable = process.execPath;
+
+  beforeEach(() => {
+    _resetForTesting();
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    root = fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-managed-'));
+    fs.writeFileSync(path.join(root, 'install.json'), '{"schema": 1, "app": "ouijit"}');
+    fs.mkdirSync(path.join(root, 'versions/1.0.0'), { recursive: true });
+    fs.symlinkSync('versions/1.0.0', path.join(root, 'current'));
+    process.execPath = path.join(root, 'versions/1.0.0/ouijit');
+    isPackaged = true;
+    mockGetVersion.mockReturnValue('1.0.0');
+  });
+  afterEach(() => {
+    cleanupUpdater();
+    vi.useRealTimers();
+    process.execPath = realExecutable;
+    isPackaged = false;
+    stored.clear();
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  it('asks again in the background for an update the user picked and the network lost', async () => {
+    publish('v1.0.1');
+    let manifestsAsked = 0;
+    mockFetch.mockImplementation((url: string, init?: RequestInit) => {
+      if (!url.endsWith('.manifest')) return github(url, init);
+      manifestsAsked++;
+      return Promise.reject(new Error('offline'));
+    });
+    stored.set('disableUpdates', '1');
+    await initUpdater(mockWindow, settings, NO_CHATS);
+    mockShowMessageBox.mockResolvedValueOnce({ response: 0 });
+    await checkForUpdatesNow(mockWindow);
+    expect(mockTypedPush.mock.lastCall).toEqual(['update-status', { kind: 'failed', reason: undefined }]);
+    expect(manifestsAsked).toBe(1);
+
+    stored.delete('disableUpdates');
+    await vi.advanceTimersByTimeAsync(60 * 60 * 1000);
+    await vi.waitFor(() => expect(manifestsAsked).toBe(2));
   });
 });
 

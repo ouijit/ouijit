@@ -1,13 +1,16 @@
-import { app, autoUpdater, BrowserWindow, dialog, net, shell, type MessageBoxOptions } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, net, shell, type MessageBoxOptions } from 'electron';
 import { execFile } from 'node:child_process';
 import * as fs from 'node:fs';
-import * as http from 'node:http';
 import * as path from 'node:path';
-import type { AddressInfo } from 'node:net';
 import { promisify } from 'node:util';
 import { getLogger } from './logger';
 import { appPush, type AppSettings } from './ipc/appIpc';
-import type { UpdateStatus } from './types';
+import type { UpdateNotice, UpdateStatus } from './types';
+import { IDENTITY } from './appIdentities.mjs';
+import type { Outcome, Release, UpdateInstaller, UpdateSource } from './updates/installer';
+import { howToUpdate, installKind, managedRoot, type InstallKind } from './updates/installKind';
+import { linuxInstaller } from './updates/linux';
+import { squirrelInstaller } from './updates/squirrel';
 import { compareVersions, isPrerelease, semverGt } from './utils/semver';
 
 const updaterLog = getLogger().scope('updater');
@@ -18,8 +21,6 @@ const CHECK_INTERVAL = 60 * 60 * 1000;
 const execFileAsync = promisify(execFile);
 
 let updateIntervalId: ReturnType<typeof setInterval> | null = null;
-
-type Release = { version: string; url: string; zip: string | null };
 
 type GitHubRelease = {
   tag_name: string;
@@ -37,32 +38,46 @@ type GitHubRelease = {
  * without the mark still never reaches a release build.
  */
 function takes(release: GitHubRelease): boolean {
-  if (release.draft) return false;
+  if (release.draft || !release.tag_name.startsWith(IDENTITY.tagPrefix)) return false;
   return isPrerelease(app.getVersion()) === (release.prerelease || isPrerelease(release.tag_name));
 }
 
-/** The releases this build takes, newest first, or null if GitHub could not be read. */
+const PER_PAGE = 30;
+
+async function apiUrl(): Promise<string> {
+  const local = process.platform === 'linux' ? await localFeed() : null;
+  return `${local ?? 'https://api.github.com'}/repos/${REPO}`;
+}
+
+/**
+ * The releases this build takes, newest first, from the first page of
+ * GitHub's list to have any: another channel can publish many in between.
+ * Null if GitHub could not be read.
+ */
 async function fetchReleases(): Promise<Release[] | null> {
   try {
-    const response = await net.fetch(`https://api.github.com/repos/${REPO}/releases?per_page=30`, {
-      headers: { Accept: 'application/vnd.github.v3+json' },
-    });
+    const api = await apiUrl();
+    for (let page = 1; ; page++) {
+      const response = await net.fetch(`${api}/releases?per_page=${PER_PAGE}&page=${page}`, {
+        headers: { Accept: 'application/vnd.github.v3+json' },
+      });
 
-    if (!response.ok) {
-      updaterLog.warn('GitHub API error', { status: response.status });
-      return null;
+      if (!response.ok) {
+        updaterLog.warn('GitHub API error', { status: response.status });
+        return null;
+      }
+
+      const listed = (await response.json()) as GitHubRelease[];
+      const ours = listed.filter(takes);
+      if (!ours.length && listed.length === PER_PAGE) continue;
+      return ours
+        .map((release) => ({
+          version: release.tag_name.slice(IDENTITY.tagPrefix.length),
+          url: release.html_url,
+          assets: release.assets.map((asset) => ({ name: asset.name, url: asset.browser_download_url })),
+        }))
+        .sort((a, b) => compareVersions(b.version, a.version));
     }
-
-    return ((await response.json()) as GitHubRelease[])
-      .filter(takes)
-      .map((release) => ({
-        version: release.tag_name.replace(/^v/, ''),
-        url: release.html_url,
-        zip:
-          release.assets.find((asset) => asset.name === `ouijit-${process.platform}-${process.arch}.zip`)
-            ?.browser_download_url ?? null,
-      }))
-      .sort((a, b) => compareVersions(b.version, a.version));
   } catch (error) {
     updaterLog.warn('release lookup failed', {
       error: error instanceof Error ? error.message : String(error),
@@ -81,74 +96,29 @@ async function fetchReleases(): Promise<Release[] | null> {
  */
 let requestedVersion: string | null = null;
 
-async function checkForMacUpdate(): Promise<void> {
-  if (await localFeed()) return;
+async function checkInBackground(): Promise<void> {
+  if (!installer || (await testFeed())) return;
   const latest = (await fetchReleases())?.[0];
-  if (!latest?.zip || !semverGt(latest.version, app.getVersion())) return;
+  if (!latest || !installer.takes(latest) || !semverGt(latest.version, app.getVersion())) return;
   if (requestedVersion && !semverGt(latest.version, requestedVersion)) return;
 
-  requestedVersion = latest.version;
-  updaterLog.info('asking Squirrel for an update', { version: latest.version });
-  void askSquirrel(await releaseFeed(latest));
+  await download({ release: latest });
 }
 
-/**
- * The feed Squirrel reads a release from, served by this process in
- * update.electronjs.org's shape. That service skips every pre-release, so a
- * beta could not update through it, and serves any release not marked one, so
- * which release a build takes is decided here, in `takes`, instead.
- */
-let offered: Release | null = null;
-let feedServer: Promise<http.Server> | null = null;
-
-async function releaseFeed(release: Release): Promise<string> {
-  offered = release;
-  feedServer ??= new Promise((resolve, reject) => {
-    const server = http.createServer((request, response) => {
-      if (request.url !== '/feed' || !offered?.zip) {
-        response.writeHead(204).end();
-        return;
-      }
-      response.writeHead(200, { 'Content-Type': 'application/json' });
-      response.end(JSON.stringify({ url: offered.zip, name: offered.version, notes: '' }));
-    });
-    server.unref();
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', () => resolve(server));
-  });
-  const { port } = (await feedServer).address() as AddressInfo;
-  return `http://127.0.0.1:${port}/feed`;
-}
+/** What this copy of the app updates itself with, where it can. */
+let installer: UpdateInstaller | null = null;
 
 /** A test feed the download in progress came from, named in the restart prompt. */
 let askedTestFeed: string | null = null;
 
-type Outcome = { kind: 'downloaded'; version: string | null } | { kind: 'none' } | { kind: 'error' };
-
-/** Squirrel's check in progress: one at a time, since its events do not say which check they answer. */
-let inFlight: Promise<Outcome> | null = null;
-let settle: ((outcome: Outcome) => void) | null = null;
-/** Squirrel has found an update for the check in progress and is downloading it. */
-let downloading = false;
-
-function askSquirrel(feed: string, test = false): Promise<Outcome> {
-  if (inFlight) return inFlight;
-  askedTestFeed = test ? feed : null;
-  inFlight = new Promise((resolve) => (settle = resolve));
-  autoUpdater.setFeedURL({
-    url: feed,
-    headers: { 'User-Agent': `${app.getName()}/${app.getVersion()} (${process.platform}: ${process.arch})` },
-  });
-  autoUpdater.checkForUpdates();
-  return inFlight;
-}
-
-function settleSquirrel(outcome: Outcome): void {
-  const done = settle;
-  inFlight = null;
-  settle = null;
-  downloading = false;
-  done?.(outcome);
+async function download(source: UpdateSource): Promise<Outcome> {
+  if (!installer) return { kind: 'error' };
+  if (!installer.downloading) askedTestFeed = 'feed' in source ? source.feed : null;
+  const version = 'release' in source ? source.release.version : null;
+  if (version) requestedVersion = version;
+  const outcome = await installer.download(source);
+  if (outcome.kind === 'error' && outcome.again && requestedVersion === version) requestedVersion = null;
+  return outcome;
 }
 
 /**
@@ -162,6 +132,8 @@ function settleSquirrel(outcome: Outcome): void {
  * While one is set, releases are not looked up at all and the hourly check
  * asks nothing: the feed offers its build whatever is installed, so only
  * Check for Updates… reads it.
+ *
+ * On Linux it stands in for GitHub's API instead, and is read as that is.
  */
 export async function localFeed(): Promise<string | null> {
   let value = process.env.OUIJIT_UPDATE_FEED;
@@ -189,6 +161,9 @@ function isLoopbackFeed(value: string): boolean {
   }
 }
 
+/** A feed that offers one build, which only Squirrel reads. */
+const testFeed = () => (process.platform === 'darwin' ? localFeed() : Promise.resolve(null));
+
 type Show = (options: MessageBoxOptions) => Promise<{ response: number }>;
 
 /** Stands in for the dialogs under scripts/check-update-install.mjs, which has no one to answer them. */
@@ -212,23 +187,10 @@ function report(status: UpdateStatus, window: BrowserWindow | null = null): void
   if (target && !target.isDestroyed()) appPush(target, 'update-status', status);
 }
 
-/** What Squirrel has downloaded and holds for the next restart. */
+/** What is downloaded and waits for the next restart. */
 let downloaded: { version: string | null } | null = null;
-/** Restart was chosen and Squirrel is installing: an error now is the install failing. */
-let installing = false;
-
-function install(): void {
-  installing = true;
-  try {
-    autoUpdater.quitAndInstall();
-  } catch (error) {
-    installFailed(error instanceof Error ? error : new Error(String(error)));
-  }
-}
-
 function installFailed(error: Error): void {
   updaterLog.warn('update could not be installed', { error: error.message });
-  installing = false;
   downloaded = null;
   requestedVersion = null;
   report({ kind: 'install-failed' });
@@ -248,7 +210,7 @@ export function cancelUpdate(): void {
 async function restartNow(busy: { id: string }[]): Promise<void> {
   await Promise.all(busy.map((chat) => hooks.interrupt(chat.id).catch(() => undefined)));
   hooks.restarting();
-  install();
+  installer?.restart();
 }
 
 async function restartWhenDone(count: number): Promise<void> {
@@ -276,7 +238,7 @@ async function restartWhenDone(count: number): Promise<void> {
   restartWait = null;
   report({ kind: 'done' });
   hooks.restarting();
-  install();
+  installer?.restart();
 }
 
 /**
@@ -325,36 +287,31 @@ async function promptRestart(version: string | null, show: Show = showAlone): Pr
   }
 }
 
-let macUpdaterReady = false;
-
-/** How long Check for Updates waits for Squirrel to answer, then for the download it started. */
+/** How long Check for Updates waits for an answer, then for the download it started. */
 const ANSWER_MS = 60_000;
 const DOWNLOAD_MS = 15 * 60_000;
 
-/** Check for Updates… waiting on Squirrel: its toast, and the deadline a download moves out. */
-let waiting: { toast: () => void; extend: () => void } | null = null;
+/** Check for Updates… waiting on a download: shows its toast, and moves its deadline out. */
+let waiting: (() => void) | null = null;
 
-/** Squirrel's answer to the check `ask` starts or joins, or an error if it goes quiet. */
-function answer(ask: () => Promise<Outcome>, window: BrowserWindow | null, version: string | null): Promise<Outcome> {
+/** What comes of the download from `source`, or of the one it joins, or an error if that goes quiet. */
+function answer(source: UpdateSource, window: BrowserWindow | null, version: string | null): Promise<Outcome> {
   return new Promise((resolve) => {
     let timer: ReturnType<typeof setTimeout>;
+    let toasted = false;
     const arm = (ms: number) => {
       clearTimeout(timer);
-      timer = setTimeout(() => {
-        updaterLog.warn('Squirrel did not answer in time');
-        settleSquirrel({ kind: 'error' });
-      }, ms);
+      timer = setTimeout(() => installer?.giveUp(), ms);
     };
     arm(ANSWER_MS);
-    waiting = {
-      toast: () => pendingInstall && report({ kind: 'downloading', version }, window),
-      extend: () => arm(DOWNLOAD_MS),
-    };
-    const outcome = ask();
-    if (downloading) {
+    const onDownloading = () => {
       arm(DOWNLOAD_MS);
-      waiting.toast();
-    }
+      if (pendingInstall && !toasted) report({ kind: 'downloading', version }, window);
+      toasted = true;
+    };
+    waiting = onDownloading;
+    const outcome = download(source);
+    if (installer?.downloading) onDownloading();
     void outcome.then((result) => {
       clearTimeout(timer);
       waiting = null;
@@ -418,6 +375,22 @@ async function feedOffer(feed: string): Promise<FeedOffer> {
   }
 }
 
+/** For a copy the app can't update itself: what to do instead. */
+async function offerByHand(release: Release, show: Show): Promise<void> {
+  const { how, action } = howToUpdate((await kindOfInstall?.()) ?? null, release);
+  const buttons = action ? [action.label, 'Later'] : ['OK'];
+  const { response } = await show({
+    message: `Ouijit ${release.version} is available`,
+    detail: [`You have ${app.getVersion()}.`, how].filter(Boolean).join('\n\n'),
+    buttons,
+    defaultId: 0,
+    cancelId: buttons.length - 1,
+  });
+  if (!action || response !== 0) return;
+  if ('url' in action) await shell.openExternal(action.url);
+  else clipboard.writeText(action.copy);
+}
+
 async function checkOnce(window: BrowserWindow | null): Promise<void> {
   const show: Show = (options) =>
     answerDialogs
@@ -429,7 +402,7 @@ async function checkOnce(window: BrowserWindow | null): Promise<void> {
   const upToDate = () => report({ kind: 'up-to-date' }, window);
   const couldNotCheck = () => report({ kind: 'failed' }, window);
 
-  const feed = macUpdaterReady ? await localFeed() : null;
+  const feed = installer ? await testFeed() : null;
   if (!feed && downloaded) {
     const choice = await offerUpdate(downloaded.version, show, null);
     if (choice) await installAs(choice);
@@ -438,35 +411,24 @@ async function checkOnce(window: BrowserWindow | null): Promise<void> {
 
   report({ kind: 'checking' }, window);
   let version: string | null;
-  let ask: () => Promise<Outcome>;
+  let source: UpdateSource;
   if (feed) {
     const offer = await feedOffer(feed);
     if (offer.kind === 'none') return upToDate();
     if (offer.kind === 'error') return couldNotCheck();
     version = offer.version;
-    ask = () => askSquirrel(feed, true);
+    source = { feed };
   } else {
     const releases = await fetchReleases();
     const latest = releases?.[0];
     if (!releases) return couldNotCheck();
     if (!latest || !semverGt(latest.version, current)) return upToDate();
-    if (!macUpdaterReady || !latest.zip) {
+    if (!installer?.takes(latest)) {
       report({ kind: 'done' }, window);
-      const { response } = await show({
-        message: `Ouijit ${latest.version} is available`,
-        detail: `You have ${current}.`,
-        buttons: ['Download', 'Later'],
-        defaultId: 0,
-        cancelId: 1,
-      });
-      if (response === 0) await shell.openExternal(latest.url);
-      return;
+      return offerByHand(latest, show);
     }
     version = latest.version;
-    ask = async () => {
-      requestedVersion = latest.version;
-      return askSquirrel(await releaseFeed(latest));
-    };
+    source = { release: latest };
   }
 
   report({ kind: 'done' }, window);
@@ -474,75 +436,77 @@ async function checkOnce(window: BrowserWindow | null): Promise<void> {
   if (!choice) return;
   pendingInstall = choice;
   updaterLog.info('downloading an update the user asked for', { version, feed });
-  const outcome = await answer(ask, window, version);
+  const outcome = await answer(source, window, version);
   const chosen = pendingInstall;
   pendingInstall = null;
   if (outcome.kind === 'none') return upToDate();
-  if (outcome.kind !== 'downloaded') return couldNotCheck();
+  if (outcome.kind !== 'downloaded') return report({ kind: 'failed', reason: outcome.reason }, window);
   if (chosen) await installAs(chosen);
   else report({ kind: 'done' }, window);
 }
 
-function listenToSquirrel(): void {
-  if (macUpdaterReady) return;
-  macUpdaterReady = true;
-  autoUpdater.on('error', (error) => {
-    updaterLog.warn('updater error', { error: error.message });
-    if (installing) return installFailed(error);
-    settleSquirrel({ kind: 'error' });
-  });
-  autoUpdater.on('update-available', () => {
-    updaterLog.info('update available, downloading');
-    downloading = true;
-    waiting?.extend();
-    waiting?.toast();
-  });
-  autoUpdater.on('update-not-available', () => {
-    updaterLog.info('no update available');
-    settleSquirrel({ kind: 'none' });
-  });
-  autoUpdater.on('update-downloaded', (_event, _releaseNotes, releaseName) => {
-    const version = releaseName ? releaseName.replace(/^v/, '') : null;
-    updaterLog.info('update downloaded', { version });
+const installerEvents = {
+  downloading: () => waiting?.(),
+  downloaded(version: string | null) {
     downloaded = { version };
-    const checkWaits = waiting !== null;
-    settleSquirrel({ kind: 'downloaded', version });
-    if (!checkWaits) void promptRestart(version);
-  });
+    if (!waiting) void promptRestart(version);
+  },
+  installFailed,
+};
+
+/** Null for a copy the app does not update itself. */
+function installerHere(): UpdateInstaller | null {
+  if (process.platform === 'darwin') return squirrelInstaller(installerEvents);
+  const root = managedRoot(process.execPath);
+  if (!root) return null;
+  return linuxInstaller(
+    {
+      root,
+      runningVersion: app.getVersion(),
+      fetch: (url, init) => net.fetch(url, init),
+      relaunch(execPath) {
+        app.relaunch({ execPath, args: process.argv.slice(1) });
+        app.quit();
+      },
+    },
+    installerEvents,
+  );
 }
 
-function initMacUpdater(mainWindow: BrowserWindow, restart: RestartHooks): void {
+function startChecking(mainWindow: BrowserWindow, restart: RestartHooks, check: () => Promise<void>): void {
   hooks = restart;
   mainWindowForToasts = mainWindow;
-  listenToSquirrel();
-
-  const check = () => checkForMacUpdate();
-  check();
-  updateIntervalId = setInterval(check, CHECK_INTERVAL);
-  updaterLog.info('macOS auto-updater initialized');
+  installer ??= installerHere();
+  void check();
+  updateIntervalId = setInterval(() => void check(), CHECK_INTERVAL);
+  updaterLog.info('updater initialized', { updatesItself: !!installer });
 }
 
 /**
- * For scripts/check-update-install.mjs: Check for Updates… from the feed it
- * leaves in userData, once, with each dialog logged and answered Restart.
+ * For scripts/check-update-install.mjs and smoke-linux.mjs: Check for Updates…
+ * from the feed they leave in userData, once, with each dialog logged and answered Restart.
  */
 export function installTestUpdate(userData: string): void {
   const file = path.join(userData, 'e2e-update-feed');
-  if (process.platform !== 'darwin' || !fs.existsSync(file)) return;
+  if (!fs.existsSync(file)) return;
   process.env.OUIJIT_UPDATE_FEED = fs.readFileSync(file, 'utf8').trim();
   fs.rmSync(file);
   answerDialogs = async (options) => {
     updaterLog.info('test update dialog', { message: options.message, buttons: options.buttons ?? [] });
     return { response: 0 };
   };
-  listenToSquirrel();
+  installer ??= installerHere();
   updaterLog.info('test update through Check for Updates');
   void checkForUpdatesNow(null);
 }
 
 let lastNotifiedVersion: string | null = null;
 
-export async function checkForLinuxUpdate(mainWindow: BrowserWindow): Promise<void> {
+/** Tells a copy the app does not update itself about a newer release, once. */
+export async function checkForLinuxUpdate(
+  mainWindow: BrowserWindow,
+  kindOfInstall: () => Promise<InstallKind>,
+): Promise<void> {
   const release = (await fetchReleases())?.[0];
   if (!release) return;
 
@@ -550,16 +514,30 @@ export async function checkForLinuxUpdate(mainWindow: BrowserWindow): Promise<vo
 
   if (semverGt(release.version, currentVersion) && release.version !== lastNotifiedVersion) {
     lastNotifiedVersion = release.version;
-    appPush(mainWindow, 'update-available', { version: release.version, url: release.url });
-    updaterLog.info('update available', { current: currentVersion, latest: release.version });
+    const kind = await kindOfInstall();
+    const notice: UpdateNotice = { version: release.version, ...howToUpdate(kind, release) };
+    appPush(mainWindow, 'update-available', notice);
+    updaterLog.info('update available', { current: currentVersion, latest: release.version, kind });
   }
 }
 
-function initLinuxUpdater(mainWindow: BrowserWindow): void {
-  const check = () => checkForLinuxUpdate(mainWindow);
-  check();
-  updateIntervalId = setInterval(check, CHECK_INTERVAL);
-  updaterLog.info('Linux update checker initialized');
+let kindOfInstall: (() => Promise<InstallKind>) | null = null;
+
+/** Check for Updates… works with automatic checks off too, so that setting is read at each check instead. */
+function initLinuxUpdater(mainWindow: BrowserWindow, settings: AppSettings, restart: RestartHooks): void {
+  const kindHere = () => installKind(process.execPath);
+  kindOfInstall = kindHere;
+  startChecking(mainWindow, restart, async () => {
+    if (await checksDisabled(settings)) return;
+    await (installer ? checkInBackground() : checkForLinuxUpdate(mainWindow, kindHere));
+  });
+}
+
+/** Once this version is open and its ouid has answered, the ones before it are no longer needed. */
+export function versionSettled(): void {
+  void installer
+    ?.removeOldVersions()
+    .catch((error: unknown) => updaterLog.warn('could not remove old versions', { error: String(error) }));
 }
 
 export async function checkWhatsNew(mainWindow: BrowserWindow, settings: AppSettings): Promise<void> {
@@ -578,9 +556,12 @@ export async function checkWhatsNew(mainWindow: BrowserWindow, settings: AppSett
     // Only show when the version actually increased (not a downgrade)
     if (!semverGt(currentVersion, lastSeen)) return;
 
-    const response = await net.fetch(`https://api.github.com/repos/${REPO}/releases/tags/v${currentVersion}`, {
-      headers: { Accept: 'application/vnd.github.v3+json' },
-    });
+    const response = await net.fetch(
+      `https://api.github.com/repos/${REPO}/releases/tags/${IDENTITY.tagPrefix}${currentVersion}`,
+      {
+        headers: { Accept: 'application/vnd.github.v3+json' },
+      },
+    );
 
     if (!response.ok) {
       updaterLog.warn('failed to fetch release notes', { status: response.status });
@@ -605,24 +586,14 @@ export function cleanupUpdater(): void {
     clearInterval(updateIntervalId);
     updateIntervalId = null;
   }
-  feedServer?.then(
-    (server) => server.close(),
-    () => undefined,
-  );
-  feedServer = null;
-  offered = null;
+  installer?.close();
 }
 
 export function _resetForTesting(): void {
   lastNotifiedVersion = null;
   requestedVersion = null;
   askedTestFeed = null;
-  macUpdaterReady = false;
-  inFlight = null;
-  settle = null;
   downloaded = null;
-  downloading = false;
-  installing = false;
   waiting = null;
   checkRunning = null;
   pendingInstall = null;
@@ -632,7 +603,16 @@ export function _resetForTesting(): void {
   restartWait = null;
   mainWindowForToasts = null;
   cleanupUpdater();
+  installer = null;
+  kindOfInstall = null;
 }
+
+// Settings are ouid's, and an ouid that cannot start may need the update to fix it.
+const checksDisabled = (settings: AppSettings) =>
+  settings.get('disableUpdates').then(
+    (value) => value === '1',
+    () => false,
+  );
 
 export async function initUpdater(
   mainWindow: BrowserWindow,
@@ -644,9 +624,9 @@ export async function initUpdater(
     return;
   }
 
-  // Settings are ouid's, and an ouid that cannot start may need the update to fix it.
-  const disabled = await settings.get('disableUpdates').catch(() => undefined);
-  if (disabled === '1') {
+  if (process.platform === 'linux' && app.isPackaged) initLinuxUpdater(mainWindow, settings, restart);
+
+  if (await checksDisabled(settings)) {
     updaterLog.info('updates disabled by setting');
     return;
   }
@@ -657,9 +637,7 @@ export async function initUpdater(
   }
 
   if (process.platform === 'darwin') {
-    initMacUpdater(mainWindow, restart);
-  } else if (process.platform === 'linux') {
-    initLinuxUpdater(mainWindow);
+    startChecking(mainWindow, restart, checkInBackground);
   }
 
   checkWhatsNew(mainWindow, settings);
