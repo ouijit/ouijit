@@ -123,7 +123,10 @@ const imageRefs = [
   ...docsPages.flatMap((page) =>
     [...page.text.matchAll(/<img[^>]*src="(\/[^"]+)"/g)].map((m) => [`website/public${m[1]}`, page.name]),
   ),
-].filter(([src]) => !/^https?:/.test(src));
+]
+  .filter(([src]) => !/^https?:/.test(src))
+  // GitHub shows an image ending in #gh-light-mode-only or #gh-dark-mode-only in that theme alone.
+  .map(([src, source]) => [src.replace(/#gh-(light|dark)-mode-only$/, ''), source]);
 
 for (const [ref, source] of imageRefs) {
   if (!fs.existsSync(path.join(REPO_ROOT, ref))) fail(`${source} references missing file: ${ref}`);
@@ -175,7 +178,7 @@ for (const [ref, source] of imageRefs) {
   requireVariants(scene, source);
   const other = variantPath(scene, theme === 'light' ? 'dark' : 'light');
   if (source === 'README' && !imageRefs.some(([r, s]) => r === other && s === source)) {
-    fail(`README shows ${ref} without ${other} — use a <picture> with both.`);
+    fail(`README shows ${ref} without ${other} — show each in its theme with #gh-light-mode-only and #gh-dark-mode-only.`);
   }
 }
 
