@@ -2,7 +2,7 @@
 
 <br><br>
 
-Ouijit is a task and terminal manager for running Claude Code, Codex, Pi and OpenCode in parallel. Each task gets its own git worktree and opens as a chat or a terminal, where hooks start the agent on the task's prompt. A main chat starts and follows tasks across your projects, and the `ouijit` CLI lets any agent start tasks, steer other agents and show you a plan or a page as it works. Diffs, pull requests and issues are reviewed in the same window, and a note on a diff line goes to the agent working in that worktree. Agents can run sandboxed, and they keep working after you quit the app, on your computer or on others over SSH.
+Ouijit is a task and terminal manager for running Claude Code, Codex, Pi, OpenCode and Antigravity in parallel. Each task gets its own git worktree and opens as a chat or a terminal, where hooks start the agent on the task's prompt. A main chat starts and follows tasks across your projects, and the `ouijit` CLI lets any agent start tasks, steer other agents and show you a plan or a page as it works. Diffs, pull requests and issues are reviewed in the same window, and a note on a diff line goes to the agent working in that worktree. Agents can run sandboxed, and they keep working after you quit the app, on your computer or on others over SSH.
 
 Download the latest release:
 
@@ -18,7 +18,7 @@ Free and open source under AGPL-3.0. No account, no sign-in, no telemetry. Every
 
 ## Chat
 
-Describe the work in the main chat and it splits it into tasks across your projects, starts them, and follows each one: it hears when one finishes a turn, waits on an approval, changes column or has a hook fail. Tasks open as chats too, with Claude Code, Codex, Pi, OpenCode or any ACP agent, and a project can have a chat of its own. The main chat runs on the host, in the sandbox, or under a launcher of your own.
+Describe the work in the main chat and it splits it into tasks across your projects, starts them, and follows each one: it hears when one finishes a turn, waits on an approval, changes column or has a hook fail. Tasks open as chats too, with Claude Code, Codex, Pi, OpenCode, Antigravity or any ACP agent, and a project can have a chat of its own. The main chat runs on the host, in the sandbox, or under a launcher of your own.
 
 <img src="website/public/assets/screenshots/task-ask-light.png#gh-light-mode-only" alt="A task open as a chat, asking to run a command on your computer, beside a browser tab showing the app it is building" width="100%"><img src="website/public/assets/screenshots/task-ask-dark.png#gh-dark-mode-only" alt="A task open as a chat, asking to run a command on your computer, beside a browser tab showing the app it is building" width="100%">
 
@@ -40,12 +40,13 @@ Terminals sit in a stack. See only what is waiting on you, or everything by proj
 
 ## Agents
 
-Inside an Ouijit terminal, `claude`, `codex`, `pi` and `opencode` resolve to wrappers around the real binaries that add status hooks and the `ouijit` CLI reference to the session. Nothing outside Ouijit's terminals changes, and your own settings still apply. Agents can create tasks, advance the board, and open panels with no setup. The board shows each agent's live status, and a sound or OS notification fires when a turn ends.
+Inside an Ouijit terminal, `claude`, `codex`, `pi`, `opencode` and `agy` resolve to wrappers around the real binaries that add status hooks and the `ouijit` CLI reference to the session. Nothing outside Ouijit's terminals changes, and your own settings still apply. Agents can create tasks, advance the board, and open panels with no setup. The board shows each agent's live status, and a sound or OS notification fires when a turn ends.
 
 - [Claude Code](https://claude.com/claude-code)
 - [Codex](https://github.com/openai/codex)
 - [Pi](https://pi.dev)
 - [OpenCode](https://opencode.ai)
+- [Antigravity](https://antigravity.google)
 
 To request support for another harness, [open an issue](https://github.com/ouijit/ouijit/issues/new).
 

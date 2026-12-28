@@ -46,6 +46,8 @@ export interface NamedAgent {
     inSharedProfile: boolean;
     /** The origins that pack lets it open. nono keeps only one parent's, so the profile lists them itself. */
     openOrigins: readonly string[];
+    /** Folders under home the pack grants and a first run makes: nono skips a grant for one not there yet. */
+    firstRunFolders?: readonly string[];
   };
 }
 
@@ -217,6 +219,63 @@ export const NAMED_AGENTS = {
       pack: 'nolabs-ai/opencode',
       inSharedProfile: true,
       openOrigins: ['https://auth.openai.com', 'https://claude.ai', 'https://github.com'],
+    },
+  },
+  antigravity: {
+    label: 'Antigravity',
+    command: 'agy',
+    site: 'antigravity.google',
+    hookExamples: { prompt: (text) => `agy -i "${text}"`, continue: 'agy -c' },
+    terminalOnlyCommands: [
+      'config',
+      'settings',
+      'diff',
+      'exit',
+      'quit',
+      'fork',
+      'branch',
+      'help',
+      'mcp',
+      'permissions',
+      'plugin',
+      'plugins',
+      'resume',
+      'switch',
+      'conversation',
+      'rewind',
+      'undo',
+      'add-dir',
+      'agents',
+      'artifact',
+      'detach',
+      'hooks',
+      'open',
+      'skills',
+      'tasks',
+      'projects',
+      'remote-control',
+      'changelog',
+      'context',
+      'copy',
+      'credits',
+      'feedback',
+      'keybindings',
+      'logout',
+      'rename',
+      'statusline',
+      'theme',
+      'title',
+      'voice',
+    ],
+    mcp: null,
+    // It has `--json-schema`, but no flag that keeps the repository's hooks, plugins and MCP servers from loading.
+    lens: null,
+    sandbox: {
+      // It grants reading all of ~/.gemini, where Gemini CLI keeps its login.
+      pack: 'nolabs-ai/antigravity',
+      inSharedProfile: false,
+      openOrigins: ['https://accounts.google.com'],
+      firstRunFolders: ['.gemini/antigravity-cli', '.gemini/config/projects'],
     },
   },
 } satisfies Record<string, NamedAgent>;

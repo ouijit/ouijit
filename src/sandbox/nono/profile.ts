@@ -5,7 +5,7 @@ import { readFileSync, rmSync } from 'node:fs';
 import { createHash, randomBytes } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { NAMED_AGENT_IDS, NAMED_AGENTS } from '../../agents/registry';
+import { NAMED_AGENT_IDS, NAMED_AGENTS, type NamedAgent, type NamedAgentId } from '../../agents/registry';
 import { getLogger } from '../../logger';
 import { getOuidDir, getOuidSocketDir, resolveBundledResourceDir } from '../../paths';
 
@@ -79,8 +79,36 @@ let ensured: Promise<void> | undefined;
  * Rethrows on failure so `prepare` surfaces a clear reason.
  */
 export function ensureUnionProfile(nonoPath: string): Promise<void> {
-  ensured ??= installUnionProfile(nonoPath).finally(() => (ensured = undefined));
+  ensured ??= oneAtATime(() => installUnionProfile(nonoPath)).finally(() => (ensured = undefined));
   return ensured;
+}
+
+/** The profile of an agent the shared one leaves out, to layer on a launch that runs it. */
+export function ensureAgentProfile(nonoPath: string, id: NamedAgentId): Promise<string> {
+  const { pack, openOrigins, firstRunFolders = [] }: NamedAgent['sandbox'] = NAMED_AGENTS[id].sandbox;
+  const { open_urls } = UNION_PROFILE;
+  const profile = {
+    meta: { name: `${OUIJIT_PROFILE_NAME}-${id}` },
+    extends: [pack],
+    open_urls: { ...open_urls, allow_origins: [...new Set([...open_urls.allow_origins, ...openOrigins])] },
+  };
+  return oneAtATime(async () => {
+    await ensurePacks(nonoPath, nonoConfigRoot(), [pack]);
+    await writeProfile(profile);
+    for (const folder of firstRunFolders) {
+      await fs.mkdir(path.join(os.homedir(), folder), { recursive: true });
+    }
+    return profile.meta.name;
+  });
+}
+
+let installing: Promise<unknown> = Promise.resolve();
+
+/** Every install reads and rewrites the one lockfile. */
+function oneAtATime<T>(install: () => Promise<T>): Promise<T> {
+  const next = installing.then(install);
+  installing = next.catch(() => undefined);
+  return next;
 }
 
 /** The registry packs a profile inherits, through others of the user's, that are not installed. */
@@ -111,9 +139,8 @@ export async function missingPacks(profile: string, seen = new Set<string>()): P
  * `ensureUnionProfile`.
  */
 export async function installUnionProfile(nonoPath: string): Promise<void> {
-  const root = nonoConfigRoot();
-  await ensurePacks(nonoPath, root);
-  await writeProfile(root);
+  await ensurePacks(nonoPath, nonoConfigRoot(), PROFILE_PACKAGES);
+  await writeProfile(UNION_PROFILE);
 }
 
 /**
@@ -196,13 +223,13 @@ async function writeLockfile(file: string, lockfile: NonoLockfile): Promise<void
  * nono's registry. Packs are platform-independent JSON, so the bundled tree
  * is valid on every OS.
  */
-async function ensurePacks(nonoPath: string, root: string): Promise<void> {
+async function ensurePacks(nonoPath: string, root: string, packs: readonly string[]): Promise<void> {
   const packagesDir = path.join(root, 'packages');
   const lockfilePath = path.join(packagesDir, 'lockfile.json');
   const { lockfile, corrupt } = await readLockfile(lockfilePath);
 
   const missing: string[] = [];
-  for (const pack of PROFILE_PACKAGES) {
+  for (const pack of packs) {
     const locked = lockfile?.packages[pack] !== undefined;
     if (!locked || !(await pathExists(path.join(packagesDir, pack)))) missing.push(pack);
   }
@@ -253,7 +280,7 @@ async function ensurePacks(nonoPath: string, root: string): Promise<void> {
 
   if (toPull.length > 0) await fs.mkdir(packagesDir, { recursive: true });
   for (const pack of toPull) {
-    nonoLog.info('pulling nono agent pack for the union profile', { pack });
+    nonoLog.info('pulling nono agent pack', { pack });
     try {
       await execFileAsync(nonoPath, ['pull', pack]);
     } catch (error) {
@@ -342,16 +369,7 @@ export function ensureOuidGuardProfile(): Promise<string> {
  */
 async function ensureGuardProfile(kind: string, of: string, deny: string[]): Promise<string> {
   const name = `${OUIJIT_PROFILE_NAME}-${kind}-${createHash('sha1').update(of).digest('hex').slice(0, 10)}`;
-  const guard = { meta: { name }, filesystem: { deny } };
-  const file = path.join(nonoProfilesDir(), `${name}.json`);
-  const desired = `${JSON.stringify(guard, null, 2)}\n`;
-  if ((await fs.readFile(file, 'utf8').catch(() => null)) !== desired) {
-    await fs.mkdir(path.dirname(file), { recursive: true });
-    // Another terminal's nono may be reading it.
-    const written = `${file}.${randomBytes(4).toString('hex')}`;
-    await fs.writeFile(written, desired, 'utf8');
-    await fs.rename(written, file);
-  }
+  await writeProfile({ meta: { name }, filesystem: { deny } });
   return name;
 }
 
@@ -359,18 +377,20 @@ export function nonoProfilesDir(): string {
   return path.join(nonoConfigRoot(), 'profiles');
 }
 
-/** Write the union profile JSON, skipping the write when the file already matches. */
-async function writeProfile(root: string): Promise<void> {
-  const profilesDir = path.join(root, 'profiles');
-  const file = path.join(profilesDir, `${OUIJIT_PROFILE_NAME}.json`);
-  const desired = `${JSON.stringify(UNION_PROFILE, null, 2)}\n`;
+/** Write one of Ouijit's profiles, skipping the write when the file already matches. */
+async function writeProfile(profile: { meta: { name: string } } & Record<string, unknown>): Promise<void> {
+  const file = path.join(nonoProfilesDir(), `${profile.meta.name}.json`);
+  const desired = `${JSON.stringify(profile, null, 2)}\n`;
 
   try {
     if ((await fs.readFile(file, 'utf8')) === desired) return;
   } catch {
     // Absent or unreadable — fall through and (re)write it.
   }
-  await fs.mkdir(profilesDir, { recursive: true });
-  await fs.writeFile(file, desired, 'utf8');
-  nonoLog.info('wrote nono union profile', { file });
+  await fs.mkdir(nonoProfilesDir(), { recursive: true });
+  // Another terminal's nono may be reading it.
+  const written = `${file}.${randomBytes(4).toString('hex')}`;
+  await fs.writeFile(written, desired, 'utf8');
+  await fs.rename(written, file);
+  nonoLog.info('wrote nono profile', { file });
 }

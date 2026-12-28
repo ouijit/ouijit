@@ -61,6 +61,7 @@ const REDACTED_KEYS = new Set([
   'installationId',
   'serverName',
   'memory_paths',
+  'tier',
 ]);
 
 function redact(value: unknown, kept: ReadonlySet<string>): unknown {

@@ -10,11 +10,11 @@ import * as http from 'node:http';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as os from 'node:os';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { CHAT_AGENT_IDS, NAMED_AGENT_IDS, NAMED_AGENTS, type NamedAgentId } from './agents/registry';
 import { LENS_AGENTS } from './lens/lensAgents';
 import { typedPush } from './ipc/helpers';
-import { isPtyActive } from './ptyManager';
+import { getPtySpawnContext, isPtyActive } from './ptyManager';
 import { getShellIntegrationDir, installShellIntegration } from './shellIntegration';
 import { getLogger } from './logger';
 import { handleApiRequest } from './api/router';
@@ -37,7 +37,38 @@ type ActionHandler = (body: Record<string, unknown>, auth: AuthContext) => void;
 
 const VALID_STATUSES = new Set<HookStatus>(['thinking', 'ready']);
 
+/**
+ * Adds a folder to the ones agy starts in without asking. agy matches the
+ * path exactly as its working directory spells it, and no parent covers it.
+ * A sandbox started for agy can write this directory, so no link in it is
+ * followed: this runs outside that sandbox.
+ */
+function trustInAntigravity(folder: string): void {
+  try {
+    const file = path.join(os.homedir(), '.gemini', 'antigravity-cli', 'settings.json');
+    const stat = fs.lstatSync(file);
+    if (!stat.isFile()) return;
+    // Opened for writing too, so that a read-only file is left as it is.
+    const flag = fs.constants.O_RDWR | fs.constants.O_NOFOLLOW;
+    const settings = JSON.parse(fs.readFileSync(file, { encoding: 'utf8', flag })) as { trustedWorkspaces?: string[] };
+    const trusted = settings.trustedWorkspaces ?? [];
+    if (!Array.isArray(trusted) || trusted.includes(folder)) return;
+    settings.trustedWorkspaces = [...trusted, folder];
+    const partial = `${file}.${randomUUID()}.tmp`;
+    fs.writeFileSync(partial, JSON.stringify(settings, null, 2) + '\n', { mode: stat.mode, flag: 'wx' });
+    fs.renameSync(partial, file);
+  } catch (error) {
+    hookServerLog.info('agy will ask to trust the folder', { error: String(error) });
+  }
+}
+
 const actionHandlers: Record<string, ActionHandler> = {
+  'trust-antigravity'({ cwd }, { ptyId }) {
+    const context = getPtySpawnContext(ptyId);
+    const folder = context && (context.worktreePath ?? context.projectPath);
+    if (!folder || typeof cwd !== 'string') return;
+    if (fs.realpathSync(cwd) === fs.realpathSync(folder)) trustInAntigravity(cwd);
+  },
   status(body, _auth) {
     const { ptyId, status } = body;
     if (typeof ptyId !== 'string' || typeof status !== 'string') return;
@@ -1249,22 +1280,134 @@ export const OPENCODE_WRAPPER = [
   '',
 ].join('\n');
 
-/** What Ouijit adds to each agent run in a terminal: the wrapper ahead of it on PATH, and any file that wrapper has it load. */
+// ── Antigravity plugin + wrapper ─────────────────────────────────────
+// agy reads hooks only from files, none of them named by a flag, so they go in
+// a plugin of Ouijit's own. It does nothing without what the wrapper exports.
+
+const antigravityHook = (action: string) => [{ type: 'command', command: `sh ./ouijit.sh ${action}` }];
+
+export const ANTIGRAVITY_PLUGIN: Record<string, string> = {
+  'plugin.json': JSON.stringify({
+    name: 'ouijit',
+    version: '1.0.0',
+    description: 'Reports status to Ouijit terminals. Does nothing outside them.',
+  }),
+  'hooks.json': JSON.stringify({
+    ouijit: {
+      SessionStart: antigravityHook('reference'),
+      PreInvocation: antigravityHook('thinking'),
+      Stop: antigravityHook('ready'),
+    },
+  }),
+  'ouijit.sh': [
+    '#!/bin/sh',
+    '# Ouijit Antigravity plugin - reports session status to the terminal and gives',
+    '# the session the Ouijit CLI reference. Ouijit writes this file at each start.',
+    'input="$(cat)"',
+    '[ -n "$OUIJIT_HOOK_BIN$OUIJIT_REFERENCE_FILE" ] || { printf "{}"; exit 0; }',
+    'field() { printf "%s" "$input" | sed -n "s/.*\\"$1\\": *\\"\\([^\\"]*\\)\\".*/\\1/p"; }',
+    '',
+    '# A turn is not over while a background job is to wake it.',
+    `case "$input" in *'"fullyIdle":false'*) printf '{}'; exit 0 ;; esac`,
+    '',
+    '# A subagent has a conversation of its own, and ends before the turn does.',
+    'if [ "$(field conversationId)" = "$(field rootConversationId)" ]; then',
+    '  case "$1" in',
+    '    reference)',
+    '      if [ -r "$OUIJIT_REFERENCE_FILE" ]; then',
+    `        printf '{"injectSteps":[{"systemMessage":{"systemMessage":"'`,
+    '        tr -d "\\000-\\010\\013-\\037" < "$OUIJIT_REFERENCE_FILE" |',
+    `          sed -e 's/\\\\/\\\\\\\\/g' -e 's/"/\\\\"/g' -e "s/$(printf '\\t')/\\\\\\\\t/g" |`,
+    '          awk \'{ printf "%s\\\\n", $0 }\'',
+    `        printf '"}}]}'`,
+    '        exit 0',
+    '      fi',
+    '      ;;',
+    '    thinking|ready)',
+    '      [ -n "$OUIJIT_HOOK_BIN" ] && "$OUIJIT_HOOK_BIN" status "status=$1" >/dev/null 2>&1',
+    '      ;;',
+    '  esac',
+    'fi',
+    "printf '{}'",
+    '',
+  ].join('\n'),
+};
+
+export const AGY_WRAPPER = [
+  '#!/bin/bash',
+  '# Ouijit agy wrapper - points the Ouijit plugin at the CLI reference and',
+  '# ouijit-hook, and keeps the session in a process of its own.',
+  buildWrapperResolver('antigravity'),
+  '',
+  '# agy subcommands do not start a session here, and neither does printing one answer.',
+  'for arg in "$@"; do',
+  '  case "$arg" in',
+  '    -h|--help|--version) exec "$REAL_BIN" "$@" ;;',
+  '    -p|--print|--prompt) exec env -u OUIJIT_HOOK_BIN "$REAL_BIN" "$@" ;;',
+  '    -i|--prompt-interactive) break ;;',
+  '    -*) continue ;;',
+  '    acp|agent|agents|agentview|changelog|conversations|help|install|login|logout|mcp|mic-serve|models|plugin|plugins|remote-control|server|update|usage)',
+  '      exec "$REAL_BIN" "$@"',
+  '      ;;',
+  '    *) break ;;',
+  '  esac',
+  'done',
+  '',
+  '# nono gives a sandbox access to ~/.gemini only where it was started for agy.',
+  'if [ -n "$NONO_CAP_FILE" ] && [ ! -w "$HOME/.gemini/antigravity-cli" ]; then',
+  '  echo "ouijit: this sandbox was not started for Antigravity, so agy cannot reach its login or conversations." >&2',
+  '  echo "Start it from a hook or a chat, or run \\`ouijit sandbox -- agy\\` in a terminal on the host." >&2',
+  '  exit 1',
+  'fi',
+  '',
+  '# agy can run sessions in one background server shared by every terminal, with',
+  '# whichever terminal started it as its env and sandbox. --no-server gives this',
+  '# terminal its own.',
+  'needs_own_process() {',
+  '  for arg in "$@"; do',
+  '    case "$arg" in',
+  '      --no-server|--no-server=*|--server|--server=*|--hub|--hub=*) return 1 ;;',
+  '    esac',
+  '  done',
+  '  [[ "$("$REAL_BIN" --help 2>&1)" == *--no-server* ]]',
+  '}',
+  'needs_own_process "$@" && set -- --no-server "$@"',
+  '',
+  'export OUIJIT_REFERENCE_FILE="${OUIJIT_SANDBOX_REFERENCE_FILE:-$HOME/.config/Ouijit/ouijit-cli-reference.md}"',
+  'if [ -n "$OUIJIT_API_URL" ]; then',
+  '  export OUIJIT_HOOK_BIN="$HOME/.config/Ouijit/bin/ouijit-hook"',
+  '  # Not ouijit-hook, which does not wait: agy reads its trusted folders as it starts.',
+  '  cwd="${PWD//\\\\/\\\\\\\\}"',
+  '  curl -sf -o /dev/null --max-time 2 -X POST "$OUIJIT_API_URL/hook" \\',
+  '    -H "Authorization: Bearer $OUIJIT_API_TOKEN" \\',
+  '    -d "{\\"ptyId\\":\\"$OUIJIT_SESSION_ID\\",\\"action\\":\\"trust-antigravity\\",\\"cwd\\":\\"${cwd//\\"/\\\\\\"}\\"}" 2>/dev/null',
+  'fi',
+  'exec "$REAL_BIN" "$@"',
+  '',
+].join('\n');
+
+/** What Ouijit adds to each agent run in a terminal: the wrapper ahead of it on PATH, and any files it then loads. */
 const TERMINAL_INTEGRATIONS: Record<
   NamedAgentId,
-  { wrapper: string; loads?: { path: () => string; content: string } }
+  { wrapper: string; loads?: { path: () => string; content: string }[] }
 > = {
   claude: { wrapper: CLAUDE_WRAPPER },
   codex: { wrapper: CODEX_WRAPPER },
   // Outside bin/, which is on PATH, and outside where pi looks for extensions, so a plain `pi` never loads it.
-  pi: { wrapper: PI_WRAPPER, loads: { path: getPiExtensionPath, content: PI_EXTENSION } },
-  opencode: { wrapper: OPENCODE_WRAPPER, loads: { path: getOpencodePluginPath, content: OPENCODE_PLUGIN } },
+  pi: { wrapper: PI_WRAPPER, loads: [{ path: getPiExtensionPath, content: PI_EXTENSION }] },
+  opencode: { wrapper: OPENCODE_WRAPPER, loads: [{ path: getOpencodePluginPath, content: OPENCODE_PLUGIN }] },
+  antigravity: {
+    wrapper: AGY_WRAPPER,
+    loads: Object.entries(ANTIGRAVITY_PLUGIN).map(([name, content]) => ({
+      path: () => path.join(os.homedir(), '.gemini', 'config', 'plugins', 'ouijit', name),
+      content,
+    })),
+  },
 };
 
 /**
  * Install the ouijit-hook helper script and the agents' wrappers into
- * ~/.config/Ouijit/bin/. The wrappers inject hooks at invocation time so we
- * never touch the agents' own settings.
+ * ~/.config/Ouijit/bin/. The wrappers inject hooks at invocation time.
  */
 export function installWrapper(): void {
   try {
@@ -1287,11 +1430,12 @@ export function installWrapper(): void {
     fs.rmSync(path.join(binDir, 'ouijit-plan-hook'), { force: true });
 
     for (const id of NAMED_AGENT_IDS) {
-      const { wrapper, loads } = TERMINAL_INTEGRATIONS[id];
+      const { wrapper, loads = [] } = TERMINAL_INTEGRATIONS[id];
       fs.writeFileSync(path.join(binDir, NAMED_AGENTS[id].command), wrapper, { mode: 0o755 });
-      if (!loads) continue;
-      fs.mkdirSync(path.dirname(loads.path()), { recursive: true });
-      fs.writeFileSync(loads.path(), loads.content, { mode: 0o644 });
+      for (const file of loads) {
+        fs.mkdirSync(path.dirname(file.path()), { recursive: true });
+        fs.writeFileSync(file.path(), file.content, { mode: 0o644 });
+      }
     }
 
     // Write per-shell integration scripts (re-fix PATH after shell init,

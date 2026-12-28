@@ -29,6 +29,8 @@ export const AGENT_LOGINS: Record<NamedAgentId, string> = {
   codex: '.codex/auth.json',
   pi: '.pi/agent/auth.json',
   opencode: '.local/share/opencode/auth.json',
+  // Empty: it says to look in the Keychain, which claude's entry links in.
+  antigravity: '.gemini/antigravity-unified-session',
 };
 if (process.env.RECORD_CASSETTES === '1') {
   for (const entry of Object.values(AGENT_LOGINS)) {

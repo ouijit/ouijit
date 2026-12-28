@@ -963,6 +963,39 @@ describe.each(CHAT_AGENT_IDS)('%s cleared', (agent) => {
   );
 });
 
+describe('antigravity settings', () => {
+  const name = 'antigravity-settings';
+  const available = recording || fs.existsSync(cassettePath(name));
+
+  test.skipIf(!available)(
+    'its model, thinking level and mode are listed and can be changed before the first message',
+    async () => {
+      const cwd = repo();
+      const probe = recording ? await getDriver('antigravity').probe() : null;
+      const host = new ChatHost({
+        spawnProcess: recording
+          ? recordingSpawn(name, 'antigravity', probe?.version)
+          : replayingSpawn(loadCassettes(name)),
+      });
+      const id = 'pty-settings-antigravity';
+      await host.start({ id, agent: 'antigravity', projectPath: cwd, cwd, taskId: null });
+      const { info } = host.snapshot(id)!;
+      expect(info.capabilities).toMatchObject({ models: true, effort: true, modes: true });
+      expect(info.modes.map((mode) => mode.id)).toContain('plan');
+      expect(info.commands.map((command) => command.name)).toContain('effort');
+
+      const model = info.models.find((option) => option.id !== info.model)!;
+      await host.setModel(id, model.id);
+      const effort = host.snapshot(id)!.info.efforts.find((option) => option.id !== info.effort)!;
+      await host.setEffort(id, effort.id);
+      await host.setMode(id, 'plan');
+      expect(host.snapshot(id)!.info).toMatchObject({ model: model.id, effort: effort.id, mode: 'plan' });
+      await host.stop(id);
+    },
+    timeout * 2,
+  );
+});
+
 /** A 64×64 PNG of one solid colour, so the only thing to say about it is the colour. */
 function solidPng(file: string, [r, g, b]: [number, number, number]): void {
   const crcTable = Array.from({ length: 256 }, (_, n) => {
