@@ -7,7 +7,7 @@ import { promisify } from 'node:util';
 import type { UpdateAction } from '../types';
 import { isPrerelease } from '../utils/semver';
 import type { Release } from './installer';
-import { readRecord } from './record';
+import { executableOf, recordedNames } from './record';
 
 const execFileAsync = promisify(execFile);
 
@@ -15,13 +15,13 @@ export type InstallKind = 'managed' | 'pacman' | 'by-hand';
 
 /**
  * The folder the install script made, if it made this copy: `executable` is
- * `<root>/versions/<version>/ouijit`, and install.json is the script's mark.
+ * `<root>/versions/<version>/ouijit`, and that version is on install.json.
  */
 export function managedRoot(executable: string): string | null {
-  const versions = path.dirname(path.dirname(executable));
-  if (path.basename(versions) !== 'versions') return null;
-  const root = path.dirname(versions);
-  return readRecord(root) ? root : null;
+  const folder = path.dirname(executable);
+  const root = path.dirname(path.dirname(folder));
+  const name = path.basename(folder);
+  return recordedNames(root, 'versions').includes(name) && executable === executableOf(root, name) ? root : null;
 }
 
 /**

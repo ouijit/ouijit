@@ -48,6 +48,21 @@ export function ownerFile(userData: string): string {
   return path.join(userData, 'ouid', 'owner');
 }
 
+/** Those the file names on Linux. The install script adds to it too, so it is read each time. */
+export function owners(userData: string): string[] {
+  if (process.platform !== 'linux') return [];
+  try {
+    return fs.readFileSync(ownerFile(userData), 'utf8').split('\n').filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+
+/** Whether an app whose resources these are can no longer start an ouid. */
+export function areGone(resources: string[]): boolean {
+  return resources.every((dir) => !fs.existsSync(path.join(dir, 'ouid')));
+}
+
 function runtimeOf(dir: string): string {
   return path.join(dir, process.platform === 'darwin' ? SERVER_EXECUTABLE : path.join('node', 'bin', 'node'));
 }
@@ -133,8 +148,13 @@ export async function ensureLocalInstall(options: {
   return installed(dir, true);
 }
 
-/** Stop ouid and its job, end its holders, and remove the install and the job's plist. */
-export async function uninstallLocal(userData: string): Promise<void> {
+/**
+ * Stop ouid and its job, end its holders, and remove the install and the job's
+ * plist. On Linux another copy of the app may be using the same ouid, so there
+ * only ouid itself can say that it is free to go. False if it was left.
+ */
+export async function uninstallLocal(userData: string, resources: string): Promise<boolean> {
+  if (process.platform === 'linux') return retireLocal(userData, resources);
   const label = localLabel(userData);
   if (process.platform === 'darwin') await bootoutJob(label);
   const socket = ouidSocketPathFor(userData);
@@ -158,4 +178,33 @@ export async function uninstallLocal(userData: string): Promise<void> {
   fs.rmSync(dir, { recursive: true, force: true });
   fs.rmSync(ownerFile(userData), { force: true });
   fs.rmSync(path.join(userData, 'ouid', 'launchd', `${label}.plist`), { force: true });
+  return true;
+}
+
+async function retireLocal(userData: string, resources: string): Promise<boolean> {
+  const dir = installDir(userData);
+  const connection = await connectOuid(userData, { timeoutMs: 5000 }).catch(() => null);
+  if (connection) {
+    const agreed = await connection.invoke('ouid:retire', [resources]).catch(() => false);
+    connection.close();
+    if (!agreed) return false;
+    const deadline = Date.now() + 10_000;
+    while (isAlive(connection.hello.pid) && Date.now() < deadline) await new Promise((done) => setTimeout(done, 100));
+    return true;
+  }
+  if (!fs.existsSync(dir)) return true;
+  // None answered, so with anything still running there is nothing to say whose it is.
+  if ((await usersOf(dir)).length || !areGone(owners(userData).filter((owner) => owner !== resources))) return false;
+  fs.rmSync(dir, { recursive: true, force: true });
+  fs.rmSync(ownerFile(userData), { force: true });
+  return true;
+}
+
+function isAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
 }

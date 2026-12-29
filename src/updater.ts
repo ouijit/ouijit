@@ -242,8 +242,7 @@ async function restartWhenDone(count: number): Promise<void> {
   }
   restartWait = null;
   report({ kind: 'done' });
-  hooks.restarting(true);
-  await installer?.restart();
+  await restartNow([]);
 }
 
 /**

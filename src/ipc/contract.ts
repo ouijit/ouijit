@@ -641,6 +641,8 @@ export interface IpcInvokeContract {
   'ouid:full-disk-access': { args: []; return: boolean };
   /** For the app: where it runs from now, which may have moved since it started this ouid. */
   'ouid:owner': { args: [resources: string]; return: void };
+  /** End for good, terminals and chats too, as the app at `resources` is uninstalled. False, ending nothing, while another app uses this ouid. */
+  'ouid:retire': { args: [resources: string]; return: boolean };
   /** Restart once no chat has a turn running; terminals carry on in their holders. */
   'ouid:restart': { args: []; return: void };
   /** Resolves once no chat has a turn running, then ouid exits without being started again. */

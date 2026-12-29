@@ -1,4 +1,4 @@
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -6,7 +6,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi 
 import type { Outcome, Release } from '../../../updates/installer';
 import { installKind, ownerResources } from '../../../updates/installKind';
 import { linuxInstaller } from '../../../updates/linux';
-import { remember } from '../../../updates/record';
+import { LockFile, remember } from '../../../updates/record';
 import { InstallWindow } from '../../../updates/window';
 import { shutDown, startOuid } from '../ouid/ouidProcess';
 import { Computer, contents, INSTALL } from './computer';
@@ -255,6 +255,82 @@ describe.skipIf(process.platform !== 'linux' || process.arch !== 'x64')('updates
     expect(openWindow().folder).toBe('1.1.0');
   });
 
+  test('a window whose lock is kept from it tries again, and does not start if it never gets it', async () => {
+    const starting = path.join(computer.app, '.starting');
+    const window = new InstallWindow(computer.app, '1.0.0');
+    windows.push(window);
+    spawn('flock', ['-o', starting, 'sleep', '1.5'], { stdio: 'ignore' });
+    await vi.waitUntil(() => spawnSync('flock', ['-n', starting, 'true']).status === 1);
+    expect(window.instead(1)).toBeNull();
+    window.close();
+
+    const holder = new LockFile(starting);
+    expect(holder.take('alone')).toBe(true);
+    expect(() => window.instead(0.2)).toThrow(/lock/);
+    // It is not counted as open.
+    expect(spawnSync('flock', ['-n', path.join(computer.app, '.open'), 'true']).status).toBe(0);
+    holder.release();
+
+    // Deleted while it waited, so that the next to come would lock another.
+    spawn('flock', ['-o', starting, 'sh', '-c', 'sleep 1; rm "$0"', starting], { stdio: 'ignore' });
+    await vi.waitUntil(() => spawnSync('flock', ['-n', starting, 'true']).status === 1);
+    expect(holder.take('alone', 5)).toBe(false);
+
+    // Uninstalled while it waited.
+    fs.rmSync(path.join(computer.app, 'install.json'));
+    expect(() => window.instead(1)).toThrow(/no longer installed/);
+    fs.rmSync(computer.app, { recursive: true });
+    expect(() => window.instead(1)).toThrow(/lock/);
+  });
+
+  test('neither opens nor switches to a version whose executable is gone', async () => {
+    const { installer, window } = open();
+    await installer.download({ release: publish('1.1.0') });
+    installer.close();
+    window.close();
+    fs.rmSync(path.join(computer.app, 'versions/1.1.0/ouijit'));
+    expect(openWindow().folder).toBe('1.0.0');
+    expect(await computer.installed()).toBe('1.0.0');
+    fs.writeFileSync(path.join(computer.app, '.open'), '1.1.0');
+    expect(openWindow().folder).toBe('1.0.0');
+  });
+
+  test('deletes nothing by a record that is damaged, or through a link that has replaced a folder', async () => {
+    const { installer } = open();
+    const file = path.join(computer.app, 'install.json');
+    const versions = path.join(computer.app, 'versions');
+    const notes = path.join(computer.home, 'notes');
+    fs.writeFileSync(notes, 'notes');
+    const record = computer.recorded();
+    const whole = fs.readFileSync(file, 'utf8');
+    const fails = async (version: string) =>
+      expect(await installer.download({ release: publish(version) })).toMatchObject({ kind: 'error' });
+
+    for (const lists of [{ staging: ['versions'] }, { temporary: [notes] }, { versions: undefined }]) {
+      fs.writeFileSync(file, JSON.stringify({ ...record, ...lists }));
+      const before = contents(computer.home);
+      await installer.removeOldVersions();
+      await fails('1.1.0');
+      expect(contents(computer.home), JSON.stringify(lists)).toEqual(before);
+    }
+
+    fs.writeFileSync(file, whole);
+    fs.symlinkSync(notes, `${file}.new`);
+    await fails('1.1.0');
+    expect(fs.readFileSync(notes, 'utf8')).toBe('notes');
+    fs.rmSync(`${file}.new`);
+
+    // Unfinished, by the record, and so to be deleted.
+    remember(computer.app, 'versions', '0.9.0');
+    const elsewhere = path.join(computer.home, 'elsewhere');
+    fs.renameSync(versions, elsewhere);
+    fs.mkdirSync(path.join(elsewhere, '0.9.0'));
+    fs.symlinkSync(elsewhere, versions);
+    await installer.removeOldVersions();
+    await fails('1.1.0');
+    expect(fs.readdirSync(elsewhere).sort()).toEqual(['0.9.0', '1.0.0']);
+  });
+
   test('deletes the versions before the running one that nothing runs from, and not one that waits for a restart', async () => {
     const versions = path.join(computer.app, 'versions');
     for (const version of ['1.1.0', '1.2.0']) {
@@ -327,6 +403,14 @@ describe.skipIf(process.platform !== 'linux' || process.arch !== 'x64')('updates
     expect(await installKind(executable)).toBe('managed');
     const byHand = path.join(packagedApp(path.join(computer.home, 'apps'), '1.0.0'), 'ouijit');
     expect(await installKind(byHand)).toBe('by-hand');
+    const beside = path.join(computer.app, 'versions/9.0.0');
+    fs.renameSync(path.dirname(byHand), beside);
+    fs.writeFileSync(path.join(beside, '.checked'), '');
+    expect(await installKind(path.join(beside, 'ouijit'))).toBe('by-hand');
+    expect(ownerResources(path.join(beside, 'ouijit'), path.join(beside, 'resources'))).toBe(
+      path.join(beside, 'resources'),
+    );
+    expect(openWindow().folder).toBe('1.0.0');
     fs.writeFileSync(path.join(computer.app, 'install.json'), '{"schema": 2}');
     expect(await installKind(executable)).toBe('by-hand');
   });

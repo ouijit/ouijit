@@ -20,28 +20,85 @@ export interface InstallRecord {
   app: string;
   versions: string[];
   staging: string[];
+  temporary: string[];
+  folders: string[];
+  files: string[];
+  startupFiles: string[];
 }
 
+const { slug } = IDENTITY;
+const ABSOLUTE = String.raw`/[^\]["\\$\`%*?{}^\x00-\x1f\x7f]*`;
+const STARTUP = String.raw`/(\.bashrc|\.zshrc|${slug}\.fish)`;
+const PLACED = String.raw`/applications/${slug}\.desktop|/icons/hicolor/512x512/apps/${slug}\.png|/\.local/bin/${slug}`;
+
+/** What an entry of each list can be, in the order they are written. As `entry_pattern` in the script has it. */
+const ENTRIES = {
+  versions: String.raw`\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?(\+\d+)?`,
+  staging: String.raw`\.staging-[0-9A-Za-z]+`,
+  temporary: String.raw`${ABSOLUTE}\.${slug}-[0-9A-Za-z]{6}`,
+  folders: ABSOLUTE,
+  files: `[0-9a-f]{64}  (${ABSOLUTE})?(${PLACED}|${STARTUP})`,
+  startupFiles: `(${ABSOLUTE})?${STARTUP}`,
+};
+type List = keyof typeof ENTRIES;
+const LISTS = Object.keys(ENTRIES) as List[];
+
+function isWhole(record: InstallRecord): boolean {
+  return (
+    Object.keys(record).join() === ['schema', 'app', ...LISTS].join() &&
+    record.schema === 1 &&
+    record.app === slug &&
+    LISTS.every((list) => {
+      const pattern = new RegExp(`^${ENTRIES[list]}$`);
+      const entries: unknown = record[list];
+      return Array.isArray(entries) && entries.every((entry) => typeof entry === 'string' && pattern.test(entry));
+    })
+  );
+}
+
+/** Whether something other than `kind` is there. A link is never followed, as it can lead out of the install. */
+function isOther(file: string, kind: 'folder' | 'file' | 'link'): boolean {
+  const stat = fs.lstatSync(file, { throwIfNoEntry: false });
+  if (!stat) return false;
+  return !(kind === 'folder' ? stat.isDirectory() : kind === 'file' ? stat.isFile() : stat.isSymbolicLink());
+}
+
+function isIntact(root: string, record: InstallRecord): boolean {
+  const inRoot = (name: string) => path.join(root, name);
+  return !(
+    [RECORD, `${RECORD}.new`, '.lock', '.starting', '.open'].some((name) => isOther(inRoot(name), 'file')) ||
+    ['versions', ...record.staging].some((name) => isOther(inRoot(name), 'folder')) ||
+    record.versions.some((name) => isOther(versionFolder(root, name), 'folder')) ||
+    isOther(inRoot('current'), 'link')
+  );
+}
+
+/**
+ * The record, or null unless all of it is as the script or the app writes it
+ * and the folders it lists are where they were made: a part of a damaged one,
+ * or of one that no longer fits what is there, is no ground to delete anything.
+ */
 export function readRecord(root: string): InstallRecord | null {
   try {
     const record = JSON.parse(fs.readFileSync(path.join(root, RECORD), 'utf8')) as InstallRecord;
-    return record.schema === 1 && record.app === IDENTITY.slug ? record : null;
+    return isWhole(record) && isIntact(root, record) ? record : null;
   } catch {
     return null;
   }
 }
 
-/** The names of folders on the record, and nothing that would lead out of the one they are in. */
 export function recordedNames(root: string, list: 'versions' | 'staging'): string[] {
-  const names = readRecord(root)?.[list] ?? [];
-  return names.filter((name) => name && name !== '.' && name === path.basename(name) && name !== '..');
+  return readRecord(root)?.[list] ?? [];
 }
 
 function change(root: string, list: 'versions' | 'staging', to: (names: string[]) => string[]): void {
   const record = readRecord(root);
-  if (!record) throw new Error(`${path.join(root, RECORD)} cannot be read`);
+  if (!record) throw new Error(`${path.join(root, RECORD)} is not as it was written`);
   const file = path.join(root, RECORD);
-  fs.writeFileSync(`${file}.new`, `${JSON.stringify({ ...record, [list]: to(record[list] ?? []) }, null, 2)}\n`);
+  fs.rmSync(`${file}.new`, { force: true });
+  fs.writeFileSync(`${file}.new`, `${JSON.stringify({ ...record, [list]: to(record[list]) }, null, 2)}\n`, {
+    flag: 'wx',
+  });
   fs.renameSync(`${file}.new`, file);
 }
 
@@ -58,9 +115,24 @@ export function versionFolder(root: string, name: string): string {
   return path.join(root, 'versions', name);
 }
 
-/** On the record, and known to start here. */
+export function executableOf(root: string, name: string): string {
+  return path.join(versionFolder(root, name), slug);
+}
+
+/** On the record, and with its executable there. */
+export function canRun(root: string, name: string): boolean {
+  if (!recordedNames(root, 'versions').includes(name)) return false;
+  try {
+    fs.accessSync(executableOf(root, name), fs.constants.X_OK);
+    return fs.statSync(executableOf(root, name)).isFile();
+  } catch {
+    return false;
+  }
+}
+
+/** Known to start here too. */
 export function isChecked(root: string, name: string): boolean {
-  return recordedNames(root, 'versions').includes(name) && fs.existsSync(path.join(versionFolder(root, name), CHECKED));
+  return canRun(root, name) && fs.existsSync(path.join(versionFolder(root, name), CHECKED));
 }
 
 export function markChecked(root: string, name: string): void {
@@ -85,10 +157,14 @@ export class LockFile {
 
   constructor(readonly file: string) {}
 
-  /** False, with whatever was held let go of, while another process holds one that excludes it, or if it can't be opened. */
+  /**
+   * False, with whatever was held let go of, while another process holds one
+   * that excludes it, or if it can't be opened or was deleted during the wait.
+   */
   take(kind: 'shared' | 'alone', waitSeconds = 0): boolean {
     try {
-      this.fd ??= fs.openSync(this.file, 'a+');
+      const { O_RDWR, O_APPEND, O_CREAT, O_NOFOLLOW } = fs.constants;
+      this.fd ??= fs.openSync(this.file, O_RDWR | O_APPEND | O_CREAT | O_NOFOLLOW, 0o644);
     } catch {
       return false;
     }
@@ -97,8 +173,14 @@ export class LockFile {
       [kind === 'shared' ? '-s' : '-x', ...(waitSeconds ? ['-w', String(waitSeconds)] : ['-n']), '3'],
       { stdio: ['ignore', 'ignore', 'ignore', this.fd] },
     );
-    if (status !== 0) this.release();
-    return status === 0;
+    const there = fs.lstatSync(this.file, { throwIfNoEntry: false });
+    const taken = status === 0 && there?.ino === fs.fstatSync(this.fd).ino;
+    if (!taken) this.release();
+    return taken;
+  }
+
+  get held(): boolean {
+    return this.fd !== null;
   }
 
   read(): string {
@@ -106,7 +188,9 @@ export class LockFile {
   }
 
   write(contents: string): void {
-    fs.writeFileSync(this.file, contents);
+    if (this.fd === null) throw new Error(`${this.file} is not locked`);
+    fs.ftruncateSync(this.fd);
+    fs.writeSync(this.fd, contents);
   }
 
   release(): void {

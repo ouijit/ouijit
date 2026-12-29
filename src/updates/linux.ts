@@ -170,19 +170,22 @@ export function linuxInstaller(options: LinuxInstallOptions, events: InstallerEv
 
   async function removeUnused(name: string): Promise<void> {
     if (name === currentFolder(root) || name === window.folder) return;
-    const folder = versionFolder(root, name);
-    if ((await usersOf(folder)).length) return;
+    if ((await usersOf(versionFolder(root, name))).length) return;
     linuxLog.info('removing a version', { name });
+    await remove('versions', name);
+  }
+
+  async function remove(list: 'versions' | 'staging', name: string): Promise<void> {
+    // Read again for each one, as what is there can have been replaced meanwhile.
+    if (!recordedNames(root, list).includes(name)) return;
+    const folder = list === 'versions' ? versionFolder(root, name) : path.join(root, name);
     await fs.promises.rm(folder, { recursive: true, force: true });
-    forget(root, 'versions', name);
+    forget(root, list, name);
   }
 
   /** What an install or update that was cut off left, going by the record. With the lock. */
   async function clearLeftovers(): Promise<void> {
-    for (const name of recordedNames(root, 'staging')) {
-      await fs.promises.rm(path.join(root, name), { recursive: true, force: true });
-      forget(root, 'staging', name);
-    }
+    for (const name of recordedNames(root, 'staging')) await remove('staging', name);
     for (const name of recordedNames(root, 'versions')) if (!isChecked(root, name)) await removeUnused(name);
   }
 

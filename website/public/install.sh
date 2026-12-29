@@ -27,6 +27,8 @@ NEWLINE='
 STAGING=''
 LOCKED=''
 FRESH=''
+RECORD_PROBLEM=''
+LEFT_SERVER=''
 REMOVAL=''
 BOLD='' DIM='' RED='' RESET=''
 
@@ -122,13 +124,13 @@ set_paths() {
   ROOT="$HOME/.local/share/$SLUG"
   REAL_ROOT=$(resolved "$ROOT")
   check_path "$REAL_ROOT"
-  # src/updates/ works on the same files.
-  VERSIONS="$ROOT/versions"
-  CURRENT="$ROOT/current"
-  RECORD="$ROOT/install.json"
+  # ROOT can be a symlink, which is followed once, here. src/updates/ works on the same files.
+  VERSIONS="$REAL_ROOT/versions"
+  CURRENT="$REAL_ROOT/current"
+  RECORD="$REAL_ROOT/install.json"
   COMMAND_DIR="$HOME/.local/bin"
   COMMAND="$COMMAND_DIR/$SLUG"
-  COMMAND_TARGET="$CURRENT/$SLUG"
+  COMMAND_TARGET="$ROOT/current/$SLUG"
   MENU_ENTRY="$data/applications/$SLUG.desktop"
   ICON_THEME="$data/icons/hicolor"
   ICON="$ICON_THEME/512x512/apps/$SLUG.png"
@@ -163,15 +165,28 @@ set_profile() {
 #   startupFiles  shell startup files with a line added
 LISTS='versions staging temporary folders files startupFiles'
 
-# recorded <list>: its entries, one per line
+# entry_pattern <list>: what an entry of it can be. src/updates/record.ts has the same.
+entry_pattern() {
+  # What check_path lets through.
+  path='/[^]["\$`%*?{}^[:cntrl:]]*'
+  startup="/(\\.bashrc|\\.zshrc|$SLUG\\.fish)"
+  case $1 in
+    versions) say '[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?(\+[0-9]+)?' ;;
+    staging) say '\.staging-[0-9A-Za-z]+' ;;
+    temporary) say "$path\\.$SLUG-[0-9A-Za-z]{6}" ;;
+    folders) say "$path" ;;
+    files) say "[0-9a-f]{64}  ($path)?(/applications/$SLUG\\.desktop|/icons/hicolor/512x512/apps/$SLUG\\.png|/\\.local/bin/$SLUG|$startup)" ;;
+    startupFiles) say "($path)?$startup" ;;
+  esac
+}
+
+# recorded <list>: its entries, one per line, without any that can't be one
 recorded() {
   [ -f "$RECORD" ] || return 0
-  sed -n '/^  "'"$1"'": \[$/,/^  \]/s/^    "\(.*\)",\{0,1\}$/\1/p' "$RECORD"
+  LC_ALL=C sed -nE '/^  "'"$1"'": \[$/,/^  \]/s#^    "('"$(entry_pattern "$1")"')",?$#\1#p' "$RECORD"
 }
 
 is_recorded() { recorded "$1" | grep -qxF -- "$2"; }
-
-is_ours() { [ -f "$RECORD" ] && grep -q '^  "schema": 1,$' "$RECORD" && grep -q "^  \"app\": \"$SLUG\",\$" "$RECORD"; }
 
 # record_with <list> <entries>: the record, with that list replaced
 record_with() {
@@ -185,24 +200,79 @@ record_with() {
   printf '\n}\n'
 }
 
+# is_other <folder, file or link> <path>: whether something other than that is there. A symlink is never followed, as it can
+# lead out of ROOT.
+is_other() {
+  if [ -L "$2" ]; then [ "$1" != link ]
+  elif [ -d "$2" ]; then [ "$1" != folder ]
+  elif [ -f "$2" ]; then [ "$1" != file ]
+  else [ -e "$2" ]; fi
+}
+
+# The first thing in ROOT that is not what this script or the app put at its name.
+find_replaced() {
+  for file in install.json install.json.new .lock .starting .open; do
+    ! is_other file "$REAL_ROOT/$file" || { say "$file" && return 0; }
+  done
+  ! is_other link "$CURRENT" || { say current && return 0; }
+  ! is_other folder "$VERSIONS" || { say versions && return 0; }
+  recorded staging | while read -r name; do ! is_other folder "$REAL_ROOT/$name" || say "$name"; done
+  recorded versions | while read -r name; do ! is_other folder "$VERSIONS/$name" || say "versions/$name"; done
+}
+
+# Whether there is a record, which is no ground to replace or delete anything unless all of it is as it was written and
+# what it lists in ROOT is where it was made. Says why it is not, and fails, if so.
+has_record() {
+  RECORD_PROBLEM=''
+  replaced=$(find_replaced)
+  if [ ! -L "$RECORD" ] && ! grep -qsxF "  \"app\": \"$SLUG\"," "$RECORD"; then return 1; fi
+  if [ -n "$replaced" ]; then
+    RECORD_PROBLEM="$(say "$replaced" | sed "1!d; s|^|$REAL_ROOT/|") has been replaced by something this script did not put there. Move that away, then run this again."
+  elif ! grep -qxE '  "versions": \[(\],)?' "$RECORD"; then
+    RECORD_PROBLEM="$ROOT was made by an earlier version of this script, which did not write down all it installed. Move that folder away, then run this again to install $PRODUCT_NAME anew. Your projects and data are elsewhere, in $USER_DATA."
+  # The app writes an empty list on one line.
+  elif [ "$(sed 's/^\(  "[A-Za-z]*": \[\)\]/\1\n  ]/' "$RECORD")" != "$(record_with '' '')" ]; then
+    RECORD_PROBLEM="$RECORD is damaged or has been changed, so there is no telling what this script installed. Move $ROOT away, then run this again to install $PRODUCT_NAME anew. Your projects and data are elsewhere, in $USER_DATA."
+  fi
+}
+
+# has_record, ending the script over one that is no good.
+is_ours() {
+  has_record || return 1
+  [ -z "$RECORD_PROBLEM" ] || die "$RECORD_PROBLEM Nothing was changed."
+}
+
+# Once changes are under way.
+still_ours() { has_record && [ -z "$RECORD_PROBLEM" ]; }
+
+# write_record <record_with's arguments>, in one step and through no symlink
+write_record() {
+  ! is_other file "$RECORD.new" || return 1
+  [ ! -e "$RECORD.new" ] || rm -f "$RECORD.new"
+  (set -C && record_with "$@" >"$RECORD.new") && mv -fT "$RECORD.new" "$RECORD"
+}
+
 set_list() {
-  if ! record_with "$1" "$2" >"$RECORD.new" || ! mv -f "$RECORD.new" "$RECORD"; then die "$RECORD could not be written."; fi
+  still_ours || die "${RECORD_PROBLEM:-$RECORD is gone.}"
+  write_record "$1" "$2" || die "$RECORD could not be written."
 }
 
 remember() { is_recorded "$1" "$2" || set_list "$1" "$(recorded "$1")$NEWLINE$2"; }
 
 forget() { set_list "$1" "$(recorded "$1" | grep -vxF -- "$2")"; }
 
-# The entries of versions or staging, which are the names of folders and nothing else.
-recorded_names() {
-  recorded "$1" | while read -r name; do
-    case $name in '' | . | .. | */*) ;; *) say "$name" ;; esac
-  done
+# delete_folder <versions or staging> <name>
+delete_folder() {
+  # Again, right before it.
+  still_ours || die "${RECORD_PROBLEM:-$RECORD is gone.}"
+  if [ "$1" = versions ]; then rm -rf "${VERSIONS:?}/$2"; else rm -rf "${REAL_ROOT:?}/$2"; fi
 }
 
 # ── What is installed ─────────────────────────────────────────────────
 
-is_checked() { is_recorded versions "$1" && [ -f "$VERSIONS/$1/.checked" ]; }
+is_checked() {
+  is_recorded versions "$1" && [ -f "$VERSIONS/$1/.checked" ] && [ -f "$VERSIONS/$1/$SLUG" ] && [ -x "$VERSIONS/$1/$SLUG" ]
+}
 
 # The folder `current` names.
 current_folder() {
@@ -223,7 +293,7 @@ folder_of() {
     say "$folder"
     return 0
   fi
-  recorded_names versions | while read -r folder; do
+  recorded versions | while read -r folder; do
     if [ "${folder%+*}" = "$1" ] && is_checked "$folder"; then say "$folder"; fi
   done | tail -n 1
 }
@@ -235,7 +305,7 @@ is_newer() {
 }
 
 lock() {
-  exec 9>>"$ROOT/.lock"
+  exec 9>>"$REAL_ROOT/.lock"
   flock -n 9 || die "another install or update of $PRODUCT_NAME is running. Try again once it is done."
   LOCKED=1
 }
@@ -362,10 +432,18 @@ check_data_folder() {
   die "$PRODUCT_NAME would keep its data in $USER_DATA, and the app itself goes in $ROOT. Set XDG_CONFIG_HOME to another folder, then run this again."
 }
 
+# Whether all there is in ROOT is a first record that was cut off before it was put in place.
+is_unfinished() {
+  [ "$1" = install.json.new ] && ! is_other file "$RECORD.new" || return 1
+  written=$(cat "$RECORD.new") start=$(record_with '' '' | head -n 3)
+  case $written in "$start"*) return 0 ;; esac
+  case $start in "$written"*) return 0 ;; *) return 1 ;; esac
+}
+
 check_root_folder() {
-  is_ours && return 0
+  if is_ours; then return 0; fi
   if is_free "$ROOT"; then return 0; fi
-  if inside=$(ls -A "$ROOT/" 2>/dev/null) && [ -d "$ROOT" ] && [ -z "$inside" ]; then return 0; fi
+  if inside=$(ls -A "$REAL_ROOT/" 2>/dev/null) && [ -d "$REAL_ROOT" ] && { [ -z "$inside" ] || is_unfinished "$inside"; }; then return 0; fi
   die "$ROOT already exists and this script did not make it. Move it away, then run this again."
 }
 
@@ -563,17 +641,22 @@ add_version() {
 
 # The lock a window holds while it picks the version to run, in src/updates/window.ts. No other can open under it.
 hold_windows() {
-  exec 8>>"$ROOT/.starting"
+  exec 8>>"$REAL_ROOT/.starting"
   flock -w 30 8 || die "$PRODUCT_NAME is starting or quitting. Run this again once it has."
 }
 
-# Points `current` at FOLDER.
+# Points `current` at FOLDER, unless a window has switched to a newer version by now.
 switch_version() {
   if [ "$(readlink "$CURRENT" 2>/dev/null)" != "versions/$FOLDER" ]; then
     hold_windows
-    rm -f "$CURRENT.new"
-    ln -s "versions/$FOLDER" "$CURRENT.new"
-    mv -fT "$CURRENT.new" "$CURRENT"
+    in_current=$(current_folder)
+    if [ -n "$in_current" ] && is_checked "$in_current" && is_newer "$in_current" "$FOLDER"; then
+      VERSION=${in_current%+*}
+    else
+      rm -f "$CURRENT.new"
+      ln -s "versions/$FOLDER" "$CURRENT.new"
+      mv -fT "$CURRENT.new" "$CURRENT"
+    fi
     exec 8>&-
   fi
   if [ -n "$broken" ] && is_recorded versions "$broken"; then
@@ -585,24 +668,25 @@ switch_version() {
 # Deletes what an install or update that was cut off left, going by the record.
 clear_leftovers() {
   in_current=$(current_folder)
-  recorded_names staging | while read -r name; do
-    [ "$ROOT/$name" != "$STAGING" ] || continue
-    rm -rf "${ROOT:?}/$name"
+  recorded staging | while read -r name; do
+    [ "$REAL_ROOT/$name" != "$STAGING" ] || continue
+    delete_folder staging "$name"
     forget staging "$name"
   done
   recorded temporary | while read -r file; do
-    rm -f "$file"
+    if is_own_temporary "$file"; then rm -f "$file"
+    elif ! is_free "$file"; then say "Left $file as it is: it may not be this script's."; fi
     forget temporary "$file"
   done
-  recorded_names versions | while read -r name; do
+  recorded versions | while read -r name; do
     if [ "$name" = "$in_current" ] || is_checked "$name" || is_in_use "$name"; then continue; fi
-    rm -rf "${VERSIONS:?}/$name"
+    delete_folder versions "$name"
     forget versions "$name"
   done
 }
 
 make_staging() {
-  STAGING=$(mktemp -u "$ROOT/.staging-XXXXXX")
+  STAGING=$(mktemp -u "$REAL_ROOT/.staging-XXXXXX")
   remember staging "${STAGING##*/}"
   mkdir "$STAGING"
 }
@@ -625,6 +709,21 @@ fingerprint() {
 # Whether a file is still what this script put there, and not something the user has put in its place or changed.
 is_own() { { [ -L "$1" ] || [ -f "$1" ]; } && is_recorded files "$(fingerprint "$1")  $1"; }
 
+# Whether a recorded temporary file is still what this script makes: beside a file of its own, and with nothing in it that
+# is not from here. One whose writing was cut short is not told from another's.
+is_own_temporary() {
+  beside=${1%".$SLUG-"*}
+  if [ ! -L "$1" ] && [ ! -f "$1" ]; then return 1; fi
+  print=$(fingerprint "$1")
+  if is_recorded files "$print  $beside"; then return 0; fi
+  [ ! -L "$1" ] || return 1
+  recorded startupFiles | while read -r file; do
+    [ "$(readlink -f "$file")" != "$beside" ] || say "$file"
+  done | grep -q . || recorded_files | grep -qxF -- "$beside" || return 1
+  [ -s "$1" ] || return 0
+  [ -f "$beside" ] && { [ "$print" = "$(fingerprint "$beside")" ] || [ "$print" = "$(without_line "$beside" | sha256sum | cut -d' ' -f1)" ]; }
+}
+
 recorded_files() { recorded files | cut -c67- | sort -u; }
 
 # new_beside <file>: records and makes an empty file in the same folder, as NEW.
@@ -634,10 +733,9 @@ new_beside() {
 
 # With no help from set -e, which is off in what a caller tests.
 replace() {
-  make_folder "$(dirname "$2")" && new_beside "$2" || return 1
-  if [ -L "$1" ]; then ln -sf "$(readlink "$1")" "$NEW"; else cat "$1" >"$NEW"; fi || return 1
-  # Until the file is replaced, the one that is there is this script's too.
-  remember files "$print  $2" && mv -fT "$NEW" "$2"
+  # Before NEW, which is known by it. Until the file is replaced, the one that is there is this script's too.
+  make_folder "$(dirname "$2")" && remember files "$print  $2" && new_beside "$2" || return 1
+  if [ -L "$1" ]; then ln -sf "$(readlink "$1")" "$NEW"; else cat "$1" >"$NEW"; fi && mv -fT "$NEW" "$2"
 }
 
 # put <file in STAGING> <where it goes>: fails if something else is there.
@@ -712,6 +810,8 @@ offer_path() {
   say "  ${line% # added by*}"
 }
 
+without_line() { grep -vxF -e "$SH_LINE" -e "$FISH_LINE" "$1"; }
+
 # Takes offer_path's line out again. The file is replaced in one step, once the rest of it is written beside it.
 take_line_out() {
   if [ ! -f "$1" ] || ! grep -qxF -e "$SH_LINE" -e "$FISH_LINE" "$1"; then return 0; fi
@@ -719,8 +819,11 @@ take_line_out() {
   target=$(readlink -f "$1") && (check_path "$target") 2>/dev/null || return 1
   new_beside "$target" && cp -p "$target" "$NEW" || return 1
   # 1 is a file with no other line in it, and more is a failure that may have cut the copy short.
-  grep -vxF -e "$SH_LINE" -e "$FISH_LINE" "$target" >"$NEW" || [ $? -eq 1 ] || return 1
-  mv -f "$NEW" "$target"
+  if without_line "$target" >"$NEW" || [ $? -eq 1 ]; then mv -f "$NEW" "$target"
+  else
+    rm -f "$NEW"
+    return 1
+  fi
 }
 
 offer_start() {
@@ -739,6 +842,19 @@ say_removal() {
 
 # ── Install and uninstall ─────────────────────────────────────────────
 
+# The recorded folders that hold, or would, something this script puts there, those inside others first.
+own_folders() {
+  inside=$(
+    printf '%s\n' "$ROOT/versions/" "$VERSIONS/" "$MENU_ENTRY" "$ICON" "$COMMAND" "$FISH_FILE"
+    recorded_files
+    recorded startupFiles
+  )
+  recorded folders | while read -r dir; do
+    [ -d "$dir" ] && [ ! -L "$dir" ] || continue
+    case $NEWLINE$inside in *"$NEWLINE$dir/"*) (cd "$dir" && pwd -P) ;; esac
+  done | sort -ru
+}
+
 # Deletes the install, going by the record, which goes last but for the folders.
 remove_everything() {
   recorded_files | while read -r file; do
@@ -754,12 +870,13 @@ remove_everything() {
   STAGING=''
   clear_leftovers
   target=$(readlink "$CURRENT" 2>/dev/null) || target=''
-  recorded_names versions | while read -r name; do
-    rm -rf "${VERSIONS:?}/$name"
+  recorded versions | while read -r name; do
+    delete_folder versions "$name"
     [ "$target" != "versions/$name" ] || rm -f "$CURRENT"
   done
-  folders=$(recorded folders | sort -r)
-  rm -f "$CURRENT.new" "$ROOT/.starting" "$ROOT/.open" "$RECORD.new" "$ROOT/.lock" "$RECORD"
+  still_ours || die "${RECORD_PROBLEM:-$RECORD is gone.}"
+  folders=$(own_folders)
+  rm -f "$CURRENT.new" "$REAL_ROOT/.starting" "$REAL_ROOT/.open" "$RECORD.new" "$REAL_ROOT/.lock" "$RECORD"
   LOCKED=''
   say "$folders" | while read -r dir; do
     [ -z "$dir" ] || rmdir "$dir" 2>/dev/null || true
@@ -767,7 +884,7 @@ remove_everything() {
 }
 
 clean_up() {
-  [ -n "$LOCKED" ] || return 0
+  [ -n "$LOCKED" ] && still_ours || return 0
   STAGING=''
   # A first install that did not get as far as a version.
   if [ -n "$FRESH" ] && [ ! -L "$CURRENT" ]; then remove_everything; else clear_leftovers; fi
@@ -776,16 +893,22 @@ clean_up() {
 # Makes the record if there is none yet, takes the lock, and clears what an install that was cut off left.
 claim_root() {
   if ! is_ours; then
-    # Again, since questions have been asked meanwhile.
-    check_root_folder
-    folders='' dir=$ROOT
+    folders='' dir=$REAL_ROOT
     while [ ! -d "$dir" ]; do
       folders="$folders$NEWLINE$dir"
       dir=$(dirname "$dir")
     done
-    mkdir -p "$ROOT"
-    (set -C && record_with folders "$folders" >"$RECORD") || die "$ROOT could not be used."
-    FRESH=1
+    mkdir -p "$REAL_ROOT"
+    # On the folder itself, as a file to lock can't be made in it before it is known to be this script's.
+    exec 7<"$REAL_ROOT"
+    flock -n 7 || die "another install of $PRODUCT_NAME is running. Try again once it is done."
+    # Again, since questions have been asked meanwhile.
+    check_root_folder
+    if ! is_ours; then
+      write_record folders "$folders" || die "$ROOT could not be used."
+      FRESH=1
+    fi
+    exec 7<&-
   fi
   [ -n "$LOCKED" ] || lock
   clear_leftovers
@@ -793,7 +916,7 @@ claim_root() {
 
 install() {
   check_system
-  check_tools awk cat cp curl cut df find flock grep ldd ls mktemp mv readlink sed setsid sha256sum sort tail tar timeout tr xz
+  check_tools awk cat cp curl cut df find flock grep head ldd ls mktemp mv readlink sed setsid sha256sum sort tail tar timeout tr xz
   set_paths
   check_data_folder
   check_root_folder
@@ -836,18 +959,6 @@ install() {
 
 refuse_while_open() { ! is_open || die "$PRODUCT_NAME $1. Quit it first, then run this again. Nothing was removed."; }
 
-# For an app that no longer starts and so can't do it, as it does in src/ouid/localInstall.ts.
-remove_background_server() {
-  for signal in TERM KILL; do
-    server_programs | while read -r pid _; do kill -s "$signal" "$pid" 2>/dev/null || true; done
-    for _ in 1 2 3 4 5 6 7 8 9 10; do
-      [ -n "$(server_programs)" ] || break 2
-      sleep 1
-    done
-  done
-  rm -rf "$SERVER_INSTALL" "$SERVER_OWNERS"
-}
-
 # For the server to go on after this install, whose app may be the only one it knows of.
 hand_over_server() {
   other_copies | sort -u | while read -r dir; do
@@ -857,7 +968,7 @@ hand_over_server() {
 
 uninstall() {
   check_system
-  check_tools cat cp cut find flock grep ls mktemp mv readlink sed sha256sum sleep sort tr timeout
+  check_tools cat cp cut find flock grep head ls mktemp mv readlink sed sha256sum sort tr timeout
   set_paths
   is_ours || die "there is no $PRODUCT_NAME installed by this script in $ROOT."
   refuse_while_open "is open"
@@ -893,14 +1004,25 @@ uninstall() {
     die "a terminal or chat was started meanwhile, and uninstalling would end it. Nothing was removed. Run this again."
   else
     make_staging
-    TMPDIR="$STAGING" timeout --foreground -k 5 60 "$COMMAND_TARGET" --ozone-platform=headless --remove-background-item \
-      >/dev/null 2>&1 8>&- 9>&- || remove_background_server
+    # Asks the server itself, which knows whether another copy has come to use it. An app that can't start can't ask.
+    if ! TMPDIR="$STAGING" timeout --foreground -k 5 60 "$COMMAND_TARGET" --ozone-platform=headless --remove-background-item \
+      >/dev/null 2>&1 8>&- 9>&- && [ -d "$SERVER_INSTALL" ]; then
+      hand_over_server
+      LEFT_SERVER=1
+    fi
   fi
 
   remove_everything
   [ -z "$(ls -A "$ROOT" 2>/dev/null)" ] || say "Left $ROOT, which has files this script did not put there."
 
   say "${BOLD}Uninstalled $PRODUCT_NAME.$RESET"
+  if [ -n "$LEFT_SERVER" ] && server_programs | grep -q ' node/bin/node$'; then
+    say "Its background server was left running, with its terminals and chats, since it could not be made sure that nothing else uses it. It ends by itself ten minutes after the last copy of $PRODUCT_NAME is gone."
+  elif [ -n "$LEFT_SERVER" ] && [ -n "$(server_programs)" ]; then
+    say "Terminals are still running from $SERVER_INSTALL. They were left, since the background server they belong to is not running and could not be asked whether they are in use."
+  elif [ -n "$LEFT_SERVER" ]; then
+    say "Left its background server, which is not running, in $SERVER_INSTALL."
+  fi
   say "Its data is still in $USER_DATA, and the worktrees of your tasks in $HOME/$PRODUCT_NAME."
   if [ -f "$PROFILE" ]; then
     say "To remove its AppArmor profile too:"

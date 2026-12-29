@@ -428,7 +428,7 @@ describe.skipIf(process.platform !== 'linux' || process.arch !== 'x64')('the ins
     await expect.poll(() => usersOf(computer.server)).toHaveLength(3);
   });
 
-  test('ends the background server once no other copy is left, wherever the home folder is', async () => {
+  test('offers to end the background server once no other copy is left, wherever the home folder is', async () => {
     // Names that are also in the paths of the server, and of what an app ships.
     for (const home of ['home/ouid', 'resources/home']) {
       const on = newComputer(home);
@@ -446,8 +446,6 @@ describe.skipIf(process.platform !== 'linux' || process.arch !== 'x64')('the ins
       const { code, output } = await on.run({ args: ['--uninstall'], answers: ['y'] });
       expect(output, home).toMatch(/1 terminal is still.*Uninstalled Ouijit/s);
       expect(code, home).toBe(0);
-      await expect.poll(() => usersOf(on.server), home).toEqual([]);
-      expect(fs.existsSync(on.server), home).toBe(false);
     }
   });
 
@@ -581,6 +579,135 @@ describe.skipIf(process.platform !== 'linux' || process.arch !== 'x64')('the ins
     server.publish('1.1.0-beta.1');
     expect((await computer.run()).output).toContain('newer than the latest release');
     expect(await computer.installed()).toBe('1.1.0');
+  });
+
+  test('changes nothing over a record that is damaged, out of place or from an earlier script, or a folder replaced by a link', async () => {
+    await computer.run();
+    const precious = path.join(computer.home, 'precious');
+    fs.mkdirSync(path.join(precious, '1.0.0'), { recursive: true });
+    fs.writeFileSync(path.join(precious, '1.0.0/work'), 'work');
+    fs.writeFileSync(path.join(precious, 'notes'), 'notes');
+    const file = path.join(computer.app, 'install.json');
+    const whole = fs.readFileSync(file, 'utf8');
+    const record = computer.recorded();
+    const changed = (lists: object) => `${JSON.stringify({ ...record, ...lists }, null, 2)}\n`;
+    const { versions: _, ...unlisted } = record;
+    const write = (text: string) => () => fs.writeFileSync(file, text);
+    const link = (name: string, to: string) => () => {
+      fs.rmSync(path.join(computer.app, name), { recursive: true, force: true });
+      fs.symlinkSync(to, path.join(computer.app, name));
+    };
+    const notes = path.join(precious, 'notes');
+    const cases: [name: string, spoil: () => void, says: RegExp][] = [
+      ['a temporary file that is not one', write(changed({ temporary: [notes] })), /damaged/],
+      ['staging that is versions/', write(changed({ staging: ['versions'] })), /damaged/],
+      ['staging that is elsewhere', write(changed({ staging: ['../../../precious'] })), /damaged/],
+      ['a version that is elsewhere', write(changed({ versions: ['1.0.0', '../../../../precious'] })), /damaged/],
+      ['a file from elsewhere', write(changed({ files: [`${'a'.repeat(64)}  ${notes}`] })), /damaged/],
+      ['another list', write(changed({ more: [] })), /damaged/],
+      ['a cut-off end', write(whole.slice(0, -20)), /damaged/],
+      ['a broken entry', write(whole.replace('"1.0.0"', '"1.0.0')), /damaged/],
+      [
+        'an earlier script’s',
+        write(changed({}).replace(/ {2}"versions": [^\]]*\],\n/, '')),
+        /earlier version of this script/,
+      ],
+      [
+        'an earlier script’s, by its lists',
+        write(`${JSON.stringify({ ...unlisted, files: [notes] }, null, 2)}\n`),
+        /earlier/,
+      ],
+      ['versions/ elsewhere', link('versions', precious), /versions has been replaced/],
+      [
+        'a version elsewhere',
+        link('versions/1.0.0', path.join(precious, '1.0.0')),
+        /versions\/1\.0\.0 has been replaced/,
+      ],
+      ['a link to be written through', link('install.json.new', notes), /install\.json\.new has been replaced/],
+      ['a link to be locked', link('.starting', notes), /\.starting has been replaced/],
+    ];
+    server.publish('1.1.0');
+    const kept = contents(precious);
+    const saved = path.join(computer.root, 'saved');
+    fs.cpSync(computer.app, saved, { recursive: true, verbatimSymlinks: true });
+    for (const [name, spoil, says] of cases) {
+      spoil();
+      const before = contents(computer.home);
+      for (const run of [{}, { args: ['--uninstall'], answers: [] }]) {
+        const { code, output } = await computer.run(run);
+        expect(output, name).toMatch(says);
+        expect(output, name).toContain('Nothing was changed');
+        expect(code, name).toBe(1);
+      }
+      expect(contents(computer.home), name).toEqual(before);
+      expect(contents(precious), name).toEqual(kept);
+      fs.rmSync(computer.app, { recursive: true });
+      fs.cpSync(saved, computer.app, { recursive: true, verbatimSymlinks: true });
+    }
+    expect((await computer.run()).code).toBe(0);
+    expect(await computer.installed()).toBe('1.1.0');
+  });
+
+  test('leaves what a whole record lists but cannot show to be the script’s', async () => {
+    await computer.run();
+    const named = (file: string) => `${file}.ouijit-a1B2c3`;
+    const [notes, beside, ours] = [path.join(computer.home, 'notes'), computer.menuEntry, computer.icon].map(named);
+    const empty = path.join(computer.home, 'empty');
+    fs.mkdirSync(empty);
+    fs.writeFileSync(notes, '');
+    fs.writeFileSync(beside, 'theirs');
+    fs.copyFileSync(computer.icon, ours);
+    const record = computer.recorded();
+    record.temporary.push(notes, beside, ours);
+    record.folders.push(empty);
+    fs.writeFileSync(path.join(computer.app, 'install.json'), `${JSON.stringify(record, null, 2)}\n`);
+
+    const { code, output } = await computer.run();
+    expect(code).toBe(0);
+    for (const file of [notes, beside]) expect(output).toContain(`Left ${file} as it is`);
+    expect(computer.recorded().temporary).toEqual([]);
+    expect((await computer.run({ args: ['--uninstall'], answers: ['y'] })).code).toBe(0);
+    expect(fs.readFileSync(beside, 'utf8')).toBe('theirs');
+    expect([notes, ours, empty].map((file) => fs.existsSync(file))).toEqual([true, false, true]);
+  });
+
+  test('a first record is whole or not there, and one that was cut off does not stop the next install', async () => {
+    const sed = findTool('sed')!;
+    for (let step = 1, finished = false; !finished; step++) {
+      expect(step).toBeLessThan(200);
+      const on = newComputer();
+      on.fake('sed', `echo >>"$STEPS"; [ "$(wc -l <"$STEPS")" -ne ${step} ] || kill -9 0; exec ${sed} "$@"`);
+      await on.run({ env: { STEPS: path.join(on.root, 'steps') } });
+      const record = path.join(on.app, 'install.json');
+      finished = fs.existsSync(record);
+      if (finished) expect(() => JSON.parse(fs.readFileSync(record, 'utf8')), `step ${step}`).not.toThrow();
+      fs.rmSync(path.join(on.bin, 'sed'));
+      if (fs.existsSync(on.app)) {
+        const { code, output } = await on.run();
+        expect(code, `after step ${step}: ${output}`).toBe(0);
+        expect(fs.readdirSync(on.app).sort()).toEqual(INSTALL);
+      }
+      on.remove();
+    }
+  });
+
+  test('does not go back from a newer version that a window has switched to since it looked', async () => {
+    await computer.run();
+    server.publish('1.2.0');
+    await computer.run();
+    const current = path.join(computer.app, 'current');
+    fs.rmSync(current);
+    fs.symlinkSync('versions/1.0.0', current);
+    server.publish('1.1.0');
+    // The lock windows decide under, which one has just let go of.
+    computer.fake(
+      'flock',
+      `[ "$3" != 8 ] || ln -sfn versions/1.2.0 "$HOME/.local/share/ouijit/current"\nexec ${findTool('flock')} "$@"`,
+    );
+    const { code, output } = await computer.run();
+    expect(output).toContain('Updated Ouijit from 1.0.0 to 1.2.0');
+    expect(code).toBe(0);
+    expect(await computer.installed()).toBe('1.2.0');
   });
 
   test('two at once: the second one leaves the first to it', async () => {
@@ -783,26 +910,32 @@ describe.skipIf(process.platform !== 'linux' || process.arch !== 'x64')('the ins
     expect(await computer.installed()).toBe('1.0.0');
     computer.quitAll();
 
-    computer.fake('grep', `[ "$1" != -vxF ] || { echo cut; exit 2; }\nexec ${findTool('grep')} "$@"`);
+    computer.fake('grep', `[ "$1 $2" != "-vxF -e" ] || { echo cut; exit 2; }\nexec ${findTool('grep')} "$@"`);
     const uninstalled = await computer.run({ args: ['--uninstall'], answers: ['y'] });
     expect(uninstalled.output).toContain(`Left ${startup} as it is`);
     expect(uninstalled.code).toBe(0);
     expect(fs.readFileSync(startup, 'utf8')).toBe(before);
   });
 
-  test('uninstalls an app that no longer starts, ending its background server and terminals itself', async () => {
-    await computer.run();
-    computer.openServer();
-    fs.writeFileSync(path.join(computer.home, '.config/ouijit/ouijit.db'), 'projects');
-    fs.writeFileSync(path.join(computer.app, 'current/broken'), '');
+  test('uninstalls an app that no longer starts, but not a background server it could not ask about', async () => {
+    for (const [program, says] of [
+      ['node/bin/node', /Uninstalled Ouijit.*background server was left running/s],
+      ['bin/ouijit-holder', /Uninstalled Ouijit.*Terminals are still running/s],
+    ] as const) {
+      const on = newComputer();
+      await on.run();
+      on.openServer(program);
+      const database = path.join(on.home, '.config/ouijit/ouijit.db');
+      fs.writeFileSync(database, 'projects');
+      fs.writeFileSync(path.join(on.app, 'current/broken'), '');
 
-    const { code, output } = await computer.run({ args: ['--uninstall'], answers: ['y'] });
-    expect(output).toContain('Uninstalled Ouijit');
-    expect(code).toBe(0);
-    expect(await usersOf(computer.server)).toEqual([]);
-    expect(fs.existsSync(computer.app)).toBe(false);
-    expect(fs.existsSync(computer.server)).toBe(false);
-    expect(fs.readFileSync(path.join(computer.home, '.config/ouijit/ouijit.db'), 'utf8')).toBe('projects');
+      const { code, output } = await on.run({ args: ['--uninstall'], answers: ['y'] });
+      expect(output).toMatch(says);
+      expect(code).toBe(0);
+      expect(await usersOf(on.server)).toHaveLength(1);
+      expect(fs.existsSync(on.app)).toBe(false);
+      expect(fs.readFileSync(database, 'utf8')).toBe('projects');
+    }
   });
 
   test('uninstalls all it added and none of the user’s work, once Ouijit is closed', async () => {

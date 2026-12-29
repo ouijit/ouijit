@@ -70,10 +70,24 @@ const START_AT_LOGIN_KEY = 'ouid:startAtLogin';
 
 if (process.argv.includes('--check-install')) checkInstall();
 else if (process.argv.includes('--remove-background-item')) removeBackgroundItem();
-else if (openRightVersion((execPath, args) => app.relaunch({ execPath, args }))) app.exit(0);
-else startApp();
+else {
+  const opened = openRightVersion((execPath, args) => app.relaunch({ execPath, args }));
+  if (opened === 'start') startApp();
+  else if (opened === 'reopened') app.exit(0);
+  else refuseToStart();
+}
 
-/** Stops this app's ouid and deletes what it installed, as uninstalling needs. */
+function refuseToStart(): void {
+  void app.whenReady().then(() => {
+    dialog.showErrorBox(
+      'Ouijit did not open',
+      'It is being updated, restarted or uninstalled in another window. Try again once that is done.',
+    );
+    app.exit(1);
+  });
+}
+
+/** Stops this app's ouid and deletes what it installed, as uninstalling needs. Fails if it leaves them. */
 function removeBackgroundItem(): void {
   const { userData } = resolveUserData();
   void app.whenReady().then(async () => {
@@ -82,8 +96,8 @@ function removeBackgroundItem(): void {
       await bootoutJob(label);
       fs.rmSync(loginAgentPath(label), { force: true });
     }
-    await uninstallLocal(userData);
-    app.quit();
+    const gone = await uninstallLocal(userData, ownerResources(process.execPath, process.resourcesPath));
+    app.exit(gone ? 0 : 1);
   });
 }
 

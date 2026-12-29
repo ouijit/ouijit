@@ -7,6 +7,7 @@ import { makeCliBlob } from '../../../ouid/cliExecutable.mjs';
 import { connectOuid } from '../../../ouid/secret';
 import type { Connection } from '../../../ouid/wire';
 import { output, tmpDir } from './ouidProcess';
+import { usersOf } from '../../../utils/processes';
 
 const repo = path.resolve(__dirname, '../../../..');
 
@@ -128,8 +129,57 @@ describe('local ouid install', () => {
     }
     expect(fs.readdirSync(installs).sort()).toEqual(['1.1.0', 'current']);
 
-    await uninstallLocal(userData);
+    if (process.platform === 'linux') next.connection.close();
+    expect(await uninstallLocal(userData, path.join(root, 'app/resources'))).toBe(true);
     expect(await next.exited).toBe(0);
     expect(fs.existsSync(installs)).toBe(false);
   }, 60_000);
+
+  it.skipIf(process.platform !== 'linux')(
+    'is uninstalled only by the last app that uses it, terminals and all',
+    async () => {
+      const root = tmpDir('ouid-local-');
+      const userData = path.join(root, 'data');
+      const shipped = payload(path.join(root, 'payload'));
+      const [mine, other] = ['mine', 'other'].map((name) => path.join(root, name, 'resources'));
+      for (const app of [mine, other]) fs.mkdirSync(path.join(app, 'ouid'), { recursive: true });
+      const install = () => ensureLocalInstall({ userData, payloadDir: shipped, version: '1.0.0' });
+      const { root: installed, program } = await install();
+      const { child, connection, exited } = await launch(program, userData);
+      const project = path.join(root, 'project');
+      execFileSync('git', ['init', '-q', project]);
+      await connection.invoke('add-project', [project]);
+      await connection.invoke('pty:spawn', [{ cwd: project, projectPath: project, cols: 80, rows: 24 }]);
+      const running = await usersOf(installed);
+      expect(running.length).toBeGreaterThan(1);
+      const stays = async () => {
+        expect(await uninstallLocal(userData, mine)).toBe(false);
+        expect(await usersOf(installed)).toEqual(running);
+        expect(child.exitCode).toBeNull();
+      };
+
+      // Another app is connected; then it is not, but has been.
+      await connection.invoke('ouid:owner', [mine]);
+      await stays();
+      await connection.invoke('ouid:owner', [other]);
+      connection.close();
+      await stays();
+      fs.rmSync(other, { recursive: true });
+      expect(await uninstallLocal(userData, mine)).toBe(true);
+      expect(await exited).toBe(0);
+      await expect.poll(() => usersOf(installed)).toEqual([]);
+      expect(fs.existsSync(installed)).toBe(false);
+
+      // Stopped, with nobody to ask.
+      await install();
+      fs.mkdirSync(path.join(other, 'ouid'), { recursive: true });
+      fs.writeFileSync(path.join(userData, 'ouid/owner'), `${mine}\n${other}\n`);
+      expect(await uninstallLocal(userData, mine)).toBe(false);
+      expect(fs.existsSync(installed)).toBe(true);
+      fs.rmSync(other, { recursive: true });
+      expect(await uninstallLocal(userData, mine)).toBe(true);
+      expect(fs.existsSync(installed)).toBe(false);
+    },
+    60_000,
+  );
 });

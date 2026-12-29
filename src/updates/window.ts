@@ -12,14 +12,15 @@
 
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { IDENTITY } from '../appIdentities.mjs';
 import { getLogger } from '../logger';
 import { describeError } from '../utils/describeError';
 import { compareVersions } from '../utils/semver';
 import { managedRoot } from './installKind';
-import { LockFile, currentFolder, isChecked, recordedNames, versionFolder } from './record';
+import { LockFile, canRun, currentFolder, executableOf, isChecked, recordedNames } from './record';
 
 const DECIDE_SECONDS = 20;
+/** Restarting windows and uninstalling hold `.starting` for longer than one wait. */
+const MOST_TRIES = 3;
 
 /** On the command line once for each time a window has opened another version in its place. */
 export const REOPENED = '--reopened';
@@ -40,23 +41,28 @@ export class InstallWindow {
 
   /**
    * The executable to run in place of this one, with everything locked until
-   * this process has ended; or null to go on with this one.
+   * this process has ended; or null to go on with this one, which holds its
+   * lock by then. Throws if the locks can't be had, and then neither may run.
    */
-  instead(): string | null {
-    if (!this.starting.take('alone', DECIDE_SECONDS)) {
-      this.open.take('shared');
-      return null;
+  instead(waitSeconds = DECIDE_SECONDS): string | null {
+    let tries = 1;
+    while (!this.starting.take('alone', waitSeconds)) {
+      if (tries++ === MOST_TRIES) throw new Error('another window kept its lock');
+    }
+    // It may have been uninstalled during the wait.
+    if (!recordedNames(this.root, 'versions').includes(this.folder)) {
+      this.close();
+      throw new Error('this version is no longer installed');
     }
     if (this.open.take('alone')) {
       const newest = this.switchToNewest();
       this.open.write(newest);
-      if (newest !== this.folder) return this.executable(newest);
+      if (newest !== this.folder) return executableOf(this.root, newest);
     } else {
       const theirs = this.open.read().trim();
-      if (theirs !== this.folder && fs.existsSync(this.executable(theirs))) return this.executable(theirs);
+      if (theirs !== this.folder && canRun(this.root, theirs)) return executableOf(this.root, theirs);
     }
-    this.open.take('shared');
-    this.starting.release();
+    if (!this.stay()) throw new Error('this window could not take its lock');
     return null;
   }
 
@@ -68,9 +74,16 @@ export class InstallWindow {
     return false;
   }
 
-  stay(): void {
-    this.open.take('shared');
+  /** False if this window does not have its lock after all. */
+  stay(): boolean {
+    const held = this.open.take('shared');
     this.starting.release();
+    return held;
+  }
+
+  /** `stay`, for a window that could not choose a version but still keeps others from doing so. */
+  keep(): boolean {
+    return this.starting.held && this.stay();
   }
 
   /** With the locks `leave` takes. */
@@ -78,7 +91,7 @@ export class InstallWindow {
     const target = currentFolder(this.root);
     const ready = recordedNames(this.root, 'versions').filter((name) => isChecked(this.root, name));
     const choices = [this.folder, ...ready];
-    if (target && fs.existsSync(this.executable(target))) choices.push(target);
+    if (target && canRun(this.root, target)) choices.push(target);
     const newest = choices.sort(compareVersions).at(-1)!;
     if (newest !== target && ready.includes(newest)) {
       const current = path.join(this.root, 'current');
@@ -87,10 +100,6 @@ export class InstallWindow {
       fs.renameSync(`${current}.new`, current);
     }
     return newest;
-  }
-
-  executable(name: string): string {
-    return path.join(versionFolder(this.root, name), IDENTITY.slug);
   }
 
   close(): void {
@@ -108,23 +117,28 @@ export function thisWindow(): InstallWindow | null {
   return root ? here : null;
 }
 
-/** Opens the version this window has to be instead of this one. False if this is it. */
-export function openRightVersion(relaunch: (executable: string, args: string[]) => void): boolean {
+/**
+ * Whether this process is the one to start: it may have opened another version
+ * in its place, or have to be `refused`, with its locks not to be had.
+ */
+export function openRightVersion(
+  relaunch: (executable: string, args: string[]) => void,
+  waitSeconds?: number,
+): 'start' | 'reopened' | 'refused' {
   const window = thisWindow();
-  if (!window) return false;
+  if (!window) return 'start';
   try {
-    const executable = window.instead();
+    const executable = window.instead(waitSeconds);
     const args = process.argv.slice(1);
-    if (!executable) return false;
+    if (!executable) return 'start';
     if (args.filter((arg) => arg === REOPENED).length < MOST_REOPENED) {
       relaunch(executable, [...args, REOPENED]);
-      return true;
+      return 'reopened';
     }
   } catch (error) {
     getLogger()
       .scope('updater:linux')
       .warn('could not choose a version', { error: describeError(error) });
   }
-  window.stay();
-  return false;
+  return window.keep() ? 'start' : 'refused';
 }

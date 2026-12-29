@@ -5,7 +5,7 @@ import * as path from 'node:path';
 import { getLogger } from '../logger';
 import { getUserDataPath } from '../paths';
 import { localLabel, loginAgentPath } from './launch';
-import { installDir, ownerFile } from './localInstall';
+import { areGone, installDir, ownerFile, owners } from './localInstall';
 
 /**
  * The resources of the app that last ran this ouid. Deleting the app, or
@@ -30,10 +30,7 @@ export function setOwner(resources: string | undefined, userData = getUserDataPa
   const file = ownerFile(userData);
   try {
     fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
-    fs.writeFileSync(
-      `${file}.new`,
-      [...new Set([...otherOwners(file), resources])].map((line) => `${line}\n`).join(''),
-    );
+    fs.writeFileSync(`${file}.new`, [...new Set([...owners(userData), resources])].map((line) => `${line}\n`).join(''));
     fs.renameSync(`${file}.new`, file);
   } catch (error) {
     getLogger()
@@ -42,31 +39,31 @@ export function setOwner(resources: string | undefined, userData = getUserDataPa
   }
 }
 
-/**
- * On Linux several copies of the app can use one ouid, and one of them being
- * deleted leaves it to the rest. The install script adds to the file too, so it
- * is read each time.
- */
-function otherOwners(file: string): string[] {
-  if (process.platform !== 'linux') return [];
-  try {
-    return fs.readFileSync(file, 'utf8').split('\n').filter(Boolean);
-  } catch {
-    return [];
-  }
-}
-
+/** On Linux several copies of the app can use one ouid, and one of them being deleted leaves it to the rest. */
 function ownerGone(): boolean {
   if (!ownerResources) return false;
-  return [ownerResources, ...otherOwners(ownerFile(getUserDataPath()))].every(
-    (resources) => !fs.existsSync(path.join(resources, 'ouid')),
-  );
+  return areGone([ownerResources, ...owners(getUserDataPath())]);
 }
 
 const IDLE_MS = 10 * 60_000;
 
-/** Retires once its app is gone and no client has been connected for `idleMs`. */
+/** Retires at once for the app at `resources`, the one client connected, unless another app that is still there has used it. */
+export let retireFor: (resources: string) => Promise<boolean> = () => Promise.resolve(false);
+
+/**
+ * Retires once its app is gone and no client has been connected for `idleMs`.
+ * `retire` stops taking connections before it returns.
+ */
 export function watchOwner(server: net.Server, retire: (reason: string) => void, idleMs = IDLE_MS): void {
+  retireFor = (resources) =>
+    new Promise((resolve) =>
+      server.getConnections((error, connected) => {
+        const others = [ownerResources ?? resources, ...owners(getUserDataPath())].filter((dir) => dir !== resources);
+        const unused = !error && connected === 1 && areGone(others);
+        resolve(unused);
+        if (unused) retire(`its app at ${resources} is being uninstalled`);
+      }),
+    );
   let lastSeen = Date.now();
   server.on('connection', (socket) => {
     lastSeen = Date.now();

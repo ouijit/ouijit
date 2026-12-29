@@ -324,8 +324,8 @@ describe.skipIf(process.platform !== 'linux' || process.arch !== 'x64')('a copy 
     _resetForTesting();
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     root = fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-managed-'));
-    fs.writeFileSync(path.join(root, 'install.json'), '{"schema": 1, "app": "ouijit"}');
     fs.mkdirSync(path.join(root, 'versions/1.0.0'), { recursive: true });
+    record(['1.0.0']);
     fs.symlinkSync('versions/1.0.0', path.join(root, 'current'));
     process.execPath = path.join(root, 'versions/1.0.0/ouijit');
     isPackaged = true;
@@ -339,6 +339,11 @@ describe.skipIf(process.platform !== 'linux' || process.arch !== 'x64')('a copy 
     stored.clear();
     fs.rmSync(root, { recursive: true, force: true });
   });
+
+  function record(versions: string[]): void {
+    const lists = { staging: [], temporary: [], folders: [], files: [], startupFiles: [] };
+    fs.writeFileSync(path.join(root, 'install.json'), JSON.stringify({ schema: 1, app: 'ouijit', versions, ...lists }));
+  }
 
   it('asks again in the background for an update the user picked and the network lost', async () => {
     publish('v1.0.1');
@@ -365,9 +370,10 @@ describe.skipIf(process.platform !== 'linux' || process.arch !== 'x64')('a copy 
     const versions = ['1.0.0', version];
     for (const name of versions) {
       fs.mkdirSync(path.join(root, 'versions', name), { recursive: true });
-      for (const file of ['.checked', 'ouijit']) fs.writeFileSync(path.join(root, 'versions', name, file), '');
+      fs.writeFileSync(path.join(root, 'versions', name, '.checked'), '');
+      writeFakeExecutable(path.join(root, 'versions', name, 'ouijit'), '#!/bin/sh\n');
     }
-    fs.writeFileSync(path.join(root, 'install.json'), JSON.stringify({ schema: 1, app: 'ouijit', versions }));
+    record(versions);
   }
 
   it('interrupts no chat for a restart that another open window rules out', async () => {
@@ -396,28 +402,79 @@ describe.skipIf(process.platform !== 'linux' || process.arch !== 'x64')('a copy 
     thisWindow()!.close();
   });
 
+  it('does not restart once chats are done while another window is open, and does with it closed', async () => {
+    const other = new InstallWindow(root, '1.0.0');
+    for (const window of [other, thisWindow()!]) expect(window.instead()).toBeNull();
+    ready('1.0.1');
+    publish('v1.0.1');
+    let busy = [{ id: 'a', label: 'A' }];
+    const restarting: boolean[] = [];
+    await initUpdater(mockWindow, settings, {
+      busyChats: async () => busy,
+      interrupt: async () => {},
+      restarting: (now) => void restarting.push(now),
+    });
+    const whenDone = async () => {
+      busy = [{ id: 'a', label: 'A' }];
+      mockShowMessageBox.mockResolvedValue({ response: 0 });
+      await checkForUpdatesNow(mockWindow);
+      const waits = ['update-status', { kind: 'restart-waiting', chats: 1 }];
+      await vi.waitFor(() => expect(mockTypedPush.mock.lastCall).toEqual(waits));
+      busy = [];
+    };
+
+    await whenDone();
+    const status = ['update-status', { kind: 'failed', reason: expect.stringMatching(/more than once/) }];
+    await vi.waitFor(() => expect(mockTypedPush.mock.lastCall).toEqual(status), 5000);
+    expect([restarting, mockRelaunch.mock.calls]).toEqual([[], []]);
+    expect(fs.readlinkSync(path.join(root, 'current'))).toBe('versions/1.0.0');
+
+    other.close();
+    await whenDone();
+    await vi.waitFor(() => expect(mockRelaunch).toHaveBeenCalledTimes(1), 5000);
+    expect(restarting).toEqual([true]);
+    expect(fs.readlinkSync(path.join(root, 'current'))).toBe('versions/1.0.1');
+    // From here until this window has gone no other can open.
+    expect(spawnSync('flock', ['-n', path.join(root, '.starting'), 'true']).status).toBe(1);
+    thisWindow()!.close();
+  });
+
+  it('refuses to start while another process keeps the lock, with nothing opened in its place', async () => {
+    ready('1.0.1');
+    const holder = new InstallWindow(root, '1.0.0');
+    expect(holder.leave()).toBe(true);
+    const relaunch = vi.fn();
+    expect(openRightVersion(relaunch, 0.2)).toBe('refused');
+    expect(relaunch).not.toHaveBeenCalled();
+    holder.close();
+    expect(openRightVersion(relaunch)).toBe('reopened');
+    thisWindow()!.close();
+  });
+
   it('opens the newest version in place of an older one, and does not go on doing so', () => {
     ready('1.0.1');
     const relaunch = vi.fn();
     const args = process.argv;
     try {
       process.argv = ['ouijit', '--here'];
-      expect(openRightVersion(relaunch)).toBe(true);
+      expect(openRightVersion(relaunch)).toBe('reopened');
       expect(relaunch).toHaveBeenCalledWith(path.join(root, 'versions/1.0.1/ouijit'), ['--here', REOPENED]);
       thisWindow()!.close();
       process.argv = ['ouijit', REOPENED, REOPENED, REOPENED];
-      expect(openRightVersion(relaunch)).toBe(false);
+      expect(openRightVersion(relaunch)).toBe('start');
       expect(relaunch).toHaveBeenCalledTimes(1);
 
       // Nor does it keep others from opening when `current` cannot be switched.
       thisWindow()!.close();
       process.argv = ['ouijit'];
       fs.rmSync(path.join(root, 'current'));
-      fs.mkdirSync(path.join(root, 'current/theirs'), { recursive: true });
-      expect(openRightVersion(relaunch)).toBe(false);
+      fs.symlinkSync('versions/1.0.0', path.join(root, 'current'));
+      fs.chmodSync(root, 0o555);
+      expect(openRightVersion(relaunch)).toBe('start');
       expect(spawnSync('flock', ['-n', path.join(root, '.starting'), 'true']).status).toBe(0);
     } finally {
       process.argv = args;
+      fs.chmodSync(root, 0o755);
       thisWindow()!.close();
     }
   });

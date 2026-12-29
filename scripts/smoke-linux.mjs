@@ -377,6 +377,12 @@ async function secondWindow(executable, archive) {
   await windowUp();
   const [opened] = appPids().map(versionOfPid);
   if (opened !== later) fail(`${opened} opened, not ${later}`);
+  // Uninstalling asks it, and it replaces the older one only once the window is up.
+  await until('its ouid', async () => {
+    const client = await connect().catch(() => null);
+    client?.close();
+    return client?.hello.version.startsWith(later);
+  });
 }
 
 async function main() {
