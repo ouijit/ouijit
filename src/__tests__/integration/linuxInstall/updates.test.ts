@@ -1,10 +1,12 @@
-import * as fs from 'node:fs';
+import nodeFs, * as fs from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { Outcome, Release } from '../../../updates/installer';
 import { installKind, ownerResources } from '../../../updates/installKind';
-import { linuxInstaller } from '../../../updates/linux';
+import { linuxInstaller, lock } from '../../../updates/linux';
+import { usersOf } from '../../../utils/processes';
 import { shutDown, startOuid } from '../ouid/ouidProcess';
 import { Computer, contents } from './computer';
 import { packagedApp, serveReleases, type ReleaseServer } from './releases';
@@ -69,7 +71,7 @@ describe.skipIf(process.platform !== 'linux' || process.arch !== 'x64')('updates
     // Another window opened now has to be the version this one is.
     expect(await computer.installed()).toBe('1.0.0');
 
-    installer.restart();
+    await installer.restart();
     expect(relaunch).toHaveBeenCalledWith(path.join(computer.app, 'current/ouijit'));
     expect(await computer.installed()).toBe('1.1.0');
 
@@ -179,6 +181,74 @@ describe.skipIf(process.platform !== 'linux' || process.arch !== 'x64')('updates
     expect(await computer.installed()).toBe('1.2.0');
   });
 
+  test('quitting while the script switches to a later version does not go back to the one that was ready', async () => {
+    const { installer } = open();
+    await installer.download({ release: publish('1.1.0') });
+    publish('1.2.0');
+    expect((await computer.run()).code).toBe(0);
+    const current = path.join(computer.app, 'current');
+    const switchTo = (version: string) => {
+      fs.symlinkSync(`versions/${version}`, `${current}.new`);
+      fs.renameSync(`${current}.new`, current);
+    };
+    switchTo('1.0.0');
+
+    // The script's switch, right after the app has read what `current` names.
+    const { readlinkSync } = nodeFs;
+    let switched = false;
+    nodeFs.readlinkSync = ((file: string) => {
+      const target = readlinkSync(file);
+      if (file === current && !switched) {
+        switched = true;
+        switchTo('1.2.0');
+      }
+      return target;
+    }) as typeof readlinkSync;
+    syncBuiltinESMExports();
+    try {
+      installer.close();
+    } finally {
+      nodeFs.readlinkSync = readlinkSync;
+      syncBuiltinESMExports();
+    }
+    expect(switched).toBe(true);
+    expect(await computer.installed()).toBe('1.2.0');
+
+    // Nor does it switch beside an install that is still under way.
+    switchTo('1.0.0');
+    const unlock = await lock(computer.app);
+    installer.close();
+    expect(await computer.installed()).toBe('1.0.0');
+    await unlock!();
+    installer.close();
+    expect(await computer.installed()).toBe('1.1.0');
+  });
+
+  test('switches only once no other window of the old version is open, which would lose its background server', async () => {
+    const release = publish('1.1.0');
+    computer.open(path.join(computer.app, 'versions/1.0.0/ouijit'));
+    const { installer, events, relaunch } = open();
+    await installer.download({ release });
+    installer.close();
+    expect(await computer.installed()).toBe('1.0.0');
+
+    const asked = open();
+    await asked.installer.download({ release });
+    await asked.installer.restart();
+    expect(asked.relaunch).not.toHaveBeenCalled();
+    expect(asked.events.installFailed).toHaveBeenCalledWith(expect.any(Error), expect.stringMatching(/more than once/));
+    expect(await computer.installed()).toBe('1.0.0');
+
+    computer.quitAll();
+    await expect.poll(() => usersOf(path.join(computer.app, 'versions/1.0.0'))).toEqual([]);
+    computer.openHelper(path.join(computer.app, 'versions/1.0.0/ouijit'));
+    await asked.installer.restart();
+    expect(asked.relaunch).toHaveBeenCalledTimes(1);
+    expect(await computer.installed()).toBe('1.1.0');
+    expect(events.installFailed).not.toHaveBeenCalled();
+    expect(relaunch).not.toHaveBeenCalled();
+  });
+
   test('deletes the versions before the running one that nothing runs from, and not one that waits for a restart', async () => {
     const versions = path.join(computer.app, 'versions');
     for (const version of ['1.1.0', '1.2.0']) {
@@ -211,6 +281,9 @@ describe.skipIf(process.platform !== 'linux' || process.arch !== 'x64')('updates
       `--app-resources=${resources}`,
     ]);
     try {
+      // What the install script goes by, to leave another copy its server.
+      const owner = path.join(computer.root, 'data/ouid/owner');
+      await expect.poll(() => fs.existsSync(owner) && fs.readFileSync(owner, 'utf8')).toBe(`${resources}\n`);
       ouid.connection.close();
       const { installer } = open();
       await installer.download({ release: publish('1.1.0') });

@@ -7,7 +7,7 @@
  * there the other has to understand.
  */
 
-import { execFile, spawn } from 'node:child_process';
+import { execFile, spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -32,6 +32,9 @@ const START_CHECK_MS = 30_000;
 /** A download that receives nothing for this long has failed. */
 const STALLED_MS = 60_000;
 const PROGRESS_MS = 5000;
+/** Run under the lock: points `current` at $2 through a new symlink $3, unless it no longer names $1. */
+const SWITCH = '[ "$(readlink current)" = "$1" ] || exit 3; rm -f "$3"; ln -s "$2" "$3" && mv -fT "$3" current';
+const CHANGED = 3;
 
 /** An update that did not work out, in words for the user. `again` as in `Outcome`. */
 class UpdateError extends Error {
@@ -90,6 +93,21 @@ export async function lock(root: string): Promise<(() => Promise<void>) | null> 
     child.stdin.end();
     return closed;
   };
+}
+
+/** Whether another app runs from this install: a main process, not one of Chromium's helpers. */
+function isOpenElsewhere(versions: string): boolean {
+  return fs.readdirSync('/proc').some((pid) => {
+    if (!/^\d+$/.test(pid) || Number(pid) === process.pid) return false;
+    try {
+      const [version, name, ...inside] = path.relative(versions, fs.readlinkSync(`/proc/${pid}/exe`)).split(path.sep);
+      if (version === '..' || name !== IDENTITY.slug || inside.length) return false;
+      // Most helpers write their arguments with spaces between, not NULs.
+      return !/[\0 ]--type=/.test(fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8'));
+    } catch {
+      return false; // gone, or another user's
+    }
+  });
 }
 
 export function linuxInstaller(options: LinuxInstallOptions, events: InstallerEvents): UpdateInstaller {
@@ -235,16 +253,25 @@ export function linuxInstaller(options: LinuxInstallOptions, events: InstallerEv
     return { kind: 'downloaded', version };
   }
 
-  /** Synchronous, for an app that is quitting. */
-  function switchVersion(): void {
-    if (!ready || !isChecked(ready)) return;
-    // The script may have installed a later one meanwhile.
-    const target = path.basename(fs.readlinkSync(current));
-    if (isChecked(target) && !semverGt(ready, target)) return;
-    const link = path.join(root, `${STAGING}current-${process.pid}`);
-    fs.rmSync(link, { force: true });
-    fs.symlinkSync(path.join('versions', ready), link);
-    fs.renameSync(link, current);
+  /**
+   * Points `current` at what is ready, unless the script has installed a later
+   * one meanwhile. Synchronous, for an app that is quitting. What stopped it,
+   * if something did; the version is then offered again at the next start.
+   */
+  function switchVersion(): string | null {
+    for (;;) {
+      if (!ready || !isChecked(ready)) return null;
+      const link = fs.readlinkSync(current);
+      const target = path.basename(link);
+      // `old-` is the script's, on a version it is in the middle of repairing.
+      if (isChecked(target) && !semverGt(ready, target.replace(/^old-/, ''))) return null;
+      // The next start would replace the background server with one that app refuses.
+      if (isOpenElsewhere(versions)) return 'Ouijit is open more than once. Quit the others, then try again';
+      const links = [link, path.join('versions', ready), `${STAGING}current-${process.pid}`];
+      const { status } = spawnSync('flock', ['-n', '.lock', 'sh', '-c', SWITCH, 'sh', ...links], { cwd: root });
+      if (status === 0) return null;
+      if (status !== CHANGED) return 'another install or update is running';
+    }
   }
 
   async function removeOldVersions(): Promise<void> {
@@ -275,9 +302,13 @@ export function linuxInstaller(options: LinuxInstallOptions, events: InstallerEv
       return inFlight !== null;
     },
     giveUp: () => abort?.abort(),
-    restart() {
+    async restart() {
+      abort?.abort();
+      // This app's own work has the lock until it has ended.
+      await lastWork.catch(() => undefined);
       try {
-        switchVersion();
+        const stopped = switchVersion();
+        if (stopped) return events.installFailed(new Error(stopped), stopped);
         options.relaunch(path.join(current, IDENTITY.slug));
       } catch (error) {
         events.installFailed(error instanceof Error ? error : new Error(String(error)));
@@ -286,7 +317,8 @@ export function linuxInstaller(options: LinuxInstallOptions, events: InstallerEv
     close() {
       abort?.abort();
       try {
-        switchVersion();
+        const stopped = switchVersion();
+        if (stopped) linuxLog.info('left the update for the next start', { version: ready, reason: stopped });
       } catch (error) {
         linuxLog.warn('could not switch to the update', { version: ready, error: describeError(error) });
       }

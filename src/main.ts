@@ -878,7 +878,7 @@ function startApp(): void {
       void initUpdater(mainWindow, settings, {
         busyChats: async () => (ouidFailure ? [] : chatsHoldingRestart(await invoke('chat:list-live'))),
         interrupt: (id) => invoke('chat:interrupt', id),
-        restarting: () => (quitDecided = true),
+        restarting: (now) => (quitDecided = now),
       });
     }
     const launch = await ouidReady;

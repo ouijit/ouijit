@@ -25,6 +25,7 @@ SYSROOT=${OUIJIT_INSTALL_SYSROOT:-}
 NEWLINE='
 '
 STAGING=''
+REPLACEMENT=''
 REMOVAL=''
 BOLD='' DIM='' RED='' RESET=''
 
@@ -88,7 +89,7 @@ check_tools() {
 # These paths are written into a menu entry, JSON and an AppArmor profile.
 check_path() {
   case $1 in
-    *[\"\\\$\`%*?{}^]* | *'['* | *']'* | *"$NEWLINE"*)
+    *[\"\\\$\`%*?{}^]* | *'['* | *']'* | *[[:cntrl:]]*)
       die "the path $1 has a character $PRODUCT_NAME can't be installed under."
       ;;
     /*) ;;
@@ -130,24 +131,23 @@ set_paths() {
   ICON_THEME="$data/icons/hicolor"
   ICON="$ICON_THEME/512x512/apps/$SLUG.png"
   USER_DATA="$config/$SLUG"
-  SERVER_INSTALL="$(resolved "$USER_DATA")/ouid/install"
+  REAL_USER_DATA=$(resolved "$USER_DATA")
+  SERVER_INSTALL="$REAL_USER_DATA/ouid/install"
+  # src/ouid/owner.ts writes it.
+  SERVER_OWNER="$REAL_USER_DATA/ouid/owner"
   FISH_FILE="$config/fish/conf.d/$SLUG.fish"
-  # Another path needs a profile of its own, and one name can only be one profile.
+  set_profile
+}
+
+# One for each install path: a profile that covered several would outlive, or go with, another user's install.
+set_profile() {
   PROFILE_NAME="$SLUG-$(printf '%s' "$REAL_ROOT" | sha256sum | cut -c1-12)"
-  PROFILE_PATH="\"$REAL_ROOT/versions/*/$SLUG\""
-  case $REAL_ROOT in
-    /home/*/*/.local/share/"$SLUG") ;;
-    /home/*/.local/share/"$SLUG")
-      PROFILE_NAME=$SLUG
-      PROFILE_PATH="@{HOME}/.local/share/$SLUG/versions/*/$SLUG"
-      ;;
-  esac
   PROFILE="$SYSROOT/etc/apparmor.d/$PROFILE_NAME"
 }
 
 # ── What is installed ─────────────────────────────────────────────────
 
-# recorded <files|startupFiles>: the paths install.json lists, one per line.
+# recorded <files|startupFiles|icons>: what install.json lists there, one per line.
 recorded() {
   [ -f "$RECORD" ] || return 0
   sed -n '/^  "'"$1"'": \[$/,/^  \]/s/^    "\(.*\)",\{0,1\}$/\1/p' "$RECORD"
@@ -161,13 +161,15 @@ json_list() {
   say "$1" | sed '/^$/d; s/.*/    "&",/; $s/,$//'
 }
 
-# record <files> <startup files>, one path per line each
+# record <files> <startup files> <icons, as sha256sum prints them>, one per line each
 record() {
   {
     printf '{\n  "schema": 1,\n  "app": "%s",\n  "files": [\n' "$SLUG"
     json_list "$1"
     printf '  ],\n  "startupFiles": [\n'
     json_list "$2"
+    printf '  ],\n  "icons": [\n'
+    json_list "$3"
     printf '  ]\n}\n'
   } >"$STAGING/install.json"
   mv -f "$STAGING/install.json" "$RECORD"
@@ -200,9 +202,9 @@ running() {
 # app_is_open [pattern its executable matches, this install's by default]
 app_is_open() {
   for pid in $(running "${1:-$REAL_ROOT/versions/*/$SLUG*}"); do
-    case $(readlink "$SYSROOT/proc/$pid/exe" 2>/dev/null) in '' | */resources/*) continue ;; esac
-    # Chromium's helpers run the same executable, each with a --type.
-    arguments=$(tr '\0' '\n' 2>/dev/null <"$SYSROOT/proc/$pid/cmdline") || continue
+    case $(readlink "$SYSROOT/proc/$pid/exe" 2>/dev/null) in '' | */resources/* | */ouid/*) continue ;; esac
+    # Chromium's helpers run the same executable, each with a --type, and most write their arguments with spaces between.
+    arguments=$(tr '\0 ' '[\n*]' 2>/dev/null <"$SYSROOT/proc/$pid/cmdline") || continue
     case $NEWLINE$arguments in "$NEWLINE" | *"$NEWLINE--type="*) ;; *) return 0 ;; esac
   done
   return 1
@@ -260,6 +262,12 @@ check_other_installs() {
   fi
 }
 
+# Uninstalling deletes the one and keeps the other.
+check_data_folder() {
+  case "$REAL_USER_DATA/" in "$REAL_ROOT"/*) ;; *) case "$REAL_ROOT/" in "$REAL_USER_DATA"/*) ;; *) return 0 ;; esac ;; esac
+  die "$PRODUCT_NAME would keep its data in $USER_DATA, and the app itself goes in $ROOT. Set XDG_CONFIG_HOME to another folder, then run this again."
+}
+
 check_root_folder() {
   [ -d "$ROOT" ] || return 0
   is_ours && return 0
@@ -275,7 +283,7 @@ profile() {
   cat <<EOF
 abi <abi/4.0>,
 include <tunables/global>
-profile $PROFILE_NAME $PROFILE_PATH flags=(unconfined) {
+profile $PROFILE_NAME "$REAL_ROOT/versions/*/$SLUG" flags=(unconfined) {
   userns,
   include if exists <local/$PROFILE_NAME>
 }
@@ -292,13 +300,22 @@ profile_by_hand() {
   say ""
 }
 
+# A profile's file can be there with the profile unloaded or disabled. aa-exec comes with AppArmor's parser.
+is_unloaded() { aa-exec -p "$PROFILE_NAME" -- true 2>&1 | grep -q 'does not exist'; }
+
 check_sandbox() {
   for setting in kernel.unprivileged_userns_clone user.max_user_namespaces; do
     [ "$(kernel_setting "$(say "$setting" | tr . /)")" = 0 ] || continue
     die "user namespaces are turned off on this system, and $PRODUCT_NAME needs them to keep the web pages it opens in a sandbox. Turn them on, by setting $setting above 0, then run this again."
   done
   [ "$(kernel_setting kernel/apparmor_restrict_unprivileged_userns)" = 1 ] || return 0
-  [ "$(cat "$PROFILE" 2>/dev/null)" != "$(profile)" ] || return 0
+  replaces=''
+  if [ "$(cat "$PROFILE" 2>/dev/null)" = "$(profile)" ]; then
+    is_unloaded || return 0
+    replaces="Its file is there, but it is not loaded. This loads it again."
+  elif [ -e "$PROFILE" ]; then
+    replaces="It replaces a different profile that is there now."
+  fi
 
   say "This system lets only programs with an AppArmor profile set up the sandbox that $PRODUCT_NAME opens web pages in."
   say "$PRODUCT_NAME needs this one, once, at /etc/apparmor.d/$PROFILE_NAME:"
@@ -306,7 +323,7 @@ check_sandbox() {
   profile | sed 's/^/  /'
   say ""
   say "It covers later versions too. Any program placed at that path is exempt from the restriction as well."
-  [ ! -e "$PROFILE" ] || say "It replaces a different profile that is there now."
+  [ -z "$replaces" ] || say "$replaces"
   if ! has_terminal; then
     profile_by_hand
     die "there is no terminal to ask in. $PRODUCT_NAME was not downloaded."
@@ -417,7 +434,14 @@ add_version() {
   fi
   download
   unpack
-  [ ! -e "$VERSIONS/$VERSION" ] || mv "$VERSIONS/$VERSION" "$STAGING/old"
+  if [ "$(readlink "$CURRENT" 2>/dev/null)" = "versions/$VERSION" ]; then
+    ! app_is_open || die "$PRODUCT_NAME was opened meanwhile, and it needs repairing. Quit it first, then run this again."
+    # `current` has to name a whole version at every moment, so it names a copy while this one is replaced.
+    cp -al "$VERSIONS/$VERSION" "$STAGING/old" || die "$PRODUCT_NAME $VERSION could not be replaced."
+    mv "$STAGING/old" "$VERSIONS/old-$VERSION"
+    point_current_at "old-$VERSION"
+  fi
+  [ ! -e "$VERSIONS/$VERSION" ] || mv "$VERSIONS/$VERSION" "$STAGING/broken"
   mv "$STAGING/app" "$VERSIONS/$VERSION"
   step "Checking that it starts"
   if ! start_check "$VERSION"; then
@@ -427,10 +451,36 @@ add_version() {
   : >"$VERSIONS/$VERSION/.checked"
 }
 
-switch_version() {
-  [ "$(readlink "$CURRENT" 2>/dev/null)" != "versions/$VERSION" ] || return 0
-  ln -s "versions/$VERSION" "$STAGING/current"
+# point_current_at <folder in versions/>
+point_current_at() {
+  rm -f "$STAGING/current"
+  ln -s "versions/$1" "$STAGING/current"
   mv -fT "$STAGING/current" "$CURRENT"
+}
+
+switch_version() {
+  [ "$(readlink "$CURRENT" 2>/dev/null)" = "versions/$VERSION" ] || point_current_at "$VERSION"
+}
+
+# Finishes what an install cut off part way left, or takes it back.
+settle() {
+  replaced=$(readlink "$CURRENT" 2>/dev/null) || replaced=''
+  case $replaced in
+    versions/old-*)
+      replaced=${replaced#versions/old-}
+      if ! is_checked "$replaced"; then
+        rm -rf "${VERSIONS:?}/$replaced" "$STAGING/old"
+        cp -al "$VERSIONS/old-$replaced" "$STAGING/old"
+        mv "$STAGING/old" "$VERSIONS/$replaced"
+      fi
+      point_current_at "$replaced"
+      ;;
+  esac
+  for dir in "$VERSIONS"/*/; do
+    case $dir in "$VERSIONS"/old-*) app_is_open "$REAL_ROOT/versions/old-*" || rm -rf "$dir" ;; esac
+    # A version with no stamp was never finished.
+    [ ! -d "$dir" ] || [ -f "$dir.checked" ] || rm -rf "$dir"
+  done
 }
 
 # ── Menu entry, icon and command ──────────────────────────────────────
@@ -438,19 +488,30 @@ switch_version() {
 # Not even a symlink to nothing.
 is_free() { [ ! -e "$1" ] && [ ! -L "$1" ]; }
 
-claimable() { is_recorded files "$1" || is_free "$1"; }
+# Whether a file is still what this script put there, and not something the user has put in its place.
+is_own() {
+  case $1 in
+    "$COMMAND") [ "$(readlink "$1" 2>/dev/null)" = "$COMMAND_TARGET" ] ;;
+    *.desktop) grep -qsxF -- "Exec=\"$COMMAND_TARGET\" %U" "$1" ;;
+    *) [ -f "$1" ] && is_recorded icons "$(sha256sum "$1")" ;;
+  esac
+}
+
+is_claimable() { is_free "$1" || is_own "$1"; }
 
 add_to_desktop() {
-  files='' startup=$(recorded startupFiles)
-  if [ "$(readlink "$COMMAND" 2>/dev/null)" = "$COMMAND_TARGET" ] || is_free "$COMMAND"; then
-    files="$COMMAND"
-  fi
+  startup=$(recorded startupFiles)
+  new_icon="$CURRENT/resources/app/icon.png"
+  icons=$(printf '%s\n%s  %s\n' "$(recorded icons)" "$(sha256sum <"$new_icon" | cut -d' ' -f1)" "$ICON" | sort -u)
+  # One run under another XDG_DATA_HOME added files elsewhere, which are still this install's to remove.
+  files=$(recorded files | while read -r file; do ! is_own "$file" || say "$file"; done)
+  ! is_claimable "$COMMAND" || files="$files$NEWLINE$COMMAND"
   for file in "$MENU_ENTRY" "$ICON"; do
-    if claimable "$file"; then files="$files$NEWLINE$file"; else say "Left $file as it is: this script did not make it."; fi
+    if is_claimable "$file"; then files="$files$NEWLINE$file"; else say "Left $file as it is: this script did not make it."; fi
   done
-  ! is_recorded files "$FISH_FILE" || files="$files$NEWLINE$FISH_FILE"
+  files=$(say "$files" | sort -u)
   # Before the files themselves, so that an interrupted install still knows them for its own.
-  record "$files" "$startup"
+  record "$files" "$startup" "$icons"
 
   if is_recorded files "$MENU_ENTRY"; then
     cat >"$STAGING/entry" <<EOF
@@ -469,7 +530,7 @@ EOF
     mv -f "$STAGING/entry" "$MENU_ENTRY"
   fi
   if is_recorded files "$ICON"; then
-    cp "$CURRENT/resources/app/icon.png" "$STAGING/icon"
+    cp "$new_icon" "$STAGING/icon"
     mkdir -p "$(dirname "$ICON")"
     mv -f "$STAGING/icon" "$ICON"
     # GTK reads a theme's cache unless the theme's folder is newer.
@@ -501,24 +562,31 @@ offer_path() {
     say "The $SLUG command works in new terminals."
     return 0
   fi
-  if [ -n "$startup_file" ] && has_terminal &&
-    { [ "$startup_file" != "$FISH_FILE" ] || claimable "$FISH_FILE"; } &&
-    ask "$COMMAND_DIR is not on your PATH. Add it in $startup_file?" y; then
-    if [ "$startup_file" = "$FISH_FILE" ]; then
-      record "$files$NEWLINE$FISH_FILE" "$startup"
-      mkdir -p "$(dirname "$FISH_FILE")"
-      say "$line" >"$FISH_FILE"
-    else
-      check_path "$startup_file"
-      record "$files" "$startup$NEWLINE$startup_file"
-      [ ! -s "$startup_file" ] || [ -z "$(tail -c 1 "$startup_file")" ] || say "" >>"$startup_file"
-      say "$line" >>"$startup_file"
-    fi
+  if [ -n "$startup_file" ] && has_terminal && ask "$COMMAND_DIR is not on your PATH. Add it in $startup_file?" y; then
+    check_path "$startup_file"
+    record "$files" "$startup$NEWLINE$startup_file" "$icons"
+    mkdir -p "$(dirname "$startup_file")"
+    [ ! -s "$startup_file" ] || [ -z "$(tail -c 1 "$startup_file")" ] || say "" >>"$startup_file"
+    say "$line" >>"$startup_file"
     say "The $SLUG command works in new terminals."
     return 0
   fi
   say "To use the $SLUG command, add this to your shell's startup file:"
   say "  ${line% # added by*}"
+}
+
+# Takes offer_path's line out again. The file is replaced in one step, once the rest of it is written beside it.
+take_line_out() {
+  [ -f "$1" ] || return 0
+  # Through a symlink into a dotfiles folder, say, which stays.
+  target=$(readlink -f "$1") || return 1
+  # Left by a run that was killed.
+  rm -f "$target.$SLUG-"??????
+  REPLACEMENT=$(mktemp "$target.$SLUG-XXXXXX") && cp -p "$target" "$REPLACEMENT" || return 1
+  # 1 is a file with no other line in it, and more is a failure that may have cut the copy short.
+  grep -vxF -e "$SH_LINE" -e "$FISH_LINE" "$target" >"$REPLACEMENT" || [ $? -eq 1 ] || return 1
+  if [ "$1" = "$FISH_FILE" ] && [ ! -s "$REPLACEMENT" ]; then rm -f "$REPLACEMENT" "$1"; else mv -f "$REPLACEMENT" "$target"; fi || return 1
+  REPLACEMENT=''
 }
 
 offer_start() {
@@ -537,47 +605,49 @@ say_removal() {
 
 # ── Install and uninstall ─────────────────────────────────────────────
 
-# A folder the user keeps elsewhere through a symlink of their own is emptied, and the symlink left.
+# Only what an install puts there. A symlink of the user's own to a folder elsewhere stays.
 remove_root() {
-  if [ -L "$ROOT" ]; then find "$REAL_ROOT" -mindepth 1 -delete; else rm -rf "$ROOT"; fi
+  rm -rf "$VERSIONS" "$CURRENT" "$ROOT"/.staging-*
+  rm -f "$RECORD" "$ROOT/.lock"
+  [ -L "$ROOT" ] || rmdir "$ROOT" 2>/dev/null || true
 }
 
 clean_up() {
+  [ -z "$REPLACEMENT" ] || rm -f "$REPLACEMENT"
   [ -n "$STAGING" ] || return 0
-  if [ -n "${VERSION:-}" ] && [ -d "$VERSIONS/$VERSION" ] && ! is_checked "$VERSION"; then
-    rm -rf "${VERSIONS:?}/$VERSION"
-  fi
-  if [ -d "$STAGING/old" ] && [ ! -e "$VERSIONS/$VERSION" ]; then mv "$STAGING/old" "$VERSIONS/$VERSION"; fi
+  settle
   rm -rf "$STAGING"
   # A first install that did not get as far as a version.
   [ -L "$CURRENT" ] || remove_root
 }
 
-open_staging() {
+# Takes the lock, and clears what an install that was cut off left.
+claim_root() {
+  [ -z "$STAGING" ] || return 0
+  mkdir -p "$ROOT"
+  lock
+  find "$REAL_ROOT" -mindepth 1 -maxdepth 1 -name '.staging-*' -exec rm -rf {} +
   STAGING=$(mktemp -d "$ROOT/.staging-XXXXXX")
+  settle
 }
 
 install() {
   check_system
   check_tools awk cat cp curl cut df find flock grep ldd mktemp mv readlink sed setsid sha256sum sort tail tar timeout tr xz
   set_paths
+  check_data_folder
   check_root_folder
   read_release
+  # Before the free space is counted, which an install that was cut off may have used up.
+  [ ! -d "$ROOT" ] || claim_root
   installed=$(installed_version)
   is_checked "$VERSION" || { [ -n "$installed" ] && is_newer "$installed" "$VERSION"; } || check_space
   check_other_installs
   check_sandbox
 
-  mkdir -p "$ROOT"
-  lock
-  find "$REAL_ROOT" -mindepth 1 -maxdepth 1 -name '.staging-*' -exec rm -rf {} +
-  open_staging
-  is_ours || record '' ''
+  claim_root
+  is_ours || record '' '' ''
   mkdir -p "$VERSIONS"
-  # A version with no stamp was never finished.
-  for dir in "$VERSIONS"/*/; do
-    [ ! -d "$dir" ] || [ -f "$dir.checked" ] || rm -rf "$dir"
-  done
 
   had=$(installed_version)
   if [ -n "$had" ] && is_newer "$had" "$VERSION"; then
@@ -595,6 +665,7 @@ install() {
   offer_path
   if app_is_open; then
     [ "$had" = "$VERSION" ] || say "$PRODUCT_NAME is open. Restart it to use $VERSION."
+    say_removal
   elif app_is_open "*/$SLUG"; then
     say "Another copy of $PRODUCT_NAME is open. Quit it, then start this one from your applications menu."
     say_removal
@@ -602,6 +673,29 @@ install() {
     say_removal
     offer_start
   fi
+}
+
+refuse_while_open() {
+  ! app_is_open || die "$PRODUCT_NAME $1. Quit it first, then run this again. Nothing was removed."
+  ! app_is_open "*/$SLUG" ||
+    die "another copy of $PRODUCT_NAME $1, and both use the same background server. Quit it first, then run this again. Nothing was removed."
+}
+
+# Whether the background server is another copy's: the one that last used it, if that is still there.
+is_server_shared() {
+  [ -d "$SERVER_INSTALL" ] || return 1
+  owner=$(cat "$SERVER_OWNER" 2>/dev/null) || owner=''
+  if [ -z "$owner" ]; then
+    # One from before it wrote that down, which only another copy can have started.
+    for pid in $(running "$SERVER_INSTALL/*/node/bin/node"); do
+      owner=$(tr '\0' '\n' 2>/dev/null <"$SYSROOT/proc/$pid/cmdline" | sed -n 's/^--app-resources=//p')
+    done
+  fi
+  case $owner in
+    "$REAL_ROOT"/*) return 1 ;;
+    '') [ -n "$REMOVAL$(other_copies)" ] ;;
+    *) [ -d "$owner/ouid" ] ;;
+  esac
 }
 
 # For an app that no longer starts and so can't do it, as it does in src/ouid/localInstall.ts.
@@ -613,20 +707,24 @@ remove_background_server() {
       sleep 1
     done
   done
-  rm -rf "$SERVER_INSTALL"
+  rm -rf "$SERVER_INSTALL" "$SERVER_OWNER"
 }
 
 uninstall() {
   check_system
-  check_tools cat cut find flock grep mktemp mv readlink sed sha256sum sleep sort tr timeout
+  check_tools cat cp cut find flock grep mktemp mv readlink sed sha256sum sleep sort tr timeout
   set_paths
   is_ours || die "there is no $PRODUCT_NAME installed by this script in $ROOT."
-  ! app_is_open || die "$PRODUCT_NAME is open. Quit it first, then run this again. Nothing was removed."
+  refuse_while_open "is open"
   has_terminal || die "there is no terminal to confirm in. Nothing was removed."
   lock
+  REMOVAL=$(package_removal)
+  if is_server_shared; then shared=1; else shared=''; fi
 
   say "This removes $PRODUCT_NAME, its menu entry and its command. Your projects and $PRODUCT_NAME's data are kept."
-  if [ -n "$(running "$SERVER_INSTALL/*")" ]; then
+  if [ -n "$shared" ]; then
+    say "The background server stays, with its terminals and chats: another copy of $PRODUCT_NAME uses it."
+  elif [ -n "$(running "$SERVER_INSTALL/*")" ]; then
     terminals=$(running "$SERVER_INSTALL/*/ouijit-holder*" | grep -c .) || true
     case $terminals in
       0) say "Its background server is still running. Any chat still working will end." ;;
@@ -635,31 +733,38 @@ uninstall() {
     esac
   fi
   ask "Uninstall $PRODUCT_NAME?" n || die "nothing was removed."
-  ! app_is_open || die "$PRODUCT_NAME was opened meanwhile. Quit it first, then run this again. Nothing was removed."
-  open_staging
+  refuse_while_open "was opened meanwhile"
+  STAGING=$(mktemp -d "$ROOT/.staging-XXXXXX")
 
-  mkdir "$STAGING/check"
-  TMPDIR="$STAGING/check" timeout --foreground -k 5 60 "$COMMAND_TARGET" --ozone-platform=headless --remove-background-item \
-    >/dev/null 2>&1 9>&- || remove_background_server
+  if [ -z "$shared" ]; then
+    mkdir "$STAGING/check"
+    TMPDIR="$STAGING/check" timeout --foreground -k 5 60 "$COMMAND_TARGET" --ozone-platform=headless --remove-background-item \
+      >/dev/null 2>&1 9>&- || remove_background_server
+  fi
 
-  recorded startupFiles | while read -r file; do
-    [ -f "$file" ] || continue
-    # 1 is a file with no other line in it, and more is a failure that may have cut the copy short.
-    grep -vxF -- "$SH_LINE" "$file" >"$STAGING/startup" || [ $? -eq 1 ] || {
-      say "Left $file as it is: it could not be copied. Remove this line from it yourself: $SH_LINE"
-      continue
+  recorded startupFiles >"$STAGING/startup"
+  while read -r file; do
+    take_line_out "$file" || {
+      rm -f "$REPLACEMENT"
+      say "Left $file as it is: it could not be changed. Remove the line that ends in '# added by the $PRODUCT_NAME installer' yourself."
     }
-    # Written into, not replaced: it may be a symlink into a dotfiles folder.
-    cat "$STAGING/startup" >"$file"
-  done
-  recorded files | while read -r file; do
-    if [ "$file" = "$COMMAND" ] && [ "$(readlink "$file" 2>/dev/null)" != "$COMMAND_TARGET" ]; then continue; fi
+  done <"$STAGING/startup"
+  recorded files >"$STAGING/files"
+  while read -r file; do
+    if is_free "$file"; then continue; fi
+    if ! is_own "$file"; then
+      say "Left $file as it is: it is not what this script put there."
+      continue
+    fi
     rm -f "$file"
-  done
-  rmdir -p "$(dirname "$ICON")" 2>/dev/null || true
-  rmdir "$(dirname "$MENU_ENTRY")" "$COMMAND_DIR" 2>/dev/null || true
+    case $file in
+      */icons/*) rmdir -p "$(dirname "$file")" 2>/dev/null || true ;;
+      *) rmdir "$(dirname "$file")" 2>/dev/null || true ;;
+    esac
+  done <"$STAGING/files"
   remove_root
   STAGING=''
+  [ -z "$(ls -A "$ROOT" 2>/dev/null)" ] || say "Left $ROOT, which has files this script did not put there."
 
   say "${BOLD}Uninstalled $PRODUCT_NAME.$RESET"
   say "Its data is still in $USER_DATA, and the worktrees of your tasks in $HOME/$PRODUCT_NAME."

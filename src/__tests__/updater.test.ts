@@ -369,7 +369,7 @@ describe('macOS update checks', () => {
       return busy;
     },
     interrupt: async (id) => void interrupted.push(id),
-    restarting: () => void restarting++,
+    restarting: (now) => void (restarting += now ? 1 : 0),
   };
 
   const launch = async () => {

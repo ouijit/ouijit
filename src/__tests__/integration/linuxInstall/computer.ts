@@ -37,6 +37,8 @@ export class Computer {
       fs.mkdirSync(dir, { recursive: true });
     // The computer running the tests may have the AUR package.
     this.fake('pacman', 'exit 1');
+    // It has not loaded a profile for this home, so answers as if each one asked after were loaded.
+    this.fake('aa-exec', 'exit 0');
     this.env = {
       HOME: this.home,
       PATH: `${this.bin}:${REAL_PATH}`,
@@ -57,18 +59,26 @@ export class Computer {
   }
 
   /** Opens an app, where the script looks for what is running. */
-  open(executable: string): void {
-    const child = spawn(executable, [], { stdio: 'ignore' });
+  open(executable: string, argv0 = executable): void {
+    const child = spawn(executable, [], { stdio: 'ignore', argv0 });
     this.processes.push(child);
     fs.symlinkSync(`/proc/${child.pid}`, path.join(this.system, 'proc', String(child.pid)));
   }
 
-  /** Opens a terminal's holder, running from the background server's folder. */
-  openHolder(): void {
+  /** One of Chromium's helpers, which writes its arguments over as a single one. */
+  openHelper(executable: string): void {
+    this.open(executable, `${executable} --type=zygote --no-sandbox`);
+  }
+
+  /** Opens a terminal's holder, running from the background server's folder, for the app whose resources these are. */
+  openHolder(owner?: string): void {
     const holder = path.join(this.home, '.config/ouijit/ouid/install/1.0.0/bin/ouijit-holder');
     fs.mkdirSync(path.dirname(holder), { recursive: true });
+    // One that is ending can't be written into.
+    fs.rmSync(holder, { force: true });
     fs.copyFileSync(path.join(this.app, 'current/ouijit'), holder);
     fs.chmodSync(holder, 0o755);
+    if (owner) fs.writeFileSync(path.join(this.home, '.config/ouijit/ouid/owner'), `${owner}\n`);
     this.open(holder);
   }
 
@@ -130,7 +140,8 @@ export class Computer {
   async installed(): Promise<string | null> {
     const link = path.join(this.app, 'current');
     if (!fs.lstatSync(link, { throwIfNoEntry: false })) return null;
-    const version = path.basename(fs.readlinkSync(link));
+    // `old-` is a whole copy of the version an install is replacing with itself.
+    const version = path.basename(fs.readlinkSync(link)).replace(/^old-/, '');
     for (const name of ['.checked', 'resources/ouid/ouid.cjs', 'resources/app/icon.png'])
       expect(fs.existsSync(path.join(link, name)), `${name} of ${version}`).toBe(true);
     expect(fs.readFileSync(path.join(link, 'version-of-app'), 'utf8')).toBe(version);

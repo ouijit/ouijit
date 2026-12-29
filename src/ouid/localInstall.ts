@@ -39,6 +39,14 @@ export function installDir(userData: string): string {
   return path.join(userData, 'ouid', 'install');
 }
 
+/**
+ * Names the resources of the app that last used this ouid. The Linux install
+ * script (`website/public/install.sh`) reads it before it removes ouid.
+ */
+export function ownerFile(userData: string): string {
+  return path.join(userData, 'ouid', 'owner');
+}
+
 function runtimeOf(dir: string): string {
   return path.join(dir, process.platform === 'darwin' ? SERVER_EXECUTABLE : path.join('node', 'bin', 'node'));
 }
@@ -147,5 +155,6 @@ export async function uninstallLocal(userData: string): Promise<void> {
     }
   }
   fs.rmSync(dir, { recursive: true, force: true });
+  fs.rmSync(ownerFile(userData), { force: true });
   fs.rmSync(path.join(userData, 'ouid', 'launchd', `${label}.plist`), { force: true });
 }

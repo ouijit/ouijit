@@ -174,7 +174,8 @@ const showAlone: Show = (options) => (answerDialogs ?? dialog.showMessageBox)(op
 export interface RestartHooks {
   busyChats(): Promise<{ id: string; label: string }[]>;
   interrupt(id: string): Promise<void>;
-  restarting(): void;
+  /** True before a restart quits the app, and false if that did not work out. */
+  restarting(now: boolean): void;
 }
 
 const NO_HOOKS: RestartHooks = { busyChats: async () => [], interrupt: async () => {}, restarting: () => {} };
@@ -189,11 +190,12 @@ function report(status: UpdateStatus, window: BrowserWindow | null = null): void
 
 /** What is downloaded and waits for the next restart. */
 let downloaded: { version: string | null } | null = null;
-function installFailed(error: Error): void {
+function installFailed(error: Error, reason?: string): void {
   updaterLog.warn('update could not be installed', { error: error.message });
   downloaded = null;
   requestedVersion = null;
-  report({ kind: 'install-failed' });
+  hooks.restarting(false);
+  report(reason ? { kind: 'failed', reason } : { kind: 'install-failed' });
 }
 
 /** A restart waiting on chats to finish their turns, which Later or the toast's Cancel stops. */
@@ -209,8 +211,8 @@ export function cancelUpdate(): void {
 
 async function restartNow(busy: { id: string }[]): Promise<void> {
   await Promise.all(busy.map((chat) => hooks.interrupt(chat.id).catch(() => undefined)));
-  hooks.restarting();
-  installer?.restart();
+  hooks.restarting(true);
+  await installer?.restart();
 }
 
 async function restartWhenDone(count: number): Promise<void> {
@@ -237,8 +239,8 @@ async function restartWhenDone(count: number): Promise<void> {
   }
   restartWait = null;
   report({ kind: 'done' });
-  hooks.restarting();
-  installer?.restart();
+  hooks.restarting(true);
+  await installer?.restart();
 }
 
 /**

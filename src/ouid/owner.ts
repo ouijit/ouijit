@@ -2,8 +2,10 @@ import { spawn } from 'node:child_process';
 import * as fs from 'node:fs';
 import type * as net from 'node:net';
 import * as path from 'node:path';
+import { getLogger } from '../logger';
+import { getUserDataPath } from '../paths';
 import { localLabel, loginAgentPath } from './launch';
-import { installDir } from './localInstall';
+import { installDir, ownerFile } from './localInstall';
 
 /**
  * The resources of the app that runs this ouid. Deleting the app, or putting
@@ -22,8 +24,19 @@ function vanishesOnQuit(resources: string): boolean {
   return resources.includes('/AppTranslocation/') || resources.startsWith('/Volumes/');
 }
 
-export function setOwner(resources: string | undefined): void {
-  if (resources && !vanishesOnQuit(resources)) ownerResources = resources;
+export function setOwner(resources: string | undefined, userData = getUserDataPath()): void {
+  if (!resources || vanishesOnQuit(resources)) return;
+  ownerResources = resources;
+  const file = ownerFile(userData);
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+    fs.writeFileSync(`${file}.new`, `${resources}\n`);
+    fs.renameSync(`${file}.new`, file);
+  } catch (error) {
+    getLogger()
+      .scope('ouid')
+      .warn('could not write down its app', { error: String(error) });
+  }
 }
 
 function ownerGone(): boolean {
@@ -54,6 +67,7 @@ export function watchOwner(server: net.Server, retire: (reason: string) => void,
 export function removeServer(userData: string): void {
   const label = localLabel(userData);
   fs.rmSync(installDir(userData), { recursive: true, force: true });
+  fs.rmSync(ownerFile(userData), { force: true });
   fs.rmSync(path.join(userData, 'ouid', 'launchd', `${label}.plist`), { force: true });
   if (process.platform !== 'darwin') return;
   fs.rmSync(loginAgentPath(label), { force: true });

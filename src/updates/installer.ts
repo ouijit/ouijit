@@ -27,8 +27,8 @@ export interface InstallerEvents {
   downloading(): void;
   /** It is ready for the next restart. Told before `download` resolves. */
   downloaded(version: string | null): void;
-  /** Restarting for it was not possible, and the app is still running. */
-  installFailed(error: Error): void;
+  /** Restarting for it was not possible, and the app is still running. `reason` is for the user. */
+  installFailed(error: Error, reason?: string): void;
 }
 
 export interface UpdateInstaller {
@@ -39,7 +39,7 @@ export interface UpdateInstaller {
   /** Stop waiting for a download that has gone quiet. */
   giveUp(): void;
   /** Quit, and open again on what was downloaded. */
-  restart(): void;
+  restart(): void | Promise<void>;
   /** The app is quitting: what was downloaded opens next time. */
   close(): void;
   /** Deletes what updates before this version left, once this one is known to run. */
