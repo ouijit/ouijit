@@ -110,11 +110,6 @@ describe.skipIf(process.platform !== 'linux' || process.arch !== 'x64')('the ins
         /sudo apparmor_parser -r.*no terminal/s,
         (on) => on.kernelSetting('kernel/apparmor_restrict_unprivileged_userns', 1),
       ],
-      [
-        'the deb, and no terminal',
-        /no longer maintained.*no terminal/s,
-        (on) => on.fake('dpkg-query', 'echo install ok installed'),
-      ],
       ['the AUR package, and no terminal', /no longer maintained.*no terminal/s, (on) => on.fake('pacman', 'exit 0')],
       [
         'an unzipped copy, and no terminal',
@@ -140,7 +135,7 @@ describe.skipIf(process.platform !== 'linux' || process.arch !== 'x64')('the ins
             .reverse()
             .filter((dir) => fs.existsSync(dir)))
             for (const name of fs.readdirSync(dir)) {
-              if (name === tool || ['dpkg-query', 'pacman'].includes(name)) continue;
+              if (name === tool || name === 'pacman') continue;
               fs.rmSync(path.join(on.bin, name), { force: true });
               fs.symlinkSync(path.join(dir, name), path.join(on.bin, name));
             }
@@ -284,22 +279,19 @@ describe.skipIf(process.platform !== 'linux' || process.arch !== 'x64')('the ins
     expect(contents(computer.home)).toMatchObject(before);
   });
 
-  test('moves over from a package on Enter, and says how to remove it', async () => {
-    const packages = { 'dpkg-query': 'echo install ok installed', pacman: '[ "$2" = ouijit-bin ]' };
-    const removals = { 'dpkg-query': 'sudo apt remove ouijit', pacman: 'sudo pacman -R ouijit-bin' };
-    for (const tool of ['dpkg-query', 'pacman'] as const) {
-      const on = newComputer();
-      on.fake(tool, packages[tool]);
-      expect((await on.run({ answers: ['n'] })).output).toContain('nothing was changed');
-      expect(contents(on.home)).toEqual({});
-      const { code, output } = await on.run({ answers: [''] });
-      expect(output).toMatch(/no longer maintained.*same projects, settings and data.*Installed Ouijit 1\.0\.0/s);
-      expect(output).toContain(`\n  ${removals[tool]}\n`);
-      expect(code).toBe(0);
-      expect(await on.installed()).toBe('1.0.0');
-      // Until it is removed, also where nothing is left to ask.
-      expect((await on.run()).output).toContain(removals[tool]);
-    }
+  test('moves over from the AUR package on Enter, and says how to remove it', async () => {
+    computer.fake('pacman', '[ "$2" = ouijit-bin ]');
+    expect((await computer.run({ answers: ['n'] })).output).toContain('nothing was changed');
+    expect(contents(computer.home)).toEqual({});
+    const { code, output } = await computer.run({ answers: [''] });
+    expect(output).toMatch(
+      /AUR package.*no longer maintained.*same projects, settings and data.*Installed Ouijit 1\.0\.0/s,
+    );
+    expect(output).toContain('\n  sudo pacman -R ouijit-bin\n');
+    expect(code).toBe(0);
+    expect(await computer.installed()).toBe('1.0.0');
+    // Until it is removed, also where nothing is left to ask.
+    expect((await computer.run()).output).toContain('sudo pacman -R ouijit-bin');
   });
 
   test('run again, it updates beside an open app, repairs a version that no longer starts, and never goes back', async () => {

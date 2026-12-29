@@ -235,20 +235,15 @@ describe('checkForLinuxUpdate', () => {
     expect(mockTypedPush).not.toHaveBeenCalled();
   });
 
-  it('tells a deb or AUR copy that its package has ended, and runs the install command for a release but not a beta', async () => {
+  it('tells an AUR copy that its package has ended, and runs the install command for a release but not a beta', async () => {
     const command = { run: 'curl -fsSL https://ouijit.com/install.sh | sh', cwd: os.homedir() };
-    const notices = async (kind: InstallKind) => {
+    const notice = async () => {
       _resetForTesting();
-      await check(kind);
+      await check('pacman');
       return mockTypedPush.mock.lastCall![1];
     };
     publish('v1.12.1');
-    expect(await notices('deb')).toEqual({
-      version: '1.12.1',
-      how: expect.stringMatching(/deb package is no longer maintained.*projects and data carry over/),
-      action: { label: 'Install', ...command },
-    });
-    expect(await notices('pacman')).toEqual({
+    expect(await notice()).toEqual({
       version: '1.12.1',
       how: expect.stringMatching(/AUR package is no longer maintained.*projects and data carry over/),
       action: { label: 'Install', ...command },
@@ -256,16 +251,16 @@ describe('checkForLinuxUpdate', () => {
 
     mockGetVersion.mockReturnValue('1.13.0-beta.1');
     publish('v1.13.0-beta.2', { prerelease: true });
-    expect(await notices('deb')).toEqual({
+    expect(await notice()).toEqual({
       version: '1.13.0-beta.2',
-      how: 'The deb package is no longer maintained.',
+      how: 'The AUR package is no longer maintained.',
       action: { label: 'Download', url: 'https://github.com/ouijit/ouijit/releases/tag/v1.13.0-beta.2' },
     });
   });
 
   it.skipIf(process.platform !== 'linux')('runs the install command from Check for Updates… too', async () => {
-    const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-dpkg-'));
-    writeFakeExecutable(path.join(bin, 'dpkg-query'), '#!/bin/sh\n');
+    const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-pacman-'));
+    writeFakeExecutable(path.join(bin, 'pacman'), '#!/bin/sh\n');
     vi.stubEnv('PATH', `${bin}:${process.env.PATH}`);
     isPackaged = true;
     publish('v1.12.1');
@@ -273,7 +268,7 @@ describe('checkForLinuxUpdate', () => {
     mockShowMessageBox.mockResolvedValueOnce({ response: 0 });
     await checkForUpdatesNow(mockWindow);
     expect(mockShowMessageBox.mock.lastCall!.at(-1)).toMatchObject({
-      detail: expect.stringContaining('The deb package is no longer maintained.'),
+      detail: expect.stringContaining('The AUR package is no longer maintained.'),
       buttons: ['Install', 'Later'],
     });
     expect(mockTypedPush.mock.lastCall!.slice(-2)).toEqual([

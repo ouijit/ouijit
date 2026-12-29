@@ -210,12 +210,9 @@ app_is_open() {
 
 is_app() { [ -x "$1/$SLUG" ] && [ -f "$1/resources/app/package.json" ]; }
 
-# The command that removes the deb or AUR package, if one is installed.
+# The command that removes the AUR package, if it is installed.
 package_removal() {
-  if command -v dpkg-query >/dev/null 2>&1 &&
-    dpkg-query -W -f='${Status}' "$SLUG" 2>/dev/null | grep -q 'ok installed'; then
-    say "sudo apt remove $SLUG"
-  elif command -v pacman >/dev/null 2>&1 && pacman -Q "$SLUG-bin" >/dev/null 2>&1; then
+  if command -v pacman >/dev/null 2>&1 && pacman -Q "$SLUG-bin" >/dev/null 2>&1; then
     say "sudo pacman -R $SLUG-bin"
   fi
 }
@@ -247,7 +244,7 @@ check_other_installs() {
   others=$(other_copies)
   [ -n "$REMOVAL$others" ] || return 0
   if [ -n "$REMOVAL" ]; then
-    say "$PRODUCT_NAME is installed from a package, which is no longer maintained."
+    say "$PRODUCT_NAME is installed from the AUR package, which is no longer maintained."
     say "This installs the version that updates itself. It opens the same projects, settings and data, and you can then remove the package."
   fi
   if [ -n "$others" ]; then

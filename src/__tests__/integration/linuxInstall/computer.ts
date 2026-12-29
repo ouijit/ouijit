@@ -35,8 +35,8 @@ export class Computer {
   constructor(server: string) {
     for (const dir of [this.home, this.bin, path.join(this.system, 'proc'), path.dirname(this.profile)])
       fs.mkdirSync(dir, { recursive: true });
-    // The computer running the tests may have the packages.
-    for (const packages of ['dpkg-query', 'pacman']) this.fake(packages, 'exit 1');
+    // The computer running the tests may have the AUR package.
+    this.fake('pacman', 'exit 1');
     this.env = {
       HOME: this.home,
       PATH: `${this.bin}:${REAL_PATH}`,

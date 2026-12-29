@@ -12,7 +12,7 @@ import type { Release } from './installer';
 
 const execFileAsync = promisify(execFile);
 
-export type InstallKind = 'managed' | 'deb' | 'pacman' | 'by-hand';
+export type InstallKind = 'managed' | 'pacman' | 'by-hand';
 
 /**
  * The folder the install script made, if it made this copy: `executable` is
@@ -42,26 +42,17 @@ export function ownerResources(executable: string, resources: string): string {
 
 export async function installKind(executable: string): Promise<InstallKind> {
   if (managedRoot(executable)) return 'managed';
-  const owns = (command: string, args: string[]) =>
-    execFileAsync(command, args, { timeout: 10_000 }).then(
-      () => true,
-      () => false,
-    );
-  if (await owns('dpkg-query', ['-S', executable])) return 'deb';
-  if (await owns('pacman', ['-Qqo', executable])) return 'pacman';
-  return 'by-hand';
+  return execFileAsync('pacman', ['-Qqo', executable], { timeout: 10_000 }).then(
+    () => 'pacman',
+    () => 'by-hand',
+  );
 }
 
 const INSTALL_COMMAND = 'curl -fsSL https://ouijit.com/install.sh | sh';
 
 /** How a copy the app does not update itself gets `release`. `kind` is null off Linux. */
 export function howToUpdate(kind: InstallKind | null, release: Release): { how: string; action: UpdateAction } {
-  const ended =
-    kind === 'deb'
-      ? 'The deb package is no longer maintained.'
-      : kind === 'pacman'
-        ? 'The AUR package is no longer maintained.'
-        : '';
+  const ended = kind === 'pacman' ? 'The AUR package is no longer maintained.' : '';
   // The script installs the latest stable release, which for a beta is a step back.
   if (isPrerelease(release.version) || !kind || kind === 'managed')
     return { how: ended, action: { label: 'Download', url: release.url } };
