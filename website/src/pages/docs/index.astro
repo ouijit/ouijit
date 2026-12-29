@@ -1,7 +1,7 @@
 ---
 import Docs from '../../layouts/Docs.astro';
 import '../../styles/pages/docs-index.css';
-import { DMG, DMG_INTEL, LINUX_DEB, LINUX_ZIP } from '../../components/site/downloads';
+import { DMG, DMG_INTEL, LINUX_INSTALL, LINUX_ZIP } from '../../components/site/downloads';
 ---
 <Docs slug="getting-started">
   <h1>Getting started</h1>
@@ -31,13 +31,19 @@ import { DMG, DMG_INTEL, LINUX_DEB, LINUX_ZIP } from '../../components/site/down
       <p>Open the DMG and drag <strong>Ouijit.app</strong> into Applications.</p>
     </div>
     <div class="docs-index-tabpanel" role="tabpanel" id="install-linux" aria-labelledby="install-tab-linux" data-label="Linux" hidden>
-      <p>On Debian or Ubuntu, install the package:</p>
-      <pre class="glass-bevel"><code>curl -LO {LINUX_DEB}
-sudo apt install ./ouijit-linux-x64.deb</code></pre>
-      <p>Anywhere else, unzip the app into a folder and run it from there:</p>
-      <pre class="glass-bevel"><code>curl -LO {LINUX_ZIP}
-unzip ouijit-linux-x64.zip -d ~/.local/share
-~/.local/share/ouijit-linux-x64/ouijit</code></pre>
+      <p>Run this in a terminal:</p>
+      <pre class="glass-bevel"><code>{LINUX_INSTALL}</code></pre>
+      <p>
+        It installs into your home folder, adds Ouijit to your applications menu, and Ouijit then updates itself. On
+        Ubuntu it asks for <code>sudo</code> once, to let Ouijit sandbox the web pages it opens. You can
+        <a href="https://github.com/ouijit/ouijit/blob/main/website/public/install.sh">read the script</a> first.
+      </p>
+      <p>To remove Ouijit and keep your projects and data:</p>
+      <pre class="glass-bevel"><code>{LINUX_INSTALL} -s -- --uninstall</code></pre>
+      <p>
+        If you can't use the script, <a href={LINUX_ZIP}>download the zip</a>, unzip it into a folder and run
+        <code>ouijit</code> from there. That copy doesn't update itself.
+      </p>
     </div>
   </div>
   <p>Open Ouijit and add a project. Its board walks you through a practice task.</p>
@@ -139,7 +145,10 @@ npm start</code></pre>
         next.focus();
       });
     });
-    if (navigator.userAgent.includes('Linux')) select(buttons.find((b) => b.textContent === 'Linux') ?? buttons[0]);
+    const linked = buttons.find((b) => `#${b.getAttribute('aria-controls')}` === location.hash);
+    if (linked) select(linked);
+    else if (navigator.userAgent.includes('Linux'))
+      select(buttons.find((b) => b.textContent === 'Linux') ?? buttons[0]);
   }
 
   // The docs lived on this one page before they were split up, so links like

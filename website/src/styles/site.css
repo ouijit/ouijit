@@ -334,6 +334,7 @@ body.ct-body {
 
 .ct-copy a,
 .ct-fine a,
+.ct-command a,
 .ct-prose a,
 .ct-points a {
   color: var(--ct-ink);
@@ -631,7 +632,25 @@ body.ct-body {
   justify-content: flex-end;
 }
 
+.ct-command {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: 13px;
+  text-align: right;
+  color: var(--ct-gray);
+}
+
+.ct-command code {
+  margin-left: 8px;
+  font-family: var(--font-mono);
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
 @media (max-width: 900px) {
+  .ct-command {
+    text-align: left;
+  }
   .ct-closing {
     display: flex;
     flex-direction: column;
