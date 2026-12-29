@@ -138,16 +138,18 @@ async function installWithScript(archive) {
 
 /** The app's own processes, one for each window, which after one restarted itself is not a child of this one. */
 function appPids() {
-  const pids = [];
+  const parents = new Map();
   for (const pid of fs.readdirSync('/proc').filter((name) => /^\d+$/.test(name))) {
     try {
       if (!fs.readlinkSync(`/proc/${pid}/exe`).startsWith(path.join(installRoot, 'versions'))) continue;
-      if (!fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').includes('--type=')) pids.push(Number(pid));
+      if (fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').includes('--type=')) continue;
+      parents.set(Number(pid), Number(fs.readFileSync(`/proc/${pid}/status`, 'utf8').match(/^PPid:\s*(\d+)/m)[1]));
     } catch {
       // gone, or another user's
     }
   }
-  return pids;
+  // One the app is starting a program with is still a copy of it until that program runs.
+  return [...parents.keys()].filter((pid) => !parents.has(parents.get(pid)));
 }
 
 const versionOfPid = (pid) => path.basename(path.dirname(fs.readlinkSync(`/proc/${pid}/exe`)));
