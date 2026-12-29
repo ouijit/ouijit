@@ -1,4 +1,4 @@
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as http from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -473,6 +473,23 @@ describe.skipIf(process.platform !== 'linux' || process.arch !== 'x64')('a copy 
     expect(openRightVersion(relaunch)).toBe('start');
     expect(fs.existsSync(lock)).toBe(false);
     expect(relaunch).not.toHaveBeenCalled();
+  });
+
+  it('does not start without its lock when a damaged record is repaired as it looks', () => {
+    const file = path.join(root, 'install.json');
+    const repaired = path.join(root, 'repaired');
+    fs.renameSync(file, repaired);
+    spawnSync('mkfifo', [file]);
+    // Whoever reads it first gets a damaged one, and the next a whole one.
+    const repair = 'exec 3>"$0"; mv "$1" "$0"; echo "{" >&3';
+    spawn('sh', ['-c', repair, file, repaired], { stdio: 'ignore' });
+    const relaunch = vi.fn();
+    expect(openRightVersion(relaunch)).toBe('damaged');
+    expect(fs.existsSync(repaired)).toBe(false);
+
+    expect(openRightVersion(relaunch)).toBe('start');
+    expect(spawnSync('flock', ['-n', path.join(root, '.open'), 'true']).status).toBe(1);
+    thisWindow()!.close();
   });
 
   it('opens the newest version in place of an older one, and does not go on doing so', () => {

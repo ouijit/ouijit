@@ -15,7 +15,7 @@ import * as path from 'node:path';
 import { getLogger } from '../logger';
 import { describeError } from '../utils/describeError';
 import { compareVersions } from '../utils/semver';
-import { isInDamagedInstall, managedRoot } from './installKind';
+import { installOf, managedRoot } from './installKind';
 import { LockFile, canRun, currentFolder, executableOf, isChecked, recordedNames } from './record';
 
 const DECIDE_SECONDS = 20;
@@ -113,8 +113,12 @@ let here: InstallWindow | null = null;
 /** This process's, if the install script made its copy of the app. */
 export function thisWindow(): InstallWindow | null {
   const root = managedRoot(process.execPath);
-  if (root && here?.root !== root) here = new InstallWindow(root, path.basename(path.dirname(process.execPath)));
-  return root ? here : null;
+  return root ? windowIn(root) : null;
+}
+
+function windowIn(root: string): InstallWindow {
+  if (here?.root !== root) here = new InstallWindow(root, path.basename(path.dirname(process.execPath)));
+  return here;
 }
 
 /**
@@ -125,8 +129,9 @@ export function openRightVersion(
   relaunch: (executable: string, args: string[]) => void,
   waitSeconds?: number,
 ): 'start' | 'reopened' | 'refused' | 'damaged' {
-  const window = thisWindow();
-  if (!window) return isInDamagedInstall(process.execPath) ? 'damaged' : 'start';
+  const { root, state } = installOf(process.execPath);
+  if (state !== 'managed') return state === 'damaged' ? 'damaged' : 'start';
+  const window = windowIn(root);
   try {
     const executable = window.instead(waitSeconds);
     const args = process.argv.slice(1);

@@ -706,7 +706,14 @@ describe.skipIf(process.platform !== 'linux' || process.arch !== 'x64')('the ins
     const first = fs.readFileSync(scratch, 'utf8');
     const saved = first.replace('"versions": [', '"versions": [\n    "0.9.0"');
     const refuses = async (runs: { args?: string[]; answers?: string[] }[]) => {
-      for (const theirs of ['', '{', saved, first.replaceAll(computer.home, '/home/other')]) {
+      for (const theirs of [
+        '',
+        '{',
+        saved,
+        `${first}\n`,
+        first.trimEnd(),
+        first.replaceAll(computer.home, '/home/other'),
+      ]) {
         fs.writeFileSync(scratch, theirs);
         const before = contents(computer.home);
         for (const run of runs) {
@@ -725,6 +732,33 @@ describe.skipIf(process.platform !== 'linux' || process.arch !== 'x64')('the ins
     await refuses([{}, { args: ['--uninstall'], answers: [] }]);
     expect((await computer.run({ args: ['--uninstall'], answers: ['y'] })).code).toBe(0);
     expect(contents(computer.home)).toEqual({});
+  });
+
+  test('leaves an install.json.new it cannot read or hash, even with nothing in the lock to compare with', async () => {
+    await computer.run();
+    const scratch = path.join(computer.app, 'install.json.new');
+    const lock = path.join(computer.app, '.lock');
+    const sha256sum = findTool('sha256sum');
+    const failing = `case $(readlink /proc/self/fd/0) in *.new) exit STATUS ;; esac\nexec ${sha256sum} "$@"`;
+    const cases: [name: string, mode: number, hash?: string][] = [
+      ['unreadable', 0],
+      ['a hash that fails', 0o600, failing.replace('STATUS', '1')],
+      ['a hash that is empty', 0o600, failing.replace('STATUS', '0')],
+    ];
+    for (const [name, mode, hash] of cases) {
+      fs.writeFileSync(scratch, 'theirs', { mode: 0o600 });
+      fs.chmodSync(scratch, mode);
+      if (hash) computer.fake('sha256sum', hash);
+      for (const run of [{}, { args: ['--uninstall'], answers: [] }]) {
+        fs.writeFileSync(lock, '');
+        const { code, output } = await computer.run(run);
+        expect(output, name).toContain(`${scratch} is in the way`);
+        expect(code, name).toBe(1);
+      }
+      fs.chmodSync(scratch, 0o600);
+      expect(fs.readFileSync(scratch, 'utf8'), name).toBe('theirs');
+      fs.rmSync(scratch);
+    }
   });
 
   test('a first record is whole or not there, and one that was cut off does not stop the next install', async () => {

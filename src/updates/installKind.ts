@@ -19,21 +19,23 @@ export type InstallKind = 'managed' | 'pacman' | 'by-hand';
  * `<root>/versions/<version>/ouijit`, and that version is on install.json.
  */
 export function managedRoot(executable: string): string | null {
-  const folder = path.dirname(executable);
-  const root = path.dirname(path.dirname(folder));
-  const name = path.basename(folder);
-  return recordedNames(root, 'versions').includes(name) && executable === executableOf(root, name) ? root : null;
+  const { root, state } = installOf(executable);
+  return state === 'managed' ? root : null;
 }
 
 /**
- * Whether `executable` is in an install the script made but is not to be run:
- * its record is damaged or does not list it, so the locks and versions there
- * can't be relied on.
+ * `damaged` is in an install the script made but is not to be run: its record
+ * can't be used or does not list it, so the locks and versions there can't be
+ * relied on. The record can change at any time, so ask once for one decision.
  */
-export function isInDamagedInstall(executable: string): boolean {
-  const versions = path.dirname(path.dirname(executable));
-  if (path.basename(versions) !== 'versions' || managedRoot(executable)) return false;
-  return !!fs.lstatSync(recordFile(path.dirname(versions)), { throwIfNoEntry: false });
+export function installOf(executable: string): { root: string; state: 'managed' | 'damaged' | 'unmanaged' } {
+  const folder = path.dirname(executable);
+  const root = path.dirname(path.dirname(folder));
+  const name = path.basename(folder);
+  const inVersions = path.basename(path.dirname(folder)) === 'versions';
+  if (!inVersions || !fs.lstatSync(recordFile(root), { throwIfNoEntry: false })) return { root, state: 'unmanaged' };
+  const listed = recordedNames(root, 'versions').includes(name) && executable === executableOf(root, name);
+  return { root, state: listed ? 'managed' : 'damaged' };
 }
 
 /**

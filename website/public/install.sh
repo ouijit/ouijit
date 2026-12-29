@@ -250,9 +250,16 @@ still_ours() { has_record && [ -z "$RECORD_PROBLEM" ]; }
 # last one that was going to be written.
 check_leftover() {
   if is_free "$RECORD.new"; then return 0; fi
-  if ! is_other file "$RECORD.new" && [ "$(fingerprint "$RECORD.new")" = "$(cat "$REAL_ROOT/.lock")" ]; then return 0; fi
-  die_over_leftover
+  is_own_leftover || die_over_leftover
 }
+
+# One that can't be read or hashed is not.
+is_own_leftover() {
+  ! is_other file "$RECORD.new" || return 1
+  digest=$(sha256sum <"$RECORD.new") && expected=$(cat "$REAL_ROOT/.lock") || return 1
+  digest=${digest%% *}
+  [ "${#digest}" -eq 64 ] && [ "$digest" = "$expected" ]
+} 2>/dev/null
 
 die_over_leftover() {
   die "$RECORD.new is in the way, and this script can't tell that it wrote it. Move it away, then run this again."
@@ -264,8 +271,9 @@ write_record() {
   written=$(record_with "$@") || return 1
   if [ -n "$LOCKED" ]; then
     check_leftover
+    digest=$(say "$written" | sha256sum) || return 1
     rm -f "$RECORD.new"
-    say "$written" | sha256sum | cut -d' ' -f1 >"$REAL_ROOT/.lock" || return 1
+    say "${digest%% *}" >"$REAL_ROOT/.lock" || return 1
   fi
   (set -C && : >"$RECORD.new") || return 1
   if ! say "$written" >"$RECORD.new"; then
@@ -468,12 +476,13 @@ check_data_folder() {
   die "$PRODUCT_NAME would keep its data in $USER_DATA, and the app itself goes in $ROOT. Set XDG_CONFIG_HOME to another folder, then run this again."
 }
 
-# Whether install.json.new is, to the letter, a first record for this folder, from a run that was cut off before it was
+# Whether install.json.new is, byte for byte, a first record for this folder, from a run that was cut off before it was
 # put in place. With one for each number of folders above it that could have been made.
 is_first_record() {
   ! is_other file "$RECORD.new" || return 1
-  written=$(cat "$RECORD.new") folders='' dir=$REAL_ROOT
-  until [ "$written" = "$(record_with folders "$folders")" ]; do
+  check_tools cmp
+  folders='' dir=$REAL_ROOT
+  until record_with folders "$folders" | cmp -s - "$RECORD.new"; do
     [ "$dir" != / ] || return 1
     folders="$folders$NEWLINE$dir"
     dir=$(dirname "$dir")
