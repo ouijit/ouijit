@@ -1,5 +1,6 @@
 ---
 import Site from '../../layouts/Site.astro';
+import { LINUX_INSTALL } from '../../components/site/downloads';
 import '../../styles/pages/about-faq.css';
 
 interface Faq {
@@ -38,7 +39,7 @@ const faqs: Faq[] = [
   },
   {
     q: 'What operating systems does Ouijit support?',
-    a: 'macOS 13 (Ventura) or later, and Linux x64. Download a DMG for macOS, or install on Linux with one command: curl -fsSL https://ouijit.com/install.sh | sh',
+    a: 'macOS 13 (Ventura) or later, and Linux x64. Download a DMG for macOS, or install with one command on Linux.',
   },
   {
     q: 'Is Ouijit free?',
@@ -62,7 +63,7 @@ const faqs: Faq[] = [
   },
   {
     q: 'Where do I download Ouijit?',
-    a: 'On macOS, download the DMG from ouijit.com or github.com/ouijit/ouijit/releases/latest, open it and drag Ouijit.app to your Applications folder. On Linux, run this in a terminal: curl -fsSL https://ouijit.com/install.sh | sh. Ouijit then updates itself. If you can\'t use the script, the releases page also has a zip to unpack and run by hand.',
+    a: `On macOS, download the DMG from ouijit.com or github.com/ouijit/ouijit/releases/latest, open it and drag Ouijit.app to your Applications folder. On Linux, run this in a terminal: ${LINUX_INSTALL}. Ouijit then updates itself. If you can't use the script, the releases page also has a zip to unpack and run by hand.`,
   },
   {
     q: 'How do I build Ouijit from source?',
@@ -97,7 +98,7 @@ const faqSchema = {
         faqs.map((f) => (
           <section class="af-item">
             <h2>{f.q}</h2>
-            <p>{f.a}</p>
+            <p>{f.a.split(LINUX_INSTALL).flatMap((text, i) => (i ? [<code>{LINUX_INSTALL}</code>, text] : [text]))}</p>
           </section>
         ))
       }

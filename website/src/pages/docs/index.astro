@@ -147,7 +147,7 @@ npm start</code></pre>
     });
     const linked = buttons.find((b) => `#${b.getAttribute('aria-controls')}` === location.hash);
     if (linked) select(linked);
-    else if (navigator.userAgent.includes('Linux'))
+    else if (document.documentElement.dataset.os === 'linux')
       select(buttons.find((b) => b.textContent === 'Linux') ?? buttons[0]);
   }
 

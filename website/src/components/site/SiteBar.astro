@@ -21,9 +21,17 @@ const { home = false } = Astro.props;
     <a href="/docs/">Docs</a>
     <a href="/changelog/">Changelog</a>
     <a href={REPO}>GitHub</a>
-    <a class="ct-bar-download" href={DMG}><svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true" set:html={inner(arrowDown)} />Download</a>
+    <a class="ct-bar-download" href={DMG} data-download><svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true" set:html={inner(arrowDown)} />Download</a>
   </nav>
 </header>
+
+<script>
+  // The DMG is no use on Linux: its command is in the download row.
+  if (document.documentElement.dataset.os === 'linux') {
+    const row = document.getElementById('download') ? '#download' : '/#download';
+    for (const link of document.querySelectorAll<HTMLAnchorElement>('[data-download]')) link.href = row;
+  }
+</script>
 
 {home && (
   <script>
