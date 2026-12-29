@@ -25,6 +25,7 @@ SYSROOT=${OUIJIT_INSTALL_SYSROOT:-}
 NEWLINE='
 '
 STAGING=''
+REMOVAL=''
 BOLD='' DIM='' RED='' RESET=''
 
 say() { printf '%s\n' "$*"; }
@@ -196,8 +197,9 @@ running() {
   find "$SYSROOT"/proc/[0-9]*/exe -maxdepth 0 -lname "$1" 2>/dev/null | sed 's|.*/proc/\([0-9]*\)/exe$|\1|'
 }
 
+# app_is_open [pattern its executable matches, this install's by default]
 app_is_open() {
-  for pid in $(running "$REAL_ROOT/versions/*/$SLUG*"); do
+  for pid in $(running "${1:-$REAL_ROOT/versions/*/$SLUG*}"); do
     case $(readlink "$SYSROOT/proc/$pid/exe" 2>/dev/null) in '' | */resources/*) continue ;; esac
     # Chromium's helpers run the same executable, each with a --type.
     arguments=$(tr '\0' '\n' 2>/dev/null <"$SYSROOT/proc/$pid/cmdline") || continue
@@ -208,18 +210,18 @@ app_is_open() {
 
 is_app() { [ -x "$1/$SLUG" ] && [ -f "$1/resources/app/package.json" ]; }
 
-# One line for each install this script did not make.
-other_installs() {
-  packaged=''
+# The command that removes the deb or AUR package, if one is installed.
+package_removal() {
   if command -v dpkg-query >/dev/null 2>&1 &&
     dpkg-query -W -f='${Status}' "$SLUG" 2>/dev/null | grep -q 'ok installed'; then
-    packaged=yes
-    say "the $SLUG deb package"
+    say "sudo apt remove $SLUG"
+  elif command -v pacman >/dev/null 2>&1 && pacman -Q "$SLUG-bin" >/dev/null 2>&1; then
+    say "sudo pacman -R $SLUG-bin"
   fi
-  if command -v pacman >/dev/null 2>&1 && pacman -Q "$SLUG-bin" >/dev/null 2>&1; then
-    packaged=yes
-    say "the $SLUG-bin package from the AUR"
-  fi
+}
+
+# One line for each copy this script did not install, other than a package.
+other_copies() {
   {
     for dir in "$HOME/.local/share" "$HOME" "$HOME/Downloads" "$HOME/Applications" "$HOME/.local/opt" "$SYSROOT/opt"; do
       say "$dir/$SLUG"
@@ -232,25 +234,33 @@ other_installs() {
   } | sort -u | while read -r dir; do
     case $dir in
       "$ROOT" | "$REAL_ROOT"/* | [!/]*) continue ;;
-      /opt/* | /usr/*) [ -z "$packaged" ] || continue ;;
+      /opt/* | /usr/*) [ -z "$REMOVAL" ] || continue ;;
     esac
     ! is_app "$dir" || say "a copy at $dir"
   done
 }
 
 check_other_installs() {
+  REMOVAL=$(package_removal)
   # Someone who already installed beside another copy has answered this.
   [ -z "$(installed_version)" ] || return 0
-  others=$(other_installs)
-  [ -n "$others" ] || return 0
-  say "$PRODUCT_NAME is already on this computer:"
-  say "$others" | sed 's/^/  - /'
-  say "This script leaves that as it is. Both would open the same projects, settings and data."
+  others=$(other_copies)
+  [ -n "$REMOVAL$others" ] || return 0
+  if [ -n "$REMOVAL" ]; then
+    say "$PRODUCT_NAME is installed from a package, which is no longer maintained."
+    say "This installs the version that updates itself. It opens the same projects, settings and data, and you can then remove the package."
+  fi
+  if [ -n "$others" ]; then
+    say "$PRODUCT_NAME is already on this computer:"
+    say "$others" | sed 's/^/  - /'
+    say "This script leaves that as it is. Both would open the same projects, settings and data."
+  fi
   has_terminal || die "$PRODUCT_NAME is already installed another way, and there is no terminal to ask in whether to install beside it."
-  case $others in
-    *package*) say "$PRODUCT_NAME in your applications menu would open the new copy instead of the package's." ;;
-  esac
-  ask "Install another copy beside it?" n || die "nothing was changed."
+  if [ -z "$others" ]; then
+    ask "Move to it?" y || die "nothing was changed."
+  else
+    ask "Install another copy beside it?" n || die "nothing was changed."
+  fi
 }
 
 check_root_folder() {
@@ -286,9 +296,10 @@ profile_by_hand() {
 }
 
 check_sandbox() {
-  if [ "$(kernel_setting kernel/unprivileged_userns_clone)" = 0 ] || [ "$(kernel_setting user/max_user_namespaces)" = 0 ]; then
-    die "user namespaces are turned off on this system, and $PRODUCT_NAME needs them to keep the web pages it opens in a sandbox. The packages do not need them: use the deb at $GITHUB/releases/latest or $SLUG-bin from the AUR."
-  fi
+  for setting in kernel.unprivileged_userns_clone user.max_user_namespaces; do
+    [ "$(kernel_setting "$(say "$setting" | tr . /)")" = 0 ] || continue
+    die "user namespaces are turned off on this system, and $PRODUCT_NAME needs them to keep the web pages it opens in a sandbox. Turn them on, by setting $setting above 0, then run this again."
+  done
   [ "$(kernel_setting kernel/apparmor_restrict_unprivileged_userns)" = 1 ] || return 0
   [ "$(cat "$PROFILE" 2>/dev/null)" != "$(profile)" ] || return 0
 
@@ -521,6 +532,12 @@ offer_start() {
   setsid "$COMMAND_TARGET" </dev/null >/dev/null 2>&1 9>&- &
 }
 
+say_removal() {
+  [ -n "$REMOVAL" ] || return 0
+  say "Once this one has opened, remove the package with the command below. If this terminal is inside $PRODUCT_NAME, copy it now, since the terminal can close when the new $PRODUCT_NAME opens."
+  say "  $REMOVAL"
+}
+
 # ── Install and uninstall ─────────────────────────────────────────────
 
 # A folder the user keeps elsewhere through a symlink of their own is emptied, and the symlink left.
@@ -581,7 +598,11 @@ install() {
   offer_path
   if app_is_open; then
     [ "$had" = "$VERSION" ] || say "$PRODUCT_NAME is open. Restart it to use $VERSION."
+  elif app_is_open "*/$SLUG"; then
+    say "Another copy of $PRODUCT_NAME is open. Quit it, then start this one from your applications menu."
+    say_removal
   else
+    say_removal
     offer_start
   fi
 }

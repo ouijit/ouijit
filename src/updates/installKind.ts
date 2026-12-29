@@ -2,12 +2,13 @@
 
 import { execFile } from 'node:child_process';
 import * as fs from 'node:fs';
+import * as os from 'node:os';
 import * as path from 'node:path';
 import { promisify } from 'node:util';
 import { IDENTITY } from '../appIdentities.mjs';
 import type { UpdateAction } from '../types';
 import { isPrerelease } from '../utils/semver';
-import { assetOf, type Release } from './installer';
+import type { Release } from './installer';
 
 const execFileAsync = promisify(execFile);
 
@@ -54,20 +55,23 @@ export async function installKind(executable: string): Promise<InstallKind> {
 const INSTALL_COMMAND = 'curl -fsSL https://ouijit.com/install.sh | sh';
 
 /** How a copy the app does not update itself gets `release`. `kind` is null off Linux. */
-export function howToUpdate(kind: InstallKind | null, release: Release): { how: string; action?: UpdateAction } {
-  const deb = assetOf(release, 'linux', 'deb');
-  if (kind === 'deb' && deb)
-    return {
-      how: `Download the new package, then install it from its folder with: sudo apt install ./${deb.name}`,
-      action: { label: 'Download', url: deb.url },
-    };
-  if (kind === 'pacman')
-    return { how: `Update ${IDENTITY.slug}-bin from the AUR. A new version can take a few hours to appear there.` };
+export function howToUpdate(kind: InstallKind | null, release: Release): { how: string; action: UpdateAction } {
+  const ended =
+    kind === 'deb'
+      ? 'The deb package is no longer maintained.'
+      : kind === 'pacman'
+        ? 'The AUR package is no longer maintained.'
+        : '';
   // The script installs the latest stable release, which for a beta is a step back.
-  if (kind === 'by-hand' && !isPrerelease(release.version))
+  if (isPrerelease(release.version) || !kind || kind === 'managed')
+    return { how: ended, action: { label: 'Download', url: release.url } };
+  if (ended)
     return {
-      how: `Run this in a terminal to install it, and it will update itself from then on: ${INSTALL_COMMAND}`,
-      action: { label: 'Copy Command', copy: INSTALL_COMMAND },
+      how: `${ended} Install the version that updates itself instead, and your projects and data carry over.`,
+      action: { label: 'Install', run: INSTALL_COMMAND, cwd: os.homedir() },
     };
-  return { how: '', action: { label: 'Download', url: release.url } };
+  return {
+    how: `Run this in a terminal to install it, and it will update itself from then on: ${INSTALL_COMMAND}`,
+    action: { label: 'Copy Command', copy: INSTALL_COMMAND },
+  };
 }

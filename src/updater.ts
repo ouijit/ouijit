@@ -376,19 +376,19 @@ async function feedOffer(feed: string): Promise<FeedOffer> {
 }
 
 /** For a copy the app can't update itself: what to do instead. */
-async function offerByHand(release: Release, show: Show): Promise<void> {
+async function offerByHand(release: Release, show: Show, window: BrowserWindow | null): Promise<void> {
   const { how, action } = howToUpdate((await kindOfInstall?.()) ?? null, release);
-  const buttons = action ? [action.label, 'Later'] : ['OK'];
   const { response } = await show({
     message: `Ouijit ${release.version} is available`,
     detail: [`You have ${app.getVersion()}.`, how].filter(Boolean).join('\n\n'),
-    buttons,
+    buttons: [action.label, 'Later'],
     defaultId: 0,
-    cancelId: buttons.length - 1,
+    cancelId: 1,
   });
-  if (!action || response !== 0) return;
+  if (response !== 0) return;
   if ('url' in action) await shell.openExternal(action.url);
-  else clipboard.writeText(action.copy);
+  else if ('copy' in action) clipboard.writeText(action.copy);
+  else if (window) appPush(window, 'update-run', { run: action.run, cwd: action.cwd });
 }
 
 async function checkOnce(window: BrowserWindow | null): Promise<void> {
@@ -425,7 +425,7 @@ async function checkOnce(window: BrowserWindow | null): Promise<void> {
     if (!latest || !semverGt(latest.version, current)) return upToDate();
     if (!installer?.takes(latest)) {
       report({ kind: 'done' }, window);
-      return offerByHand(latest, show);
+      return offerByHand(latest, show, window);
     }
     version = latest.version;
     source = { release: latest };

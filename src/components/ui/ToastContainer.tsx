@@ -27,7 +27,7 @@ export function ToastContainer() {
         return (
           <div
             key={toast.id}
-            className="glass-bevel animate-toast-in pointer-events-auto relative flex items-center gap-2.5 max-w-[90vw] py-2.5 pl-2.5 pr-3.5 rounded-[14px] border border-bezel text-sm text-text-primary"
+            className="glass-bevel animate-toast-in pointer-events-auto relative flex items-center gap-2.5 max-w-[min(90vw,36rem)] py-2.5 pl-2.5 pr-3.5 rounded-[14px] border border-bezel text-sm text-text-primary"
             style={{
               background: 'var(--color-surface)',
               backdropFilter: 'blur(20px)',

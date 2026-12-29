@@ -145,12 +145,11 @@ Where a test goes, per `vitest.config.ts`:
   made with `OUIJIT_UPDATE_CHECK=1 npm run make` (their own bundle id), each
   installed over the last by the running app's own Squirrel and ShipIt, as
   Restart does; the bundle has to keep its path and the app relaunch from it.
-- `npm run smoke:linux -- <zip|deb> --update=<newer>` — Linux, under
+- `npm run smoke:linux -- <zip|tar.xz> --update=<newer>` — Linux, under
   `xvfb-run`: the server runs as a systemd user unit, survives the app quitting
   and an update, and is gone once the app is uninstalled.
-  A `.deb` is installed with `sudo apt-get`, and every file in it has to be
-  readable by the user running this. CI and the release workflow run it on the
-  `.deb`.
+  A `.tar.xz` is installed by `website/public/install.sh` and updated through
+  the app, which CI and the release workflow run with `--update=next`.
 - `npm run update:serve` — serves `out/make`'s zip as an update feed on this
   computer, and prints the `launchctl setenv` that points an installed build's
   Check for Updates… at it.

@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Usage: xvfb-run -a node scripts/smoke-linux.mjs <build> [--update=<newer build>]
-//   build: a Linux .zip; a .deb, which is installed with sudo apt-get and removed again; or a .tar.xz with its
-//   .manifest beside it, which website/public/install.sh installs from a server on this computer. That one keeps
-//   Chromium's sandbox on, updates through the app, and with --update=next to a copy of itself numbered higher.
+//   build: a Linux .zip; or a .tar.xz with its .manifest beside it, which website/public/install.sh installs
+//   from a server on this computer. That one keeps Chromium's sandbox on, updates through the app, and with
+//   --update=next to a copy of itself numbered higher.
 //
 // The Linux app and its ouid, as a user runs them, on a machine with a systemd
 // user manager: launches the app with a throwaway HOME and user data, finds
@@ -11,7 +11,7 @@
 // the same ouid and terminal. With --update, installs the newer build over the
 // running one, as a user does with a download, and finds the new app's ouid
 // replaced the old one and took back the terminal and chats. Then quits and
-// deletes the app, or removes the package, and finds nothing left running: no
+// deletes the app, or runs the script's --uninstall, and finds nothing left running: no
 // ouid, no holder, no unit.
 
 import { execFileSync, spawn } from 'node:child_process';
@@ -29,7 +29,6 @@ const CHAT_CASSETTE = path.join(import.meta.dirname, '..', 'e2e', 'cassettes', '
 const LIVE_CHATS = 2;
 /** How long ouid waits, here, after its app is deleted before it ends; a user's waits two minutes. */
 const APP_GONE_MS = 15_000;
-const DEB_APP = '/usr/lib/ouijit/ouijit';
 
 const build = process.argv.slice(2).find((arg) => !arg.startsWith('--'));
 const update = process.argv.find((arg) => arg.startsWith('--update='))?.slice(9);
@@ -45,7 +44,6 @@ const installRoot = path.join(home, '.local', 'share', 'ouijit');
 const INSTALL_SCRIPT = path.join(import.meta.dirname, '..', 'website', 'public', 'install.sh');
 /** The one the script adds for an install here, and no other's. */
 const PROFILE = `/etc/apparmor.d/ouijit-${createHash('sha256').update(installRoot).digest('hex').slice(0, 12)}`;
-let installedDeb = false;
 let app = null;
 let step = 'start';
 
@@ -74,40 +72,11 @@ function sh(file, args, options = {}) {
   return execFileSync(file, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], ...options }).trim();
 }
 
-/** Of `files`, those this user can't read, or can't open where they are directories. */
-function closedToUs(files) {
-  return files.filter((file) => {
-    try {
-      const directory = fs.statSync(file).isDirectory();
-      fs.accessSync(file, directory ? fs.constants.R_OK | fs.constants.X_OK : fs.constants.R_OK);
-      return false;
-    } catch {
-      return true;
-    }
-  });
-}
-
 /** Installs over whatever is there, as a user does with a newer download. */
 function install(file) {
-  if (file.endsWith('.deb')) {
-    sh('sudo', ['apt-get', 'install', '-y', '--allow-downgrades', path.resolve(file)], {
-      env: { ...process.env, DEBIAN_FRONTEND: 'noninteractive' },
-    });
-    installedDeb = true;
-    const closed = closedToUs(sh('dpkg', ['-L', 'ouijit']).split('\n'));
-    if (closed.length) fail(`the package has files only root can read:\n${closed.join('\n')}`);
-    return DEB_APP;
-  }
   sh('unzip', ['-q', '-o', path.resolve(file), '-d', zipDir]);
   const [dir] = fs.readdirSync(zipDir);
   return path.join(zipDir, dir, 'ouijit');
-}
-
-function uninstall(executable) {
-  if (installedDeb) {
-    sh('sudo', ['apt-get', 'remove', '-y', 'ouijit'], { env: { ...process.env, DEBIAN_FRONTEND: 'noninteractive' } });
-    installedDeb = false;
-  } else fs.rmSync(path.dirname(executable), { recursive: true, force: true });
 }
 
 let releases = null;
@@ -201,8 +170,8 @@ function appEnv() {
 function launch(executable) {
   const env = appEnv();
   fs.rmSync(path.join(userData, 'e2e-api.json'), { force: true });
-  // A zip has neither the package's setuid chrome-sandbox nor the script's AppArmor profile.
-  const args = ['--password-store=basic', ...(installedDeb || scripted ? [] : ['--no-sandbox'])];
+  // A zip does not have the script's AppArmor profile.
+  const args = ['--password-store=basic', ...(scripted ? [] : ['--no-sandbox'])];
   const child = spawn(executable, args, {
     env,
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -385,7 +354,7 @@ async function updateThroughApp(executable, archive) {
 }
 
 async function main() {
-  if (!build) fail('usage: smoke-linux.mjs <build.zip|build.deb> [--update=<newer build>]');
+  if (!build) fail('usage: smoke-linux.mjs <build.zip|build.tar.xz> [--update=<newer build>]');
   if (process.getuid() === 0) fail('run it as a normal user: root can read files a user cannot');
   if (!process.env.DISPLAY) fail('no DISPLAY: run it under xvfb-run -a');
   try {
@@ -488,7 +457,7 @@ async function main() {
     if (left) fail(`the install script left:\n${left}`);
     // Before the wait: ouid deletes it too, once it finds its app gone.
     if (fs.existsSync(path.join(userData, 'ouid', 'install'))) fail('it left its install behind');
-  } else uninstall(executable);
+  } else fs.rmSync(path.dirname(executable), { recursive: true, force: true });
 
   const limitMs = scripted ? 30_000 : APP_GONE_MS + 30_000;
   say(`find ouid, its holders and its unit gone within ${limitMs / 1000}s`);
@@ -546,7 +515,6 @@ try {
       // already gone
     }
   }
-  if (installedDeb) execFileSync('sudo', ['apt-get', 'remove', '-y', 'ouijit'], { stdio: 'ignore' });
   fs.rmSync(root, { recursive: true, force: true });
 }
 process.exit(failed ? 1 : 0);

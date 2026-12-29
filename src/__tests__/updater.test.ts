@@ -15,6 +15,7 @@ import {
   type RestartHooks,
 } from '../updater';
 import { semverGt } from '../utils/semver';
+import { writeFakeExecutable } from './fakeExecutable';
 import { betaVersionProblem } from '../../scripts/check-beta-version.mjs';
 import type { AppSettings } from '../ipc/appIpc';
 import type { InstallKind } from '../updates/installKind';
@@ -78,7 +79,6 @@ function publish(tag: string, { prerelease = false, draft = false } = {}): void 
     'darwin-x64.zip',
     'darwin-x64.dmg',
     'linux-x64.zip',
-    'linux-x64.deb',
     'linux-x64.tar.xz',
     'linux-x64.manifest',
   ].map((suffix) => ({
@@ -235,25 +235,55 @@ describe('checkForLinuxUpdate', () => {
     expect(mockTypedPush).not.toHaveBeenCalled();
   });
 
-  it('tells each kind of package how it is updated', async () => {
-    publish('v1.12.1');
-    const notices = [];
-    for (const kind of ['deb', 'pacman'] as const) {
+  it('tells a deb or AUR copy that its package has ended, and runs the install command for a release but not a beta', async () => {
+    const command = { run: 'curl -fsSL https://ouijit.com/install.sh | sh', cwd: os.homedir() };
+    const notices = async (kind: InstallKind) => {
       _resetForTesting();
       await check(kind);
-      notices.push(mockTypedPush.mock.lastCall![1]);
-    }
-    expect(notices).toEqual([
-      {
-        version: '1.12.1',
-        how: expect.stringContaining('sudo apt install ./ouijit-linux-x64.deb'),
-        action: {
-          label: 'Download',
-          url: 'https://github.com/ouijit/ouijit/releases/download/v1.12.1/ouijit-linux-x64.deb',
-        },
-      },
-      { version: '1.12.1', how: expect.stringMatching(/ouijit-bin.*few hours/) },
+      return mockTypedPush.mock.lastCall![1];
+    };
+    publish('v1.12.1');
+    expect(await notices('deb')).toEqual({
+      version: '1.12.1',
+      how: expect.stringMatching(/deb package is no longer maintained.*projects and data carry over/),
+      action: { label: 'Install', ...command },
+    });
+    expect(await notices('pacman')).toEqual({
+      version: '1.12.1',
+      how: expect.stringMatching(/AUR package is no longer maintained.*projects and data carry over/),
+      action: { label: 'Install', ...command },
+    });
+
+    mockGetVersion.mockReturnValue('1.13.0-beta.1');
+    publish('v1.13.0-beta.2', { prerelease: true });
+    expect(await notices('deb')).toEqual({
+      version: '1.13.0-beta.2',
+      how: 'The deb package is no longer maintained.',
+      action: { label: 'Download', url: 'https://github.com/ouijit/ouijit/releases/tag/v1.13.0-beta.2' },
+    });
+  });
+
+  it.skipIf(process.platform !== 'linux')('runs the install command from Check for Updates… too', async () => {
+    const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-dpkg-'));
+    writeFakeExecutable(path.join(bin, 'dpkg-query'), '#!/bin/sh\n');
+    vi.stubEnv('PATH', `${bin}:${process.env.PATH}`);
+    isPackaged = true;
+    publish('v1.12.1');
+    await initUpdater(mockWindow, settings, NO_CHATS);
+    mockShowMessageBox.mockResolvedValueOnce({ response: 0 });
+    await checkForUpdatesNow(mockWindow);
+    expect(mockShowMessageBox.mock.lastCall!.at(-1)).toMatchObject({
+      detail: expect.stringContaining('The deb package is no longer maintained.'),
+      buttons: ['Install', 'Later'],
+    });
+    expect(mockTypedPush.mock.lastCall!.slice(-2)).toEqual([
+      'update-run',
+      { run: 'curl -fsSL https://ouijit.com/install.sh | sh', cwd: os.homedir() },
     ]);
+    cleanupUpdater();
+    isPackaged = false;
+    vi.unstubAllEnvs();
+    fs.rmSync(bin, { recursive: true });
   });
 
   it('carries on through an API error or a network failure', async () => {

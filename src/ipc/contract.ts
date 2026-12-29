@@ -775,6 +775,7 @@ export interface IpcPushContract {
   'plan:content-changed': { args: [planPath: string, content: string] };
   health: { args: [status: HealthStatus] };
   'update-available': { args: [notice: import('../types').UpdateNotice] };
+  'update-run': { args: [command: { run: string; cwd: string }] };
   'update-status': { args: [status: import('../types').UpdateStatus] };
   'shell-unsupported': { args: [info: { shell: string }] };
   'sandbox-launch-failed': { args: [info: SandboxLaunchFailedPayload] };

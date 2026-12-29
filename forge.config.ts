@@ -1,7 +1,6 @@
 import type { ForgeConfig } from '@electron-forge/shared-types';
 import { MakerSquirrel } from '@electron-forge/maker-squirrel';
 import { MakerZIP } from '@electron-forge/maker-zip';
-import { MakerDeb } from '@electron-forge/maker-deb';
 import { MakerDMG } from '@electron-forge/maker-dmg';
 import { VitePlugin } from '@electron-forge/plugin-vite';
 import { FusesPlugin } from '@electron-forge/plugin-fuses';
@@ -165,14 +164,11 @@ const config: ForgeConfig = {
           // emitted with the same version-stamped name and would collide on the
           // shared release. Rename here (result.arch is available) to a stable,
           // arch-distinct, version-less name matching the ZIP convention.
-          // maker-deb stamps the version between underscores (ouijit_1.0.6_amd64), out of the pattern's reach.
           const stripped =
             ext === '.dmg' || (ext === '.zip' && result.platform === 'darwin')
               ? assetBase(identity, 'darwin', result.arch)
-              : ext === '.deb'
-                ? assetBase(identity, 'linux', result.arch)
-                : // Match patterns like "ouijit-1.0.6-darwin-arm64" or "ouijit-darwin-arm64-1.0.6"
-                  base.replace(/-\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+$)?/, '');
+              : // Match patterns like "ouijit-1.0.6-darwin-arm64" or "ouijit-darwin-arm64-1.0.6"
+                base.replace(/-\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+$)?/, '');
           if (stripped === base) return artifact;
           const newPath = path.join(dir, stripped + ext);
           fs.renameSync(artifact, newPath);
@@ -225,7 +221,6 @@ const config: ForgeConfig = {
     new MakerSquirrel({}),
     // macOS ZIP is required for Squirrel.Mac auto-updates; the DMG below is the first-install download.
     new MakerZIP({}, ['darwin', 'linux']),
-    new MakerDeb({}),
     new MakerDMG(
       {
         // Mounted volume title only. Leave `name` unset so the DMG filename is

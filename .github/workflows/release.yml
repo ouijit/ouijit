@@ -180,12 +180,6 @@ jobs:
         timeout-minutes: 10
         run: xvfb-run -a node scripts/smoke-packaged.mjs out/make/zip/linux/${{ matrix.arch }}/ouijit-linux-${{ matrix.arch }}*.zip
 
-      # The zip is unpacked by the user who runs it. The package's files belong to root.
-      - name: Install the .deb and smoke test it as a normal user
-        if: matrix.platform == 'linux'
-        timeout-minutes: 10
-        run: xvfb-run -a node scripts/smoke-linux.mjs out/make/deb/${{ matrix.arch }}/ouijit-linux-${{ matrix.arch }}.deb
-
       # The script has to install where Ubuntu's desktop restricts user namespaces.
       - name: Install with the script, update through the app and uninstall
         if: matrix.platform == 'linux'

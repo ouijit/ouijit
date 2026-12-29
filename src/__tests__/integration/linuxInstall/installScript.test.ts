@@ -95,10 +95,14 @@ describe.skipIf(process.platform !== 'linux' || process.arch !== 'x64')('the ins
           fs.mkdirSync(on.env.HOME);
         },
       ],
-      ['no user namespaces', /user namespaces.*deb.*AUR/s, (on) => on.kernelSetting('user/max_user_namespaces', 0)],
+      [
+        'no user namespaces',
+        /user namespaces.*setting user\.max_user_namespaces above 0/,
+        (on) => on.kernelSetting('user/max_user_namespaces', 0),
+      ],
       [
         'no user namespaces, Debian',
-        /user namespaces/,
+        /user namespaces.*setting kernel\.unprivileged_userns_clone above 0/,
         (on) => on.kernelSetting('kernel/unprivileged_userns_clone', 0),
       ],
       [
@@ -108,10 +112,10 @@ describe.skipIf(process.platform !== 'linux' || process.arch !== 'x64')('the ins
       ],
       [
         'the deb, and no terminal',
-        /deb package.*no terminal/s,
+        /no longer maintained.*no terminal/s,
         (on) => on.fake('dpkg-query', 'echo install ok installed'),
       ],
-      ['the AUR package, and no terminal', /ouijit-bin package/, (on) => on.fake('pacman', 'exit 0')],
+      ['the AUR package, and no terminal', /no longer maintained.*no terminal/s, (on) => on.fake('pacman', 'exit 0')],
       [
         'an unzipped copy, and no terminal',
         /a copy at/,
@@ -261,7 +265,10 @@ describe.skipIf(process.platform !== 'linux' || process.arch !== 'x64')('the ins
     expect(declined.output).toContain('the same projects');
     expect(contents(computer.home)).toEqual(before);
 
+    computer.open(path.join(other, 'ouijit'));
     const beside = await computer.run({ answers: ['y'] });
+    expect(beside.output).toContain('Another copy of Ouijit is open. Quit it');
+    computer.quitAll();
     expect(beside.code).toBe(0);
     expect(beside.output).toContain(`Left ${computer.command} as it is`);
     expect(beside.output).toContain(`Left ${computer.menuEntry} as it is`);
@@ -275,6 +282,24 @@ describe.skipIf(process.platform !== 'linux' || process.arch !== 'x64')('the ins
     expect((await computer.run()).output).toContain('Updated Ouijit');
     expect((await computer.run({ args: ['--uninstall'], answers: ['y'] })).code).toBe(0);
     expect(contents(computer.home)).toMatchObject(before);
+  });
+
+  test('moves over from a package on Enter, and says how to remove it', async () => {
+    const packages = { 'dpkg-query': 'echo install ok installed', pacman: '[ "$2" = ouijit-bin ]' };
+    const removals = { 'dpkg-query': 'sudo apt remove ouijit', pacman: 'sudo pacman -R ouijit-bin' };
+    for (const tool of ['dpkg-query', 'pacman'] as const) {
+      const on = newComputer();
+      on.fake(tool, packages[tool]);
+      expect((await on.run({ answers: ['n'] })).output).toContain('nothing was changed');
+      expect(contents(on.home)).toEqual({});
+      const { code, output } = await on.run({ answers: [''] });
+      expect(output).toMatch(/no longer maintained.*same projects, settings and data.*Installed Ouijit 1\.0\.0/s);
+      expect(output).toContain(`\n  ${removals[tool]}\n`);
+      expect(code).toBe(0);
+      expect(await on.installed()).toBe('1.0.0');
+      // Until it is removed, also where nothing is left to ask.
+      expect((await on.run()).output).toContain(removals[tool]);
+    }
   });
 
   test('run again, it updates beside an open app, repairs a version that no longer starts, and never goes back', async () => {
