@@ -123,7 +123,7 @@ async function update(zip) {
   const logFrom = logSize();
   const old = launch();
   const quit = new Promise((resolve) => old.once('exit', resolve));
-  await Promise.race([quit, new Promise((resolve) => setTimeout(resolve, UPDATE_MS))]);
+  await Promise.race([quit, new Promise((resolve) => setTimeout(resolve, UPDATE_MS).unref())]);
   if (old.exitCode === null && old.signalCode === null) fail('the app never quit to install the update');
 
   const replaced = () =>
