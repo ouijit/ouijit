@@ -127,6 +127,7 @@ npm start</code></pre>
 <script>
   for (const tabs of document.querySelectorAll<HTMLElement>('.docs-index-tabs')) {
     const buttons = [...tabs.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
+    tabs.dataset.ready = '';
     const select = (chosen: HTMLButtonElement) => {
       for (const button of buttons) {
         const selected = button === chosen;

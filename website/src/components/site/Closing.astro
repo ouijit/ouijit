@@ -11,7 +11,7 @@ import { DMG, DMG_INTEL, LINUX_INSTALL, REPO, inner } from './downloads';
       <svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true" set:html={inner(arrowDown)} />Download for macOS
     </a>
     <a class="glass-bevel relative border border-bezel ct-pill" href={DMG_INTEL}>Intel</a>
-    <button class="glass-bevel relative border border-bezel ct-pill" type="button" data-linux aria-expanded="false" aria-controls="linux-command">Linux</button>
+    <a class="glass-bevel relative border border-bezel ct-pill" href="/docs/#install-linux" data-linux>Linux</a>
     <div class="glass-bevel border border-bezel ct-command" id="linux-command" role="group" aria-label="Install on Linux" hidden>
       <code>{LINUX_INSTALL}</code>
       <button type="button" aria-label="Copy the install command">
@@ -26,7 +26,7 @@ import { DMG, DMG_INTEL, LINUX_INSTALL, REPO, inner } from './downloads';
 
 <script>
   const mac = document.querySelector<HTMLElement>('.ct-closing [data-mac]')!;
-  const linux = document.querySelector<HTMLButtonElement>('.ct-closing [data-linux]')!;
+  const linux = document.querySelector<HTMLElement>('.ct-closing [data-linux]')!;
   const command = document.querySelector<HTMLElement>('.ct-command')!;
   const code = command.querySelector('code')!;
   const said = command.querySelector<HTMLElement>('[role="status"]')!;
@@ -35,7 +35,19 @@ import { DMG, DMG_INTEL, LINUX_INSTALL, REPO, inner } from './downloads';
     command.hidden = !shown;
     linux.setAttribute('aria-expanded', String(shown));
   };
-  linux.addEventListener('click', () => show(command.hidden));
+  // Without this script it is a link to the same command in the docs.
+  linux.setAttribute('role', 'button');
+  linux.setAttribute('aria-controls', command.id);
+  show(false);
+  linux.addEventListener('click', (e) => {
+    e.preventDefault();
+    show(command.hidden);
+  });
+  linux.addEventListener('keydown', (e) => {
+    if (e.key !== ' ') return;
+    e.preventDefault();
+    linux.click();
+  });
 
   if (document.documentElement.dataset.os === 'linux') {
     mac.classList.remove('ct-pill--ink');

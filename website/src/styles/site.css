@@ -378,12 +378,6 @@ body.ct-body {
     transform 120ms ease;
 }
 
-/* At the home rows' zoom, Chrome rounds a button's label a pixel below a
-   link's at the inherited line height. */
-.ct-closing button.ct-pill {
-  line-height: 1;
-}
-
 .ct-pill:active {
   transform: translateY(1px);
   box-shadow:
