@@ -100,7 +100,7 @@ function nextBuild(archive) {
   const prerelease = pkg.version.includes('-') ? '-next' : '';
   pkg.version = `${major}.${minor}.${patch + 1}${prerelease}`;
   fs.writeFileSync(file, JSON.stringify(pkg));
-  const [packed] = packLinuxArchive(packaged, path.join(root, 'next-release'), {
+  const [packed] = packLinuxArchive(packaged, path.join(root, `release-${pkg.version}`), {
     identity: IDENTITY,
     arch: 'x64',
     version: pkg.version,
@@ -136,18 +136,21 @@ async function installWithScript(archive) {
   return path.join(installRoot, 'current', 'ouijit');
 }
 
-/** The app's own process, which after it restarted itself is not a child of this one. */
-function appPid() {
+/** The app's own processes, one for each window, which after one restarted itself is not a child of this one. */
+function appPids() {
+  const pids = [];
   for (const pid of fs.readdirSync('/proc').filter((name) => /^\d+$/.test(name))) {
     try {
       if (!fs.readlinkSync(`/proc/${pid}/exe`).startsWith(path.join(installRoot, 'versions'))) continue;
-      if (!fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').includes('--type=')) return Number(pid);
+      if (!fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').includes('--type=')) pids.push(Number(pid));
     } catch {
       // gone, or another user's
     }
   }
-  return null;
+  return pids;
 }
+
+const versionOfPid = (pid) => path.basename(path.dirname(fs.readlinkSync(`/proc/${pid}/exe`)));
 
 function appEnv() {
   return {
@@ -167,8 +170,8 @@ function appEnv() {
   };
 }
 
-function launch(executable) {
-  const env = appEnv();
+function launch(executable, extraEnv = {}) {
+  const env = { ...appEnv(), ...extraEnv };
   fs.rmSync(path.join(userData, 'e2e-api.json'), { force: true });
   // A zip does not have the script's AppArmor profile.
   const args = ['--password-store=basic', ...(scripted ? [] : ['--no-sandbox'])];
@@ -344,13 +347,36 @@ async function updateThroughApp(executable, archive) {
   const code = await Promise.race([before.exited, sleep(ANSWER_TIMEOUT_MS).then(() => 'timeout')]);
   if (code !== 0) fail(`the app did not restart for the update (${code}):\n${before.output().slice(-3000)}`);
   fs.rmSync(path.join(userData, 'e2e-api.json'), { force: true });
-  const pid = await until('the app to open again', async () => appPid());
+  const pid = await until('the app to open again', async () => appPids()[0]);
   app = { pid };
   await until('its window', async () => fs.existsSync(path.join(userData, 'e2e-api.json')));
-  const running = path.basename(path.dirname(fs.readlinkSync(`/proc/${pid}/exe`)));
+  const running = versionOfPid(pid);
   if (running !== newer) fail(`${running} opened, not ${newer}`);
   const versions = path.join(installRoot, 'versions');
   await until('the old version to be deleted', async () => fs.readdirSync(versions).join() === newer);
+}
+
+/** With the script's switch to a later version, a second window is still the version of the first, until both quit. */
+async function secondWindow(executable, archive) {
+  const first = versionOfPid(app.pid);
+  const later = publish(archive);
+  await runInstallScript();
+  launch(executable, { OUIJIT_DISABLE_UPDATES: '1' });
+  const code = await Promise.race([app.exited, sleep(20_000).then(() => 'timeout')]);
+  if (code !== 0) fail(`the later version did not hand over (${code}):\n${app.output().slice(-3000)}`);
+  await until('both windows', async () => appPids().length === 2);
+  await sleep(3000);
+  const pids = appPids();
+  const versions = pids.map(versionOfPid);
+  if (versions.join() !== [first, first].join()) fail(`${versions} are open, not two of ${first}`);
+  for (const pid of pids) {
+    app = { pid };
+    await quit();
+  }
+  launch(executable, { OUIJIT_DISABLE_UPDATES: '1' });
+  await windowUp();
+  const [opened] = appPids().map(versionOfPid);
+  if (opened !== later) fail(`${opened} opened, not ${later}`);
 }
 
 async function main() {
@@ -415,10 +441,14 @@ async function main() {
   if (!chats.every((id) => live.includes(id))) fail(`chats ${chats} not all live: ${live}`);
   client.close();
 
+  let latest;
   if (update) {
     if (scripted) {
       say('update through the app, which restarts itself');
-      await updateThroughApp(executable, update === 'next' ? nextBuild(path.resolve(build)) : path.resolve(update));
+      const newer = update === 'next' ? nextBuild(path.resolve(build)) : path.resolve(update);
+      // Now, since packing keeps the server from answering an app that looks for updates.
+      latest = nextBuild(newer);
+      await updateThroughApp(executable, newer);
     } else {
       say('install the update over the running app and ouid');
       executable = install(update);
@@ -447,6 +477,11 @@ async function main() {
     );
     await until('the app to talk to the new ouid', async () => appConnectedTo(client.hello.pid));
     client.close();
+  }
+
+  if (latest) {
+    say('open a second window once the script has switched to a later version');
+    await secondWindow(executable, latest);
   }
 
   say('quit the app and remove it');

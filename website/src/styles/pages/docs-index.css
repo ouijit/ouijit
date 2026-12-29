@@ -23,10 +23,8 @@
   color: var(--ct-ink);
 }
 
-/* A link straight to the other platform, before the script that works the tabs has run or where it cannot.
-   In the layer whose `[hidden]` rule is also important, or that one would win. */
-@layer base {
-  .docs-index-tabs:not([data-ready]) [role='tabpanel']:target {
-    display: block !important;
-  }
+/* Where the script that works the tabs does not run, every platform shows, under its name. */
+.docs-index-tablist[hidden] ~ .docs-index-tabpanel::before {
+  content: attr(data-label);
+  font-weight: 600;
 }

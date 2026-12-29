@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as http from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -14,6 +15,7 @@ import {
   _resetForTesting,
   type RestartHooks,
 } from '../updater';
+import { InstallWindow, REOPENED, openRightVersion, thisWindow } from '../updates/window';
 import { semverGt } from '../utils/semver';
 import { writeFakeExecutable } from './fakeExecutable';
 import { betaVersionProblem } from '../../scripts/check-beta-version.mjs';
@@ -25,6 +27,7 @@ const mockFetch = vi.fn();
 const mockTypedPush = vi.fn();
 const mockCheckForUpdates = vi.fn();
 const mockQuitAndInstall = vi.fn();
+const mockRelaunch = vi.fn();
 const mockShowMessageBox = vi.fn((..._args: unknown[]) => Promise.resolve({ response: 1 }));
 const updaterHandlers = new Map<string, (...args: unknown[]) => void>();
 let isPackaged = false;
@@ -37,6 +40,8 @@ vi.mock('electron', () => ({
       return isPackaged;
     },
     getVersion: () => mockGetVersion(),
+    relaunch: (...args: unknown[]) => mockRelaunch(...args),
+    quit: () => {},
   },
   autoUpdater: {
     setFeedURL: vi.fn(),
@@ -353,6 +358,68 @@ describe.skipIf(process.platform !== 'linux' || process.arch !== 'x64')('a copy 
     stored.delete('disableUpdates');
     await vi.advanceTimersByTimeAsync(60 * 60 * 1000);
     await vi.waitFor(() => expect(manifestsAsked).toBe(2));
+  });
+
+  /** A version as it is once its download has been checked. */
+  function ready(version: string): void {
+    const versions = ['1.0.0', version];
+    for (const name of versions) {
+      fs.mkdirSync(path.join(root, 'versions', name), { recursive: true });
+      for (const file of ['.checked', 'ouijit']) fs.writeFileSync(path.join(root, 'versions', name, file), '');
+    }
+    fs.writeFileSync(path.join(root, 'install.json'), JSON.stringify({ schema: 1, app: 'ouijit', versions }));
+  }
+
+  it('interrupts no chat for a restart that another open window rules out', async () => {
+    const other = new InstallWindow(root, '1.0.0');
+    for (const window of [other, thisWindow()!]) expect(window.instead()).toBeNull();
+    ready('1.0.1');
+    publish('v1.0.1');
+    const interrupted: string[] = [];
+    const restarting: boolean[] = [];
+    await initUpdater(mockWindow, settings, {
+      busyChats: async () => [{ id: 'a', label: 'A' }],
+      interrupt: async (id) => void interrupted.push(id),
+      restarting: (now) => void restarting.push(now),
+    });
+    mockShowMessageBox.mockResolvedValue({ response: 1 });
+    await checkForUpdatesNow(mockWindow);
+    const status = ['update-status', { kind: 'failed', reason: expect.stringMatching(/more than once/) }];
+    await vi.waitFor(() => expect(mockTypedPush.mock.lastCall).toEqual(status));
+    expect([interrupted, restarting, mockRelaunch.mock.calls]).toEqual([[], [], []]);
+
+    other.close();
+    await checkForUpdatesNow(mockWindow);
+    await vi.waitFor(() => expect(mockRelaunch).toHaveBeenCalledTimes(1));
+    expect([interrupted, restarting]).toEqual([['a'], [true]]);
+    expect(fs.readlinkSync(path.join(root, 'current'))).toBe('versions/1.0.1');
+    thisWindow()!.close();
+  });
+
+  it('opens the newest version in place of an older one, and does not go on doing so', () => {
+    ready('1.0.1');
+    const relaunch = vi.fn();
+    const args = process.argv;
+    try {
+      process.argv = ['ouijit', '--here'];
+      expect(openRightVersion(relaunch)).toBe(true);
+      expect(relaunch).toHaveBeenCalledWith(path.join(root, 'versions/1.0.1/ouijit'), ['--here', REOPENED]);
+      thisWindow()!.close();
+      process.argv = ['ouijit', REOPENED, REOPENED, REOPENED];
+      expect(openRightVersion(relaunch)).toBe(false);
+      expect(relaunch).toHaveBeenCalledTimes(1);
+
+      // Nor does it keep others from opening when `current` cannot be switched.
+      thisWindow()!.close();
+      process.argv = ['ouijit'];
+      fs.rmSync(path.join(root, 'current'));
+      fs.mkdirSync(path.join(root, 'current/theirs'), { recursive: true });
+      expect(openRightVersion(relaunch)).toBe(false);
+      expect(spawnSync('flock', ['-n', path.join(root, '.starting'), 'true']).status).toBe(0);
+    } finally {
+      process.argv = args;
+      thisWindow()!.close();
+    }
   });
 });
 

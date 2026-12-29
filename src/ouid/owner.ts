@@ -8,10 +8,10 @@ import { localLabel, loginAgentPath } from './launch';
 import { installDir, ownerFile } from './localInstall';
 
 /**
- * The resources of the app that runs this ouid. Deleting the app, or putting
- * back one from before ouid, leaves none named `ouid`, and nothing that will
- * ever connect again: ouid would otherwise run, holding its terminals, until
- * logout, and launchd start it again at login.
+ * The resources of the app that last ran this ouid. Deleting the app, or
+ * putting back one from before ouid, leaves none named `ouid`, and nothing that
+ * will ever connect again: ouid would otherwise run, holding its terminals,
+ * until logout, and launchd start it again at login.
  */
 let ownerResources: string | undefined;
 
@@ -30,7 +30,10 @@ export function setOwner(resources: string | undefined, userData = getUserDataPa
   const file = ownerFile(userData);
   try {
     fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
-    fs.writeFileSync(`${file}.new`, `${resources}\n`);
+    fs.writeFileSync(
+      `${file}.new`,
+      [...new Set([...otherOwners(file), resources])].map((line) => `${line}\n`).join(''),
+    );
     fs.renameSync(`${file}.new`, file);
   } catch (error) {
     getLogger()
@@ -39,8 +42,25 @@ export function setOwner(resources: string | undefined, userData = getUserDataPa
   }
 }
 
+/**
+ * On Linux several copies of the app can use one ouid, and one of them being
+ * deleted leaves it to the rest. The install script adds to the file too, so it
+ * is read each time.
+ */
+function otherOwners(file: string): string[] {
+  if (process.platform !== 'linux') return [];
+  try {
+    return fs.readFileSync(file, 'utf8').split('\n').filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+
 function ownerGone(): boolean {
-  return !!ownerResources && !fs.existsSync(path.join(ownerResources, 'ouid'));
+  if (!ownerResources) return false;
+  return [ownerResources, ...otherOwners(ownerFile(getUserDataPath()))].every(
+    (resources) => !fs.existsSync(path.join(resources, 'ouid')),
+  );
 }
 
 const IDLE_MS = 10 * 60_000;

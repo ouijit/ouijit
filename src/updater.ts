@@ -8,9 +8,10 @@ import { appPush, type AppSettings } from './ipc/appIpc';
 import type { UpdateNotice, UpdateStatus } from './types';
 import { IDENTITY } from './appIdentities.mjs';
 import type { Outcome, Release, UpdateInstaller, UpdateSource } from './updates/installer';
-import { howToUpdate, installKind, managedRoot, type InstallKind } from './updates/installKind';
+import { howToUpdate, installKind, type InstallKind } from './updates/installKind';
 import { linuxInstaller } from './updates/linux';
 import { squirrelInstaller } from './updates/squirrel';
+import { REOPENED, thisWindow } from './updates/window';
 import { compareVersions, isPrerelease, semverGt } from './utils/semver';
 
 const updaterLog = getLogger().scope('updater');
@@ -190,12 +191,12 @@ function report(status: UpdateStatus, window: BrowserWindow | null = null): void
 
 /** What is downloaded and waits for the next restart. */
 let downloaded: { version: string | null } | null = null;
-function installFailed(error: Error, reason?: string): void {
+function installFailed(error: Error): void {
   updaterLog.warn('update could not be installed', { error: error.message });
   downloaded = null;
   requestedVersion = null;
   hooks.restarting(false);
-  report(reason ? { kind: 'failed', reason } : { kind: 'install-failed' });
+  report({ kind: 'install-failed' });
 }
 
 /** A restart waiting on chats to finish their turns, which Later or the toast's Cancel stops. */
@@ -210,6 +211,8 @@ export function cancelUpdate(): void {
 }
 
 async function restartNow(busy: { id: string }[]): Promise<void> {
+  const reason = installer?.prepareRestart();
+  if (reason) return report({ kind: 'failed', reason });
   await Promise.all(busy.map((chat) => hooks.interrupt(chat.id).catch(() => undefined)));
   hooks.restarting(true);
   await installer?.restart();
@@ -459,15 +462,15 @@ const installerEvents = {
 /** Null for a copy the app does not update itself. */
 function installerHere(): UpdateInstaller | null {
   if (process.platform === 'darwin') return squirrelInstaller(installerEvents);
-  const root = managedRoot(process.execPath);
-  if (!root) return null;
+  const window = thisWindow();
+  if (!window) return null;
   return linuxInstaller(
     {
-      root,
-      runningVersion: app.getVersion(),
+      root: window.root,
+      window,
       fetch: (url, init) => net.fetch(url, init),
       relaunch(execPath) {
-        app.relaunch({ execPath, args: process.argv.slice(1) });
+        app.relaunch({ execPath, args: process.argv.slice(1).filter((arg) => arg !== REOPENED) });
         app.quit();
       },
     },

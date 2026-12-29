@@ -19,20 +19,28 @@ export interface Run {
 /** A computer to install on: a home, what is outside it, and the programs that say what kind of system it is. */
 export class Computer {
   readonly root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-install-')));
-  readonly home = path.join(this.root, 'home');
   readonly system = path.join(this.root, 'system');
   readonly bin = path.join(this.root, 'bin');
-  readonly app = path.join(this.home, '.local/share/ouijit');
-  readonly command = path.join(this.home, '.local/bin/ouijit');
-  readonly menuEntry = path.join(this.home, '.local/share/applications/ouijit.desktop');
-  readonly profile = path.join(
-    this.system,
-    `etc/apparmor.d/ouijit-${createHash('sha256').update(this.app).digest('hex').slice(0, 12)}`,
-  );
+  readonly home: string;
+  readonly app: string;
+  readonly command: string;
+  readonly menuEntry: string;
+  readonly icon: string;
+  /** Where the background server's programs are. */
+  readonly server: string;
+  readonly profile: string;
   readonly env: Record<string, string>;
   private readonly processes: ChildProcess[] = [];
 
-  constructor(server: string) {
+  constructor(server: string, home = 'home') {
+    this.home = path.join(this.root, home);
+    this.app = path.join(this.home, '.local/share/ouijit');
+    this.command = path.join(this.home, '.local/bin/ouijit');
+    this.menuEntry = path.join(this.home, '.local/share/applications/ouijit.desktop');
+    this.icon = path.join(this.home, '.local/share/icons/hicolor/512x512/apps/ouijit.png');
+    this.server = path.join(this.home, '.config/ouijit/ouid/install');
+    const hash = createHash('sha256').update(this.app).digest('hex').slice(0, 12);
+    this.profile = path.join(this.system, `etc/apparmor.d/ouijit-${hash}`);
     for (const dir of [this.home, this.bin, path.join(this.system, 'proc'), path.dirname(this.profile)])
       fs.mkdirSync(dir, { recursive: true });
     // The computer running the tests may have the AUR package.
@@ -70,16 +78,16 @@ export class Computer {
     this.open(executable, `${executable} --type=zygote --no-sandbox`);
   }
 
-  /** Opens a terminal's holder, running from the background server's folder, for the app whose resources these are. */
-  openHolder(owner?: string): void {
-    const holder = path.join(this.home, '.config/ouijit/ouid/install/1.0.0/bin/ouijit-holder');
-    fs.mkdirSync(path.dirname(holder), { recursive: true });
+  /** Runs one of the background server's programs, a terminal's holder unless named, from its folder. */
+  openServer(program = 'bin/ouijit-holder', usedBy: string[] = []): void {
+    const file = path.join(this.server, '1.0.0', program);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
     // One that is ending can't be written into.
-    fs.rmSync(holder, { force: true });
-    fs.copyFileSync(path.join(this.app, 'current/ouijit'), holder);
-    fs.chmodSync(holder, 0o755);
-    if (owner) fs.writeFileSync(path.join(this.home, '.config/ouijit/ouid/owner'), `${owner}\n`);
-    this.open(holder);
+    fs.rmSync(file, { force: true });
+    fs.copyFileSync(path.join(this.app, 'current/ouijit'), file);
+    fs.chmodSync(file, 0o755);
+    if (usedBy.length) fs.writeFileSync(path.join(this.server, '../owner'), usedBy.map((dir) => `${dir}\n`).join(''));
+    this.open(file);
   }
 
   quitAll(): void {
@@ -136,12 +144,16 @@ export class Computer {
     );
   }
 
+  recorded(): Record<'versions' | 'staging' | 'temporary' | 'folders' | 'files' | 'startupFiles', string[]> {
+    return JSON.parse(fs.readFileSync(path.join(this.app, 'install.json'), 'utf8'));
+  }
+
   /** The version that opens, if its folder is whole. */
   async installed(): Promise<string | null> {
     const link = path.join(this.app, 'current');
     if (!fs.lstatSync(link, { throwIfNoEntry: false })) return null;
-    // `old-` is a whole copy of the version an install is replacing with itself.
-    const version = path.basename(fs.readlinkSync(link)).replace(/^old-/, '');
+    // One installed again beside itself has a number after it.
+    const version = path.basename(fs.readlinkSync(link)).split('+')[0];
     for (const name of ['.checked', 'resources/ouid/ouid.cjs', 'resources/app/icon.png'])
       expect(fs.existsSync(path.join(link, name)), `${name} of ${version}`).toBe(true);
     expect(fs.readFileSync(path.join(link, 'version-of-app'), 'utf8')).toBe(version);
@@ -168,3 +180,6 @@ export function contents(dir: string): Record<string, string> {
     }),
   );
 }
+
+/** What an install has in its folder when nothing is under way. */
+export const INSTALL = ['.lock', '.starting', 'current', 'install.json', 'versions'];

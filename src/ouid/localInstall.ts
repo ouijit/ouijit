@@ -40,8 +40,9 @@ export function installDir(userData: string): string {
 }
 
 /**
- * Names the resources of the app that last used this ouid. The Linux install
- * script (`website/public/install.sh`) reads it before it removes ouid.
+ * Names the resources of the app that last used this ouid, or on Linux of each
+ * that has, one a line. The install script (`website/public/install.sh`) reads
+ * it before it removes ouid.
  */
 export function ownerFile(userData: string): string {
   return path.join(userData, 'ouid', 'owner');

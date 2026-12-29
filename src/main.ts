@@ -18,6 +18,7 @@ import {
   versionSettled,
 } from './updater';
 import { ownerResources } from './updates/installKind';
+import { openRightVersion } from './updates/window';
 import { checkInstall } from './checkInstall';
 import { chatsHoldingRestart } from './restartWait';
 import { hasFullDiskAccess, privacySettingsUrl } from './fullDiskAccess';
@@ -69,6 +70,7 @@ const START_AT_LOGIN_KEY = 'ouid:startAtLogin';
 
 if (process.argv.includes('--check-install')) checkInstall();
 else if (process.argv.includes('--remove-background-item')) removeBackgroundItem();
+else if (openRightVersion((execPath, args) => app.relaunch({ execPath, args }))) app.exit(0);
 else startApp();
 
 /** Stops this app's ouid and deletes what it installed, as uninstalling needs. */

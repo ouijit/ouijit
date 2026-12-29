@@ -1,14 +1,13 @@
 /** How this copy of the app got onto a Linux computer, which decides how it updates. */
 
 import { execFile } from 'node:child_process';
-import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { promisify } from 'node:util';
-import { IDENTITY } from '../appIdentities.mjs';
 import type { UpdateAction } from '../types';
 import { isPrerelease } from '../utils/semver';
 import type { Release } from './installer';
+import { readRecord } from './record';
 
 const execFileAsync = promisify(execFile);
 
@@ -22,12 +21,7 @@ export function managedRoot(executable: string): string | null {
   const versions = path.dirname(path.dirname(executable));
   if (path.basename(versions) !== 'versions') return null;
   const root = path.dirname(versions);
-  try {
-    const record = JSON.parse(fs.readFileSync(path.join(root, 'install.json'), 'utf8')) as Record<string, unknown>;
-    return record.schema === 1 && record.app === IDENTITY.slug ? root : null;
-  } catch {
-    return null;
-  }
+  return readRecord(root) ? root : null;
 }
 
 /**

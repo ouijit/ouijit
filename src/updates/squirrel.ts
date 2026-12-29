@@ -108,6 +108,7 @@ export function squirrelInstaller(events: InstallerEvents): UpdateInstaller {
       updaterLog.warn('Squirrel did not answer in time');
       settleSquirrel({ kind: 'error' });
     },
+    prepareRestart: () => null,
     restart() {
       installing = true;
       try {

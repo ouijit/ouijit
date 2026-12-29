@@ -19,7 +19,7 @@ import { DMG, DMG_INTEL, LINUX_INSTALL, LINUX_ZIP } from '../../components/site/
 
   <h2>Install</h2>
   <div class="docs-index-tabs">
-    <div class="docs-index-tablist" role="tablist" aria-label="Platform">
+    <div class="docs-index-tablist" role="tablist" aria-label="Platform" hidden>
       <button type="button" class="ct-pill ct-pill--sm glass-bevel relative border border-bezel" role="tab" id="install-tab-macos" aria-controls="install-macos" aria-selected="true">macOS</button>
       <button type="button" class="ct-pill ct-pill--sm glass-bevel relative border border-bezel" role="tab" id="install-tab-linux" aria-controls="install-linux" aria-selected="false" tabindex="-1">Linux</button>
     </div>
@@ -30,7 +30,7 @@ import { DMG, DMG_INTEL, LINUX_INSTALL, LINUX_ZIP } from '../../components/site/
       </ul>
       <p>Open the DMG and drag <strong>Ouijit.app</strong> into Applications.</p>
     </div>
-    <div class="docs-index-tabpanel" role="tabpanel" id="install-linux" aria-labelledby="install-tab-linux" data-label="Linux" hidden>
+    <div class="docs-index-tabpanel" role="tabpanel" id="install-linux" aria-labelledby="install-tab-linux" data-label="Linux">
       <p>Run this in a terminal:</p>
       <pre class="glass-bevel"><code>{LINUX_INSTALL}</code></pre>
       <p>
@@ -46,6 +46,34 @@ import { DMG, DMG_INTEL, LINUX_INSTALL, LINUX_ZIP } from '../../components/site/
       </p>
     </div>
   </div>
+  <!-- Inline, so that both platforms never show at once before it runs. -->
+  <script is:inline>
+    for (const tabs of document.querySelectorAll('.docs-index-tabs')) {
+      const buttons = [...tabs.querySelectorAll('[role="tab"]')];
+      const select = (chosen) => {
+        for (const button of buttons) {
+          const selected = button === chosen;
+          button.setAttribute('aria-selected', String(selected));
+          button.tabIndex = selected ? 0 : -1;
+          document.getElementById(button.getAttribute('aria-controls')).hidden = !selected;
+        }
+      };
+      buttons.forEach((button, i) => {
+        button.addEventListener('click', () => select(button));
+        button.addEventListener('keydown', (e) => {
+          const step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+          if (!step) return;
+          const next = buttons[(i + step + buttons.length) % buttons.length];
+          select(next);
+          next.focus();
+        });
+      });
+      const linked = buttons.find((b) => `#${b.getAttribute('aria-controls')}` === location.hash);
+      const here = document.documentElement.dataset.os === 'linux' && buttons.find((b) => b.textContent === 'Linux');
+      select(linked || here || buttons[0]);
+      tabs.querySelector('[role="tablist"]').hidden = false;
+    }
+  </script>
   <p>Open Ouijit and add a project. Its board walks you through a practice task.</p>
 
   <h2>Where to go next</h2>
@@ -72,7 +100,7 @@ import { DMG, DMG_INTEL, LINUX_INSTALL, LINUX_ZIP } from '../../components/site/
   <p>
     Ouijit checks for updates when it opens and every hour after. On macOS, and on Linux when you installed it with the
     install script, it downloads the update and offers to restart, straight away or once your chats finish their turns.
-    If you choose Later, the new version opens the next time you start Ouijit. Terminals keep running through it.
+    If you choose Later, the new version opens the next time you start Ouijit with no other window of it open. Terminals keep running through it.
   </p>
   <p>
     Any other Linux copy tells you about a new version and how to get it. To stop the checks, turn off
@@ -125,33 +153,6 @@ npm start</code></pre>
 </Docs>
 
 <script>
-  for (const tabs of document.querySelectorAll<HTMLElement>('.docs-index-tabs')) {
-    const buttons = [...tabs.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
-    tabs.dataset.ready = '';
-    const select = (chosen: HTMLButtonElement) => {
-      for (const button of buttons) {
-        const selected = button === chosen;
-        button.setAttribute('aria-selected', String(selected));
-        button.tabIndex = selected ? 0 : -1;
-        document.getElementById(button.getAttribute('aria-controls') ?? '')!.hidden = !selected;
-      }
-    };
-    buttons.forEach((button, i) => {
-      button.addEventListener('click', () => select(button));
-      button.addEventListener('keydown', (e) => {
-        const step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
-        if (!step) return;
-        const next = buttons[(i + step + buttons.length) % buttons.length];
-        select(next);
-        next.focus();
-      });
-    });
-    const linked = buttons.find((b) => `#${b.getAttribute('aria-controls')}` === location.hash);
-    if (linked) select(linked);
-    else if (document.documentElement.dataset.os === 'linux')
-      select(buttons.find((b) => b.textContent === 'Linux') ?? buttons[0]);
-  }
-
   // The docs lived on this one page before they were split up, so links like
   // /docs/#cli are still out in the wild. Forward them to the page that
   // section became.

@@ -4,10 +4,10 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'vitest';
-import { lock } from '../../../updates/linux';
+import { installLock } from '../../../updates/record';
 import { usersOf } from '../../../utils/processes';
 import { findTool } from '../../findTool';
-import { Computer, contents, REAL_PATH, SCRIPT } from './computer';
+import { Computer, contents, INSTALL, REAL_PATH, SCRIPT } from './computer';
 import { packagedApp, serveReleases, type ReleaseServer } from './releases';
 
 describe.skipIf(process.platform !== 'linux' || process.arch !== 'x64')('the install script', () => {
@@ -16,8 +16,8 @@ describe.skipIf(process.platform !== 'linux' || process.arch !== 'x64')('the ins
   let computer: Computer;
   const made: Computer[] = [];
 
-  function newComputer(): Computer {
-    const one = new Computer(server.url);
+  function newComputer(home?: string): Computer {
+    const one = new Computer(server.url, home);
     made.push(one);
     return one;
   }
@@ -54,21 +54,29 @@ describe.skipIf(process.platform !== 'linux' || process.arch !== 'x64')('the ins
     const entry = fs.readFileSync(computer.menuEntry, 'utf8');
     expect(entry).toContain('\nName=Ouijit\n');
     expect(entry).toContain(`\nExec="${computer.app}/current/ouijit" %U\n`);
-    const icon = path.join(computer.home, '.local/share/icons/hicolor/512x512/apps/ouijit.png');
-    expect(fs.readFileSync(icon, 'utf8')).toBe('icon');
-    expect(JSON.parse(fs.readFileSync(path.join(computer.app, 'install.json'), 'utf8'))).toEqual({
+    expect(fs.readFileSync(computer.icon, 'utf8')).toBe('icon');
+    const sha256 = (text: string) => createHash('sha256').update(text).digest('hex');
+    const { folders, ...record } = computer.recorded();
+    expect(record).toEqual({
       schema: 1,
       app: 'ouijit',
-      files: [computer.command, computer.menuEntry, icon],
+      versions: ['1.0.0'],
+      staging: [],
+      temporary: [],
+      files: [
+        `${sha256(entry)}  ${computer.menuEntry}`,
+        `${sha256('icon')}  ${computer.icon}`,
+        `${sha256(`a link to ${computer.app}/current/ouijit\n`)}  ${computer.command}`,
+      ],
       startupFiles: [],
-      icons: [`${createHash('sha256').update('icon').digest('hex')}  ${icon}`],
     });
+    expect(folders).toContain(path.join(computer.home, '.local'));
 
     const built = contents(path.join(releases, 'packaged/1.0.0/ouijit-linux-x64'));
     const { '.checked': stamp, ...unpacked } = contents(path.join(computer.app, 'versions/1.0.0'));
     expect(stamp).toBeDefined();
     expect(unpacked).toEqual(built);
-    expect(fs.readdirSync(computer.app).sort()).toEqual(['.lock', 'current', 'install.json', 'versions']);
+    expect(fs.readdirSync(computer.app).sort()).toEqual(INSTALL);
   });
 
   test('puts the menu entry where XDG_DATA_HOME says, and the app where its AppArmor profile looks', async () => {
@@ -264,15 +272,17 @@ describe.skipIf(process.platform !== 'linux' || process.arch !== 'x64')('the ins
     );
     server.publish('1.1.0');
 
-    // Its file is still there, and an administrator has unloaded it.
-    computer.fake(
-      'aa-exec',
-      `[ "$2" != ${path.basename(computer.profile)} ] || { echo "aa-exec: ERROR: profile '$2' does not exist" >&2; exit 1; }`,
-    );
+    // Its file is still there, and whether it is loaded is not known, or an administrator has unloaded it.
     server.requests.length = 0;
-    const unloaded = await computer.run();
-    expect(unloaded.code).toBe(1);
-    expect(unloaded.output).toMatch(/not loaded.*sudo apparmor_parser -r.*no terminal/s);
+    for (const answer of [
+      'echo "aa-exec: not found" >&2; exit 127',
+      `[ "$2" != ${path.basename(computer.profile)} ] || { echo "aa-exec: ERROR: profile '$2' does not exist" >&2; exit 1; }`,
+    ]) {
+      computer.fake('aa-exec', answer);
+      const unloaded = await computer.run();
+      expect(unloaded.code).toBe(1);
+      expect(unloaded.output).toMatch(/not seem to be loaded.*sudo apparmor_parser -r.*no terminal/s);
+    }
     expect(archivesAsked()).toEqual([]);
     computer.fake('apparmor_parser', 'touch "$HOME/loaded"');
     expect((await computer.run({ answers: ['y', 'n'] })).output).toContain('Updated Ouijit from 1.0.0 to 1.1.0');
@@ -281,6 +291,19 @@ describe.skipIf(process.platform !== 'linux' || process.arch !== 'x64')('the ins
     computer.fake('aa-exec', 'exit 0');
     computer.fake('sudo', 'exit 1');
     expect((await computer.run()).output).toContain('Ouijit 1.1.0 is installed');
+  });
+
+  test('says how to remove the AppArmor profile an earlier script shared between users, and leaves it', async () => {
+    const shared = path.join(path.dirname(computer.profile), 'ouijit');
+    const removal = 'sudo apparmor_parser -R /etc/apparmor.d/ouijit; sudo rm /etc/apparmor.d/ouijit';
+    // Another program's, or a package's.
+    fs.writeFileSync(shared, 'profile ouijit /opt/ouijit/ouijit flags=(unconfined) {}\n');
+    expect((await computer.run()).output).not.toContain(removal);
+    const contents = 'profile ouijit @{HOME}/.local/share/ouijit/versions/*/ouijit flags=(unconfined) {}\n';
+    fs.writeFileSync(shared, contents);
+    expect((await computer.run()).output).toContain(removal);
+    expect((await computer.run({ args: ['--uninstall'], answers: ['y'] })).output).toContain(removal);
+    expect(fs.readFileSync(shared, 'utf8')).toBe(contents);
   });
 
   test('gives each home under /home an AppArmor profile that covers it alone', () => {
@@ -322,8 +345,7 @@ describe.skipIf(process.platform !== 'linux' || process.arch !== 'x64')('the ins
     expect(beside.output).toContain(`Left ${computer.menuEntry} as it is`);
     expect(await computer.installed()).toBe('1.0.0');
     expect(contents(computer.home)).toMatchObject(before);
-    const recorded = JSON.parse(fs.readFileSync(path.join(computer.app, 'install.json'), 'utf8'));
-    expect(recorded.files).toEqual([expect.stringContaining('ouijit.png')]);
+    expect(computer.recorded().files).toEqual([expect.stringContaining('ouijit.png')]);
 
     // Answered already, so an update needs no terminal.
     server.publish('1.1.0');
@@ -349,67 +371,146 @@ describe.skipIf(process.platform !== 'linux' || process.arch !== 'x64')('the ins
     expect((await computer.run()).output).toContain('sudo pacman -R ouijit-bin');
   });
 
-  test('uninstalling beside another copy waits for that to close, and leaves it the background server it uses', async () => {
+  test('uninstalling leaves the background server running while there is any other copy, open or not', async () => {
     const other = packagedApp(path.join(computer.home, 'apps'), '0.9.0');
-    computer.open(path.join(other, 'ouijit'));
-    expect((await computer.run({ answers: ['y'] })).code).toBe(0);
-    const server = path.join(computer.home, '.config/ouijit/ouid/install');
-    // So that the script would have to end the server itself, which the stand-in does not do.
+    const usedBy = path.join(other, 'resources');
+    const ours = path.join(computer.app, 'current/resources');
+    const elsewhere: [string, () => void, string[]][] = [
+      ['open', () => computer.open(path.join(other, 'ouijit')), [ours]],
+      ['used the server before this one did', () => {}, [usedBy, ours]],
+      ['on PATH', () => fs.symlinkSync(path.join(other, 'ouijit'), path.join(computer.bin, 'ouijit')), [ours]],
+      ['a package', () => computer.fake('pacman', '[ "$2" = ouijit-bin ]'), [ours]],
+    ];
+    for (const [name, arrange, users] of elsewhere) {
+      expect((await computer.run({ answers: name === 'open' ? [] : undefined })).code, name).toBe(0);
+      // So that the script would have to end the server itself, which the stand-in does not do.
+      fs.writeFileSync(path.join(computer.app, 'current/broken'), '');
+      computer.openServer('bin/ouijit-holder', users);
+      computer.openServer('bin/ouijit');
+      arrange();
+      const { code, output } = await computer.run({ args: ['--uninstall'], answers: ['y'] });
+      expect(output, name).toMatch(/background server stays.*another copy.*Uninstalled Ouijit/s);
+      expect(code, name).toBe(0);
+      expect(fs.existsSync(computer.app), name).toBe(false);
+      await expect.poll(() => usersOf(computer.server), name).toHaveLength(2);
+      // What the server goes by once this install is gone.
+      if (name !== 'a package')
+        expect(fs.readFileSync(path.join(computer.server, '../owner'), 'utf8').split('\n'), name).toContain(usedBy);
+      computer.quitAll();
+      fs.rmSync(path.join(computer.bin, 'ouijit'), { force: true });
+      fs.rmSync(path.join(computer.server, '..'), { recursive: true });
+    }
+  });
+
+  test('uninstalling ends no terminal that was started, and no server another copy began to use, while it asked', async () => {
+    const other = packagedApp(path.join(computer.home, 'apps'), '0.9.0');
+    await computer.run();
     fs.writeFileSync(path.join(computer.app, 'current/broken'), '');
-    computer.openHolder(path.join(other, 'resources'));
+    computer.openServer('node/bin/node');
     const before = contents(computer.home);
-
-    const open = await computer.run({ args: ['--uninstall'], answers: [] });
-    expect(open.output).toMatch(/another copy of Ouijit is open.*Nothing was removed/);
-    expect(open.code).toBe(1);
-    expect(contents(computer.home)).toEqual(before);
-    await expect.poll(() => usersOf(server)).toHaveLength(1);
-
-    computer.quitAll();
-    computer.openHolder(path.join(other, 'resources'));
-    const meanwhile = await computer.run({
+    const terminal = await computer.run({
       args: ['--uninstall'],
       answers: ['y'],
-      beforeAnswer: () => computer.open(path.join(other, 'ouijit')),
+      beforeAnswer: () => computer.openServer(),
     });
-    expect(meanwhile.output).toContain('another copy of Ouijit was opened meanwhile');
+    expect(terminal.output).toMatch(/started meanwhile.*Nothing was removed/);
+    expect(terminal.code).toBe(1);
+    expect(contents(computer.home)).toMatchObject(before);
+    await expect.poll(() => usersOf(computer.server)).toHaveLength(2);
 
-    computer.quitAll();
-    computer.openHolder(path.join(other, 'resources'));
-    const cli = path.join(server, '1.0.0/bin/ouijit');
-    fs.copyFileSync(path.join(other, 'ouijit'), cli);
-    computer.open(cli);
-    computer.openHelper(path.join(other, 'ouijit'));
-    const uninstalled = await computer.run({ args: ['--uninstall'], answers: ['y'] });
-    expect(uninstalled.output).toMatch(/background server stays.*Uninstalled Ouijit/s);
-    expect(fs.existsSync(computer.app)).toBe(false);
-    await expect.poll(() => usersOf(server)).toHaveLength(2);
-    expect(fs.existsSync(server)).toBe(true);
+    const opened = await computer.run({
+      args: ['--uninstall'],
+      answers: ['y'],
+      // A window that has started a terminal and been closed again.
+      beforeAnswer: () => computer.openServer('bin/ouijit-holder', [path.join(other, 'resources')]),
+    });
+    expect(opened.output).toMatch(/server stays: another copy.*Uninstalled Ouijit/s);
+    await expect.poll(() => usersOf(computer.server)).toHaveLength(3);
+  });
 
-    // Its own by now, or left by a copy that has gone.
-    for (const owner of [path.join(computer.app, 'current/resources'), path.join(computer.home, 'gone/resources')]) {
-      computer.quitAll();
-      expect((await computer.run({ answers: ['y'] })).code).toBe(0);
-      fs.writeFileSync(path.join(computer.app, 'current/broken'), '');
-      computer.openHolder(owner);
-      expect((await computer.run({ args: ['--uninstall'], answers: ['y'] })).output).toContain('1 terminal is still');
-      await expect.poll(() => usersOf(server)).toEqual([]);
-      expect(fs.existsSync(server)).toBe(false);
+  test('ends the background server once no other copy is left, wherever the home folder is', async () => {
+    // Names that are also in the paths of the server, and of what an app ships.
+    for (const home of ['home/ouid', 'resources/home']) {
+      const on = newComputer(home);
+      await on.run();
+      const window = path.join(on.app, 'current/ouijit');
+      on.open(window);
+      expect((await on.run({ args: ['--uninstall'], answers: [] })).output, home).toContain('Quit it first');
+      on.quitAll();
+
+      fs.writeFileSync(path.join(on.app, 'current/broken'), '');
+      on.openServer('bin/ouijit-holder', [
+        path.join(on.home, 'gone/resources'),
+        path.join(on.app, 'current/resources'),
+      ]);
+      const { code, output } = await on.run({ args: ['--uninstall'], answers: ['y'] });
+      expect(output, home).toMatch(/1 terminal is still.*Uninstalled Ouijit/s);
+      expect(code, home).toBe(0);
+      await expect.poll(() => usersOf(on.server), home).toEqual([]);
+      expect(fs.existsSync(on.server), home).toBe(false);
     }
   });
 
   test('an install that ran out of power while it unpacked does not count against the free space of the next', async () => {
-    const abandoned = path.join(computer.app, '.staging-dead00');
-    fs.mkdirSync(path.join(abandoned, 'app'), { recursive: true });
-    fs.writeFileSync(path.join(computer.app, '.lock'), '');
+    computer.fake('tar', 'kill -9 0');
+    expect((await computer.run()).code).not.toBe(0);
+    const [abandoned] = computer.recorded().staging;
+    expect(fs.existsSync(path.join(computer.app, abandoned))).toBe(true);
+    fs.rmSync(path.join(computer.bin, 'tar'));
     computer.fake(
       'df',
-      `[ -d "$HOME/.local/share/ouijit/.staging-dead00" ] && free=1 || free=9000000; echo header; echo "disk 100 90 $free 90% /"`,
+      `[ -d "$HOME/.local/share/ouijit/${abandoned}" ] && free=1 || free=9000000; echo header; echo "disk 100 90 $free 90% /"`,
     );
     const { code, output } = await computer.run();
     expect(output).toContain('Installed Ouijit 1.0.0');
     expect(code).toBe(0);
-    expect(fs.existsSync(abandoned)).toBe(false);
+    expect(fs.existsSync(path.join(computer.app, abandoned))).toBe(false);
+  });
+
+  test('takes nothing for its own by its name: not in the folder it installs into, nor beside a file it changes', async () => {
+    const elsewhere = path.join(computer.root, 'big-disk');
+    fs.mkdirSync(path.join(elsewhere, '.staging-photos'), { recursive: true });
+    fs.mkdirSync(path.dirname(computer.app), { recursive: true });
+    fs.symlinkSync(elsewhere, computer.app);
+    const theirs = contents(elsewhere);
+    expect((await computer.run()).output).toContain('did not make it');
+    expect(contents(elsewhere)).toEqual(theirs);
+    fs.rmSync(path.join(elsewhere, '.staging-photos'), { recursive: true });
+    fs.writeFileSync(path.join(elsewhere, '.lock'), 'theirs');
+    expect((await computer.run()).output).toContain('did not make it');
+    expect(fs.readFileSync(path.join(elsewhere, '.lock'), 'utf8')).toBe('theirs');
+    fs.rmSync(path.join(elsewhere, '.lock'));
+
+    const dotfiles = path.join(computer.root, 'dotfiles');
+    fs.mkdirSync(dotfiles);
+    fs.writeFileSync(path.join(dotfiles, 'bashrc'), 'export MINE=1\n');
+    const startup = path.join(computer.home, '.bashrc');
+    fs.symlinkSync(path.join(dotfiles, 'bashrc'), startup);
+    for (const file of [startup, path.join(dotfiles, 'bashrc')]) fs.writeFileSync(`${file}.ouijit-backup`, 'theirs');
+    const before = contents(computer.root);
+    expect((await computer.run({ answers: ['y'] })).code).toBe(0);
+    for (const dir of ['.staging-photos', 'versions/0.1.0']) fs.mkdirSync(path.join(computer.app, dir));
+    expect((await computer.run()).code).toBe(0);
+    const { output } = await computer.run({ args: ['--uninstall'], answers: ['y'] });
+    expect(output).toContain(`Left ${computer.app}, which has files`);
+    expect(fs.readdirSync(elsewhere).sort()).toEqual(['.staging-photos', 'versions']);
+    expect(fs.readdirSync(path.join(elsewhere, 'versions'))).toEqual(['0.1.0']);
+    fs.rmSync(path.join(elsewhere, '.staging-photos'), { recursive: true });
+    fs.rmSync(path.join(elsewhere, 'versions'), { recursive: true });
+    expect(contents(computer.root)).toEqual(before);
+  });
+
+  test('leaves a menu entry the user has changed, and an icon like its own that was there before it', async () => {
+    fs.mkdirSync(path.dirname(computer.icon), { recursive: true });
+    fs.writeFileSync(computer.icon, 'icon');
+    for (let run = 0; run < 2; run++) expect((await computer.run()).output).toContain(`Left ${computer.icon} as it is`);
+    fs.appendFileSync(computer.menuEntry, 'NoDisplay=true\n');
+    const changed = fs.readFileSync(computer.menuEntry, 'utf8');
+    expect((await computer.run()).output).toContain(`Left ${computer.menuEntry} as it is`);
+    const { output } = await computer.run({ args: ['--uninstall'], answers: ['y'] });
+    expect(output).toContain(`Left ${computer.menuEntry} as it is`);
+    expect(fs.readFileSync(computer.menuEntry, 'utf8')).toBe(changed);
+    expect(fs.readFileSync(computer.icon, 'utf8')).toBe('icon');
   });
 
   test('remembers what it added under another XDG_DATA_HOME, and leaves what the user has put in its place', async () => {
@@ -420,7 +521,7 @@ describe.skipIf(process.platform !== 'linux' || process.arch !== 'x64')('the ins
     for (const file of [menuEntry, computer.menuEntry]) expect(fs.existsSync(file)).toBe(true);
 
     fs.writeFileSync(computer.menuEntry, '[Desktop Entry]\nName=Mine\n');
-    const icon = path.join(computer.home, '.local/share/icons/hicolor/512x512/apps/ouijit.png');
+    const icon = computer.icon;
     fs.writeFileSync(icon, 'mine');
     expect((await computer.run()).output).toContain(`Left ${computer.menuEntry} as it is`);
     expect((await computer.run({ args: ['--uninstall'], answers: ['y'] })).code).toBe(0);
@@ -443,7 +544,7 @@ describe.skipIf(process.platform !== 'linux' || process.arch !== 'x64')('the ins
     computer.open(path.join(computer.app, 'current/ouijit'));
     server.publish('1.1.0');
     const updated = await computer.run({ answers: [] });
-    expect(updated.output).toContain('Ouijit is open. Restart it to use 1.1.0');
+    expect(updated.output).toMatch(/Ouijit is open.*open it again to use 1\.1\.0/);
     expect(await computer.installed()).toBe('1.1.0');
     expect(fs.existsSync(path.join(computer.app, 'versions/1.0.0/ouijit'))).toBe(true);
 
@@ -455,13 +556,27 @@ describe.skipIf(process.platform !== 'linux' || process.arch !== 'x64')('the ins
     expect(archivesAsked()).toEqual([]);
     expect(fs.existsSync(computer.menuEntry)).toBe(true);
 
-    fs.writeFileSync(path.join(computer.app, 'current/broken'), '');
-    expect((await computer.run()).output).toContain('Quit it first');
-    computer.quitAll();
+    // Neither a missing stamp nor a full disk is a reason to delete the version that is in use.
+    const running = path.join(computer.app, 'versions/1.1.0');
+    computer.open(path.join(running, 'ouijit'));
+    fs.rmSync(path.join(running, '.checked'));
+    fs.writeFileSync(path.join(running, 'broken'), '');
     expect((await computer.run()).output).toContain('MB free');
+    expect(fs.realpathSync(path.join(computer.app, 'current/ouijit'))).toBe(path.join(running, 'ouijit'));
+    fs.rmSync(path.join(running, 'broken'));
+    expect((await computer.run()).output).toContain('Ouijit 1.1.0 is installed');
+    expect(await computer.installed()).toBe('1.1.0');
+
+    fs.writeFileSync(path.join(running, 'broken'), '');
     fs.rmSync(path.join(computer.bin, 'df'));
     expect((await computer.run()).code).toBe(0);
     expect(fs.existsSync(path.join(computer.app, 'current/broken'))).toBe(false);
+    expect(fs.existsSync(path.join(running, 'ouijit'))).toBe(true);
+    computer.quitAll();
+    await expect.poll(() => usersOf(running)).toEqual([]);
+    await computer.run();
+    expect(computer.recorded().versions).toEqual(['1.0.0', '1.1.0+2']);
+    expect(fs.existsSync(running)).toBe(false);
 
     server.publish('1.1.0-beta.1');
     expect((await computer.run()).output).toContain('newer than the latest release');
@@ -471,12 +586,12 @@ describe.skipIf(process.platform !== 'linux' || process.arch !== 'x64')('the ins
   test('two at once: the second one leaves the first to it', async () => {
     await computer.run();
     server.publish('1.1.0');
-    const unlock = await lock(computer.app);
-    expect(unlock).not.toBeNull();
+    const lock = installLock(computer.app);
+    expect(lock.take('alone')).toBe(true);
     const { code, output } = await computer.run();
     expect(output).toContain('another install or update of Ouijit is running');
     expect(code).toBe(1);
-    await unlock!();
+    lock.release();
     expect((await computer.run()).code).toBe(0);
   });
 
@@ -505,9 +620,10 @@ describe.skipIf(process.platform !== 'linux' || process.arch !== 'x64')('the ins
       }
       expect(await on.installed()).toBe('1.1.0');
       expect(fs.existsSync(on.menuEntry)).toBe(true);
-      expect(fs.readdirSync(on.app).sort()).toEqual(['.lock', 'current', 'install.json', 'versions']);
+      expect(fs.readdirSync(on.app).sort()).toEqual(INSTALL);
       expect(fs.existsSync(path.join(on.app, 'current/broken'))).toBe(false);
-      expect(fs.readdirSync(path.join(on.app, 'versions')).filter((name) => name.startsWith('old-'))).toEqual([]);
+      expect(on.recorded()).toMatchObject({ staging: [], temporary: [] });
+      expect(fs.readdirSync(path.join(on.app, 'versions')).sort()).toEqual(on.recorded().versions.sort());
       on.remove();
       return code === 0;
     }
@@ -554,6 +670,14 @@ describe.skipIf(process.platform !== 'linux' || process.arch !== 'x64')('the ins
       if (name === 'fish') expect(fs.existsSync(startup)).toBe(false);
       else expect(fs.readFileSync(startup, 'utf8')).toBe('export MINE=1\n');
     }
+
+    // A file it made itself, which the user has added to since.
+    expect((await computer.run({ answers: ['y'] })).code).toBe(0);
+    const startup = path.join(computer.home, '.bashrc');
+    fs.appendFileSync(startup, 'export MINE=1\n');
+    expect((await computer.run({ args: ['--uninstall'], answers: ['y'] })).output).not.toContain('Left');
+    expect(contents(computer.home)).toEqual({ '.bashrc': expect.anything() });
+    expect(fs.readFileSync(startup, 'utf8')).toBe('export MINE=1\n');
   });
 
   test('offers to start Ouijit where there is a display', async () => {
@@ -657,16 +781,16 @@ describe.skipIf(process.platform !== 'linux' || process.arch !== 'x64')('the ins
 
   test('uninstalls an app that no longer starts, ending its background server and terminals itself', async () => {
     await computer.run();
-    computer.openHolder();
+    computer.openServer();
     fs.writeFileSync(path.join(computer.home, '.config/ouijit/ouijit.db'), 'projects');
     fs.writeFileSync(path.join(computer.app, 'current/broken'), '');
 
     const { code, output } = await computer.run({ args: ['--uninstall'], answers: ['y'] });
     expect(output).toContain('Uninstalled Ouijit');
     expect(code).toBe(0);
-    expect(await usersOf(path.join(computer.home, '.config/ouijit/ouid'))).toEqual([]);
+    expect(await usersOf(computer.server)).toEqual([]);
     expect(fs.existsSync(computer.app)).toBe(false);
-    expect(fs.existsSync(path.join(computer.home, '.config/ouijit/ouid/install'))).toBe(false);
+    expect(fs.existsSync(computer.server)).toBe(false);
     expect(fs.readFileSync(path.join(computer.home, '.config/ouijit/ouijit.db'), 'utf8')).toBe('projects');
   });
 
@@ -695,7 +819,7 @@ describe.skipIf(process.platform !== 'linux' || process.arch !== 'x64')('the ins
     computer.quitAll();
 
     // Its background server's folder, with a terminal's holder still running from it.
-    computer.openHolder();
+    computer.openServer();
     const declined = await uninstall(['n']);
     expect(declined.output).toMatch(/1 terminal is still running.*Uninstall Ouijit\?/s);
     computer.quitAll();

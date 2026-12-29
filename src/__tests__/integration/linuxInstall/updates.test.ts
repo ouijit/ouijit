@@ -1,14 +1,15 @@
-import nodeFs, * as fs from 'node:fs';
-import { syncBuiltinESMExports } from 'node:module';
+import { spawnSync } from 'node:child_process';
+import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { Outcome, Release } from '../../../updates/installer';
 import { installKind, ownerResources } from '../../../updates/installKind';
-import { linuxInstaller, lock } from '../../../updates/linux';
-import { usersOf } from '../../../utils/processes';
+import { linuxInstaller } from '../../../updates/linux';
+import { remember } from '../../../updates/record';
+import { InstallWindow } from '../../../updates/window';
 import { shutDown, startOuid } from '../ouid/ouidProcess';
-import { Computer, contents } from './computer';
+import { Computer, contents, INSTALL } from './computer';
 import { packagedApp, serveReleases, type ReleaseServer } from './releases';
 
 describe.skipIf(process.platform !== 'linux' || process.arch !== 'x64')('updates to an install the script made', () => {
@@ -26,15 +27,44 @@ describe.skipIf(process.platform !== 'linux' || process.arch !== 'x64')('updates
     return { version, url: `${server.url}/v${version}`, assets: [asset(archive), asset(manifest)], archive };
   }
 
-  /** The updater of an app running `version`. */
-  function open(version = '1.0.0', request: typeof fetch = fetch) {
+  const windows: InstallWindow[] = [];
+
+  /** A window opened from the menu: of the version `current` names, unless that one hands over to another. */
+  function openWindow(): InstallWindow {
+    for (;;) {
+      const folder = path.basename(fs.realpathSync(path.join(computer.app, 'current')));
+      const window = new InstallWindow(computer.app, folder);
+      const instead = window.instead();
+      if (!instead) {
+        windows.push(window);
+        return window;
+      }
+      window.close();
+      const next = new InstallWindow(computer.app, path.basename(path.dirname(instead)));
+      if (next.instead()) throw new Error(`${instead} hands over again`);
+      windows.push(next);
+      return next;
+    }
+  }
+
+  /** As `updater.ts` does at Restart, which ends the process when it relaunches. */
+  async function restart({ installer, window, relaunch }: ReturnType<typeof open>): Promise<string | null> {
+    const reason = installer.prepareRestart();
+    if (reason) return reason;
+    await installer.restart();
+    if (relaunch.mock.calls.length) window.close();
+    return null;
+  }
+
+  /** The updater of a window, a new one unless given. */
+  function open({ window = openWindow(), request = fetch }: { window?: InstallWindow; request?: typeof fetch } = {}) {
     const events = { downloading: vi.fn(), downloaded: vi.fn(), installFailed: vi.fn() };
     const relaunch = vi.fn();
     const installer = linuxInstaller(
-      { root: computer.app, runningVersion: version, fetch: (url, init) => request(url, init), relaunch },
+      { root: computer.app, window, fetch: (url, init) => request(url, init), relaunch },
       events,
     );
-    return { installer, events, relaunch };
+    return { installer, events, relaunch, window };
   }
 
   const archivesAsked = () => server.requests.filter((url) => url.endsWith('.tar.xz')).length;
@@ -54,10 +84,14 @@ describe.skipIf(process.platform !== 'linux' || process.arch !== 'x64')('updates
     expect((await computer.run()).code).toBe(0);
     server.requests.length = 0;
   });
-  afterEach(() => computer.remove());
+  afterEach(() => {
+    for (const window of windows.splice(0)) window.close();
+    computer.remove();
+  });
 
   test('downloads in the background and opens the new version at the restart, or the next start after quitting', async () => {
-    const { installer, events, relaunch } = open();
+    const app = open();
+    const { installer, events, relaunch } = app;
     const release = publish('1.1.0');
     expect(installer.takes(release)).toBe(true);
     expect(installer.takes({ ...release, assets: release.assets.slice(0, 1) })).toBe(false);
@@ -71,29 +105,34 @@ describe.skipIf(process.platform !== 'linux' || process.arch !== 'x64')('updates
     // Another window opened now has to be the version this one is.
     expect(await computer.installed()).toBe('1.0.0');
 
-    await installer.restart();
+    expect(await restart(app)).toBeNull();
     expect(relaunch).toHaveBeenCalledWith(path.join(computer.app, 'current/ouijit'));
     expect(await computer.installed()).toBe('1.1.0');
 
-    const later = open('1.1.0');
+    const later = open();
+    expect(later.window.folder).toBe('1.1.0');
     await later.installer.download({ release: publish('1.2.0') });
     later.installer.close();
+    later.window.close();
     expect(later.relaunch).not.toHaveBeenCalled();
+    expect(openWindow().folder).toBe('1.2.0');
     expect(await computer.installed()).toBe('1.2.0');
-    expect(fs.readdirSync(computer.app).sort()).toEqual(['.lock', 'current', 'install.json', 'versions']);
+    expect(fs.readdirSync(computer.app).sort()).toEqual(['.lock', '.open', '.starting', ...INSTALL.slice(2)]);
   });
 
   test('leaves the installed version when an update is damaged, does not start, does not fit, or never arrives', async () => {
-    const before = contents(computer.app);
+    const window = openWindow();
+    const asItIs = () => ({ ...contents(computer.app), 'install.json': computer.recorded() });
+    const before = asItIs();
     async function fails(release: Release, reason: RegExp | undefined, again: boolean, request?: typeof fetch) {
-      const { installer, events } = open('1.0.0', request);
+      const { installer, events } = open({ window, request });
       const outcome = (await installer.download({ release })) as Outcome & { kind: 'error' };
       expect(outcome).toMatchObject({ kind: 'error', again });
       if (reason) expect(outcome.reason).toMatch(reason);
       expect(events.downloaded).not.toHaveBeenCalled();
       installer.close();
       expect(await computer.installed()).toBe('1.0.0');
-      expect(contents(computer.app)).toEqual(before);
+      expect(asItIs()).toEqual(before);
     }
 
     const damaged = publish('1.1.0');
@@ -119,10 +158,11 @@ describe.skipIf(process.platform !== 'linux' || process.arch !== 'x64')('updates
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     try {
       const asked = vi.fn();
-      const { installer } = open('1.0.0', (_url, init) => {
+      const request: typeof fetch = (_url, init) => {
         asked();
         return new Promise((_, reject) => init!.signal!.addEventListener('abort', () => reject(new Error('aborted'))));
-      });
+      };
+      const { installer } = open({ request });
       const outcome = installer.download({ release });
       await vi.waitUntil(() => asked.mock.calls.length);
       vi.advanceTimersByTime(60_000);
@@ -137,37 +177,38 @@ describe.skipIf(process.platform !== 'linux' || process.arch !== 'x64')('updates
     server.publish('1.1.0');
     await computer.run();
     const release = publish('1.2.0');
-    const { installer } = open('1.1.0');
+    const { installer, window } = open();
     const cleaned = installer.removeOldVersions();
     expect(await installer.download({ release })).toEqual({ kind: 'downloaded', version: '1.2.0' });
     await cleaned;
     expect(onDisk()).toEqual(['1.1.0', '1.2.0']);
 
-    const next = open('1.2.0');
-    const downloaded = next.installer.download({ release: publish('1.3.0') });
     installer.close();
+    window.close();
+    const next = open();
+    const downloaded = next.installer.download({ release: publish('1.3.0') });
     await next.installer.removeOldVersions();
     expect(await downloaded).toMatchObject({ kind: 'downloaded' });
     expect(onDisk()).toEqual(['1.2.0', '1.3.0']);
   });
 
-  test('killed between the check and the switch, the app offers the version again without a download', async () => {
-    const release = publish('1.1.0');
-    await open().installer.download({ release });
-    expect(await computer.installed()).toBe('1.0.0');
-    expect(archivesAsked()).toBe(1);
+  test('an update that is ready opens once every window of the old version has quit, however they do and offline', async () => {
+    const [first, second] = [open(), open()];
+    await first.installer.download({ release: publish('1.1.0') });
+    // Neither knows about the other, nor the second about the update.
+    for (const { installer } of [first, second]) installer.close();
+    expect(openWindow().folder).toBe('1.0.0');
+    for (const window of windows.splice(0)) window.close();
 
-    const { installer, events } = open();
-    await installer.download({ release });
-    expect(events.downloaded).toHaveBeenCalledWith('1.1.0');
-    expect(archivesAsked()).toBe(1);
-    installer.close();
+    const next = open({ request: () => Promise.reject(new Error('offline')) });
+    expect(next.window.folder).toBe('1.1.0');
     expect(await computer.installed()).toBe('1.1.0');
+    expect(archivesAsked()).toBe(1);
   });
 
   test('with the script installing at the same time, one of them does it and neither goes back a version', async () => {
     const release = publish('1.1.0');
-    const { installer } = open();
+    const { installer, window } = open();
     const [outcome, script] = await Promise.all([installer.download({ release }), computer.run()]);
     expect(outcome.kind === 'downloaded' || script.code === 0, script.output).toBe(true);
     if (outcome.kind === 'error')
@@ -178,75 +219,40 @@ describe.skipIf(process.platform !== 'linux' || process.arch !== 'x64')('updates
     publish('1.2.0');
     expect((await computer.run()).code).toBe(0);
     installer.close();
+    window.close();
+    expect(openWindow().folder).toBe('1.2.0');
     expect(await computer.installed()).toBe('1.2.0');
   });
 
-  test('quitting while the script switches to a later version does not go back to the one that was ready', async () => {
-    const { installer } = open();
-    await installer.download({ release: publish('1.1.0') });
-    publish('1.2.0');
+  test('every window open at once is the same version, whatever the script or a restart has switched to', async () => {
+    const [first, second] = [open(), open()];
+    await first.installer.download({ release: publish('1.1.0') });
+    // The script finds it downloaded, and switches with both windows open.
     expect((await computer.run()).code).toBe(0);
-    const current = path.join(computer.app, 'current');
-    const switchTo = (version: string) => {
-      fs.symlinkSync(`versions/${version}`, `${current}.new`);
-      fs.renameSync(`${current}.new`, current);
-    };
-    switchTo('1.0.0');
-
-    // The script's switch, right after the app has read what `current` names.
-    const { readlinkSync } = nodeFs;
-    let switched = false;
-    nodeFs.readlinkSync = ((file: string) => {
-      const target = readlinkSync(file);
-      if (file === current && !switched) {
-        switched = true;
-        switchTo('1.2.0');
-      }
-      return target;
-    }) as typeof readlinkSync;
-    syncBuiltinESMExports();
-    try {
-      installer.close();
-    } finally {
-      nodeFs.readlinkSync = readlinkSync;
-      syncBuiltinESMExports();
-    }
-    expect(switched).toBe(true);
-    expect(await computer.installed()).toBe('1.2.0');
-
-    // Nor does it switch beside an install that is still under way.
-    switchTo('1.0.0');
-    const unlock = await lock(computer.app);
-    installer.close();
-    expect(await computer.installed()).toBe('1.0.0');
-    await unlock!();
-    installer.close();
     expect(await computer.installed()).toBe('1.1.0');
-  });
+    expect(archivesAsked()).toBe(1);
+    const third = openWindow();
+    expect(third.folder).toBe('1.0.0');
 
-  test('switches only once no other window of the old version is open, which would lose its background server', async () => {
-    const release = publish('1.1.0');
-    computer.open(path.join(computer.app, 'versions/1.0.0/ouijit'));
-    const { installer, events, relaunch } = open();
-    await installer.download({ release });
-    installer.close();
-    expect(await computer.installed()).toBe('1.0.0');
+    expect(await restart(first)).toMatch(/more than once/);
+    expect(first.relaunch).not.toHaveBeenCalled();
+    expect(first.events.installFailed).not.toHaveBeenCalled();
+    // It is still open itself, and new ones still can be.
+    third.close();
+    expect(await restart(second)).toMatch(/more than once/);
+    expect(openWindow().folder).toBe('1.0.0');
+    windows.pop()!.close();
 
-    const asked = open();
-    await asked.installer.download({ release });
-    await asked.installer.restart();
-    expect(asked.relaunch).not.toHaveBeenCalled();
-    expect(asked.events.installFailed).toHaveBeenCalledWith(expect.any(Error), expect.stringMatching(/more than once/));
-    expect(await computer.installed()).toBe('1.0.0');
-
-    computer.quitAll();
-    await expect.poll(() => usersOf(path.join(computer.app, 'versions/1.0.0'))).toEqual([]);
-    computer.openHelper(path.join(computer.app, 'versions/1.0.0/ouijit'));
-    await asked.installer.restart();
-    expect(asked.relaunch).toHaveBeenCalledTimes(1);
-    expect(await computer.installed()).toBe('1.1.0');
-    expect(events.installFailed).not.toHaveBeenCalled();
-    expect(relaunch).not.toHaveBeenCalled();
+    first.window.close();
+    expect(second.installer.prepareRestart()).toBeNull();
+    // From here until it has gone no other can open.
+    const starting = path.join(computer.app, '.starting');
+    expect(spawnSync('flock', ['-n', starting, 'true']).status).toBe(1);
+    await second.installer.restart();
+    expect(second.relaunch).toHaveBeenCalledTimes(1);
+    expect(spawnSync('flock', ['-n', starting, 'true']).status).toBe(1);
+    second.window.close();
+    expect(openWindow().folder).toBe('1.1.0');
   });
 
   test('deletes the versions before the running one that nothing runs from, and not one that waits for a restart', async () => {
@@ -256,14 +262,20 @@ describe.skipIf(process.platform !== 'linux' || process.arch !== 'x64')('updates
       await computer.run();
     }
     computer.open(path.join(versions, '1.0.0/ouijit'));
-    const { installer } = open('1.2.0');
+    const { installer } = open();
     await installer.download({ release: publish('1.3.0') });
-    fs.mkdirSync(path.join(versions, '1.4.0'));
-    fs.mkdirSync(path.join(computer.app, '.staging-left'));
+    remember(computer.app, 'versions', '1.4.0');
+    remember(computer.app, 'staging', '.staging-left');
+    // Not on the record, so not the app's.
+    const theirs = ['versions/0.1.0', '.staging-theirs'];
+    for (const dir of ['versions/1.4.0', '.staging-left', ...theirs]) fs.mkdirSync(path.join(computer.app, dir));
+    // The version in use, damaged.
+    fs.rmSync(path.join(versions, '1.2.0/.checked'));
 
     await installer.removeOldVersions();
-    expect(onDisk()).toEqual(['1.0.0', '1.2.0', '1.3.0']);
+    expect(onDisk()).toEqual(['0.1.0', '1.0.0', '1.2.0', '1.3.0']);
     expect(fs.existsSync(path.join(computer.app, '.staging-left'))).toBe(false);
+    for (const dir of theirs) expect(fs.existsSync(path.join(computer.app, dir))).toBe(true);
 
     computer.quitAll();
     await expect
@@ -271,29 +283,39 @@ describe.skipIf(process.platform !== 'linux' || process.arch !== 'x64')('updates
         await installer.removeOldVersions();
         return onDisk();
       })
-      .toEqual(['1.2.0', '1.3.0']);
+      .toEqual(['0.1.0', '1.2.0', '1.3.0']);
+    expect(computer.recorded().versions).toEqual(['1.2.0', '1.3.0']);
   });
 
-  test('its background server outlives the version it was started by, and not the install', async () => {
+  test('its background server outlives the version it was started by, and any one copy of the app, but not the last', async () => {
     const executable = path.join(computer.app, 'versions/1.0.0/ouijit');
     const resources = ownerResources(executable, path.join(path.dirname(executable), 'resources'));
+    const other = path.join(packagedApp(path.join(computer.home, 'apps'), '1.0.0'), 'resources');
     const ouid = await startOuid(path.join(computer.root, 'data'), { OUIJIT_RETIRE_IDLE_MS: '100' }, [
       `--app-resources=${resources}`,
     ]);
     try {
       // What the install script goes by, to leave another copy its server.
-      const owner = path.join(computer.root, 'data/ouid/owner');
-      await expect.poll(() => fs.existsSync(owner) && fs.readFileSync(owner, 'utf8')).toBe(`${resources}\n`);
+      const owners = path.join(computer.root, 'data/ouid/owner');
+      await expect.poll(() => fs.existsSync(owners) && fs.readFileSync(owners, 'utf8')).toBe(`${resources}\n`);
+      await ouid.connection.invoke('ouid:owner', [other]);
+      expect(fs.readFileSync(owners, 'utf8')).toBe(`${resources}\n${other}\n`);
+      await ouid.connection.invoke('ouid:owner', [resources]);
       ouid.connection.close();
-      const { installer } = open();
-      await installer.download({ release: publish('1.1.0') });
-      installer.close();
-      await open('1.1.0').installer.removeOldVersions();
-      expect(onDisk()).toEqual(['1.1.0']);
-      await new Promise((resolve) => setTimeout(resolve, 500));
-      expect(ouid.child.exitCode).toBeNull();
 
+      const { installer, window } = open();
+      await installer.download({ release: publish('1.1.0') });
+      window.close();
+      await open().installer.removeOldVersions();
+      expect(onDisk()).toEqual(['1.1.0']);
+      const stays = async () => {
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        expect(ouid.child.exitCode).toBeNull();
+      };
+      await stays();
       fs.rmSync(computer.app, { recursive: true });
+      await stays();
+      fs.rmSync(other, { recursive: true });
       expect(await ouid.exited).toBe(0);
     } finally {
       if (ouid.child.exitCode === null) await shutDown(ouid);
