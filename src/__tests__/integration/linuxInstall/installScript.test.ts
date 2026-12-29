@@ -595,49 +595,57 @@ describe.skipIf(process.platform !== 'linux' || process.arch !== 'x64')('the ins
     expect((await computer.run()).code).toBe(0);
   });
 
-  test('killed at any step, it leaves the old version or the new one, and the next run finishes', async () => {
-    // Each program that changes something, ending the script instead the nth time one runs.
-    const changing = ['mkdir', 'mktemp', 'mv', 'ln', 'rm', 'tar', 'cp', 'curl', 'touch', 'timeout', 'sha256sum'];
-    const real = Object.fromEntries(changing.map((name) => [name, findTool(name)!]));
-    const older = await serveReleases(path.join(releases, 'older'));
-    older.publish('1.0.0');
-    server.publish('1.1.0');
+  test.each([
+    ['a first install', null],
+    ['an update', '1.0.0'],
+    ['a repair', '1.1.0'],
+  ])(
+    '%s killed at any step leaves the old version or the new one, and the next run finishes',
+    async (_, from) => {
+      // Each program that changes something, ending the script instead the nth time one runs.
+      const changing = ['mkdir', 'mktemp', 'mv', 'ln', 'rm', 'tar', 'cp', 'curl', 'touch', 'timeout', 'sha256sum'];
+      const real = Object.fromEntries(changing.map((name) => [name, findTool(name)!]));
+      const older = await serveReleases(path.join(releases, 'older'));
+      older.publish('1.0.0');
+      server.publish('1.1.0');
 
-    async function finishesAt(step: number, from: string | null): Promise<boolean> {
-      const on = newComputer();
-      const first = from === '1.1.0' ? server : older;
-      if (from) expect((await on.run({ env: { OUIJIT_INSTALL_BASE: first.url } })).code).toBe(0);
-      // The version it is on already, which has to be replaced.
-      if (from === '1.1.0') fs.writeFileSync(path.join(on.app, 'current/broken'), '');
-      for (const [name, file] of Object.entries(real))
-        on.fake(name, `echo >>"$STEPS"; [ "$(wc -l <"$STEPS")" -ne "$KILL_AT" ] || kill -9 0; exec ${file} "$@"`);
-      const env = { STEPS: path.join(on.root, 'steps'), KILL_AT: String(step) };
-      const { code } = await on.run({ env });
-      expect([from, '1.1.0'], `after step ${step}`).toContain(await on.installed());
-      if (code !== 0) {
-        const again = await on.run({ env: { ...env, KILL_AT: '0' } });
-        expect(again.code, `the run after step ${step}: ${again.output}`).toBe(0);
+      async function finishesAt(step: number): Promise<boolean> {
+        const on = newComputer();
+        const first = from === '1.1.0' ? server : older;
+        if (from) expect((await on.run({ env: { OUIJIT_INSTALL_BASE: first.url } })).code).toBe(0);
+        // The version it is on already, which has to be replaced.
+        if (from === '1.1.0') fs.writeFileSync(path.join(on.app, 'current/broken'), '');
+        for (const [name, file] of Object.entries(real))
+          on.fake(
+            name,
+            `[ "$KILL_AT" = 0 ] || { echo >>"$STEPS"; [ "$(wc -l <"$STEPS")" -ne "$KILL_AT" ] || kill -9 0; }; exec ${file} "$@"`,
+          );
+        const env = { STEPS: path.join(on.root, 'steps'), KILL_AT: String(step) };
+        const { code } = await on.run({ env });
+        expect([from, '1.1.0'], `after step ${step}`).toContain(await on.installed());
+        if (code !== 0) {
+          const again = await on.run({ env: { ...env, KILL_AT: '0' } });
+          expect(again.code, `the run after step ${step}: ${again.output}`).toBe(0);
+        }
+        expect(await on.installed()).toBe('1.1.0');
+        expect(fs.existsSync(on.menuEntry)).toBe(true);
+        expect(fs.readdirSync(on.app).sort()).toEqual(INSTALL);
+        expect(fs.existsSync(path.join(on.app, 'current/broken'))).toBe(false);
+        expect(on.recorded()).toMatchObject({ staging: [], temporary: [] });
+        expect(fs.readdirSync(path.join(on.app, 'versions')).sort()).toEqual(on.recorded().versions.sort());
+        on.remove();
+        return code === 0;
       }
-      expect(await on.installed()).toBe('1.1.0');
-      expect(fs.existsSync(on.menuEntry)).toBe(true);
-      expect(fs.readdirSync(on.app).sort()).toEqual(INSTALL);
-      expect(fs.existsSync(path.join(on.app, 'current/broken'))).toBe(false);
-      expect(on.recorded()).toMatchObject({ staging: [], temporary: [] });
-      expect(fs.readdirSync(path.join(on.app, 'versions')).sort()).toEqual(on.recorded().versions.sort());
-      on.remove();
-      return code === 0;
-    }
 
-    const AT_ONCE = 12;
-    for (const from of [null, '1.0.0', '1.1.0']) {
+      const AT_ONCE = 12;
       for (let step = 1, finished = false; !finished; step += AT_ONCE) {
-        const steps = Array.from({ length: AT_ONCE }, (_, i) => finishesAt(step + i, from));
-        finished = (await Promise.all(steps)).includes(true);
+        finished = (await Promise.all(Array.from({ length: AT_ONCE }, (_, i) => finishesAt(step + i)))).includes(true);
         expect(step).toBeLessThan(200);
       }
-    }
-    await older.close();
-  }, 60_000);
+      await older.close();
+    },
+    120_000,
+  );
 
   test('offers to put the command on PATH in bash, zsh and fish, and takes it out again', async () => {
     const shells = [
@@ -735,7 +743,10 @@ describe.skipIf(process.platform !== 'linux' || process.arch !== 'x64')('the ins
       expect(added).not.toBe(mine);
 
       for (const [name, file] of Object.entries(real))
-        on.fake(name, `echo >>"$STEPS"; [ "$(wc -l <"$STEPS")" -ne "$KILL_AT" ] || kill -9 0; exec ${file} "$@"`);
+        on.fake(
+          name,
+          `[ "$KILL_AT" = 0 ] || { echo >>"$STEPS"; [ "$(wc -l <"$STEPS")" -ne "$KILL_AT" ] || kill -9 0; }; exec ${file} "$@"`,
+        );
       const env = { STEPS: path.join(on.root, 'steps'), KILL_AT: String(step) };
       const args = ['--uninstall'];
       const { code } = await on.run({ args, answers: ['y'], env });

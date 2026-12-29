@@ -1,15 +1,20 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { JSDOM } from 'jsdom';
+import type { JSDOM } from 'jsdom';
 import { expect, test } from 'vitest';
+
+/** The one this environment runs in. Its package can't be imported here in every Node the tests run on. */
+const Page = (globalThis as unknown as { jsdom: JSDOM }).jsdom.constructor as typeof JSDOM;
 
 const site = (file: string) => fs.readFileSync(path.resolve(__dirname, '../../../website/src', file), 'utf8');
 
 /** The docs' first page, as far as its markup, styles and inline scripts go. */
 function docs(hash = '', { scripts = true, os = 'mac' } = {}): Document {
-  const markup = site('pages/docs/index.astro').replace(/^---[^]*?---/, '');
+  const markup = site('pages/docs/index.astro')
+    .replace(/^---[^]*?---/, '')
+    .replace(/<script>[^]*?<\/script>/g, '');
   const styles = site('styles/pages/docs-index.css');
-  const { window } = new JSDOM(`<html data-os="${os}"><style>${styles}</style><body>${markup}`, {
+  const { window } = new Page(`<html data-os="${os}"><style>${styles}</style><body>${markup}`, {
     url: `https://ouijit.com/docs/${hash}`,
     runScripts: scripts ? 'dangerously' : undefined,
   });
