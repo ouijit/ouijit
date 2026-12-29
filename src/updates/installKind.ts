@@ -1,13 +1,14 @@
 /** How this copy of the app got onto a Linux computer, which decides how it updates. */
 
 import { execFile } from 'node:child_process';
+import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { promisify } from 'node:util';
 import type { UpdateAction } from '../types';
 import { isPrerelease } from '../utils/semver';
 import type { Release } from './installer';
-import { executableOf, recordedNames } from './record';
+import { executableOf, recordFile, recordedNames } from './record';
 
 const execFileAsync = promisify(execFile);
 
@@ -22,6 +23,17 @@ export function managedRoot(executable: string): string | null {
   const root = path.dirname(path.dirname(folder));
   const name = path.basename(folder);
   return recordedNames(root, 'versions').includes(name) && executable === executableOf(root, name) ? root : null;
+}
+
+/**
+ * Whether `executable` is in an install the script made but is not to be run:
+ * its record is damaged or does not list it, so the locks and versions there
+ * can't be relied on.
+ */
+export function isInDamagedInstall(executable: string): boolean {
+  const versions = path.dirname(path.dirname(executable));
+  if (path.basename(versions) !== 'versions' || managedRoot(executable)) return false;
+  return !!fs.lstatSync(recordFile(path.dirname(versions)), { throwIfNoEntry: false });
 }
 
 /**

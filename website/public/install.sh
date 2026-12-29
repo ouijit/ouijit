@@ -158,7 +158,8 @@ set_profile() {
 # names in remove_everything.
 #
 #   versions      folders in versions/. One with no .checked in it was never finished.
-#   staging       folders in ROOT for the time of one install or update
+#   staging       "<marker>  <name>", folders in ROOT for the time of one install or update. One without its marker in it
+#                 is another's.
 #   temporary     files that are about to replace one outside ROOT
 #   folders       folders this made, deleted once they are empty
 #   files         "<fingerprint>  <path>", which is no longer this script's once its contents have another fingerprint
@@ -172,7 +173,7 @@ entry_pattern() {
   startup="/(\\.bashrc|\\.zshrc|$SLUG\\.fish)"
   case $1 in
     versions) say '[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?(\+[0-9]+)?' ;;
-    staging) say '\.staging-[0-9A-Za-z]+' ;;
+    staging) say '[0-9a-f]{32}  \.staging-[0-9A-Za-z]+' ;;
     temporary) say "$path\\.$SLUG-[0-9A-Za-z]{6}" ;;
     folders) say "$path" ;;
     files) say "[0-9a-f]{64}  ($path)?(/applications/$SLUG\\.desktop|/icons/hicolor/512x512/apps/$SLUG\\.png|/\\.local/bin/$SLUG|$startup)" ;;
@@ -216,7 +217,7 @@ find_replaced() {
   done
   ! is_other link "$CURRENT" || { say current && return 0; }
   ! is_other folder "$VERSIONS" || { say versions && return 0; }
-  recorded staging | while read -r name; do ! is_other folder "$REAL_ROOT/$name" || say "$name"; done
+  recorded staging | while read -r _ name; do ! is_other folder "$REAL_ROOT/$name" || say "$name"; done
   recorded versions | while read -r name; do ! is_other folder "$VERSIONS/$name" || say "versions/$name"; done
 }
 
@@ -245,11 +246,33 @@ is_ours() {
 # Once changes are under way.
 still_ours() { has_record && [ -z "$RECORD_PROBLEM" ]; }
 
+# Ends the script over an install.json.new that a run which was cut off did not leave: .lock has the fingerprint of the
+# last one that was going to be written.
+check_leftover() {
+  if is_free "$RECORD.new"; then return 0; fi
+  if ! is_other file "$RECORD.new" && [ "$(fingerprint "$RECORD.new")" = "$(cat "$REAL_ROOT/.lock")" ]; then return 0; fi
+  die_over_leftover
+}
+
+die_over_leftover() {
+  die "$RECORD.new is in the way, and this script can't tell that it wrote it. Move it away, then run this again."
+}
+
 # write_record <record_with's arguments>, in one step and through no symlink
 write_record() {
-  ! is_other file "$RECORD.new" || return 1
-  [ ! -e "$RECORD.new" ] || rm -f "$RECORD.new"
-  (set -C && record_with "$@" >"$RECORD.new") && mv -fT "$RECORD.new" "$RECORD"
+  # Whole before the file is there, so that a run cut off leaves all of it or none.
+  written=$(record_with "$@") || return 1
+  if [ -n "$LOCKED" ]; then
+    check_leftover
+    rm -f "$RECORD.new"
+    say "$written" | sha256sum | cut -d' ' -f1 >"$REAL_ROOT/.lock" || return 1
+  fi
+  (set -C && : >"$RECORD.new") || return 1
+  if ! say "$written" >"$RECORD.new"; then
+    rm -f "$RECORD.new"
+    return 1
+  fi
+  mv -fT "$RECORD.new" "$RECORD"
 }
 
 set_list() {
@@ -261,11 +284,24 @@ remember() { is_recorded "$1" "$2" || set_list "$1" "$(recorded "$1")$NEWLINE$2"
 
 forget() { set_list "$1" "$(recorded "$1" | grep -vxF -- "$2")"; }
 
-# delete_folder <versions or staging> <name>
-delete_folder() {
+delete_version() {
   # Again, right before it.
   still_ours || die "${RECORD_PROBLEM:-$RECORD is gone.}"
-  if [ "$1" = versions ]; then rm -rf "${VERSIONS:?}/$2"; else rm -rf "${REAL_ROOT:?}/$2"; fi
+  rm -rf "${VERSIONS:?}/$1"
+}
+
+# delete_staging <marker> <name>
+delete_staging() {
+  still_ours || die "${RECORD_PROBLEM:-$RECORD is gone.}"
+  folder="${REAL_ROOT:?}/$2"
+  if is_free "$folder"; then return 0; fi
+  if [ -L "$folder/.marker" ] || [ ! -f "$folder/.marker" ] || [ "$(cat "$folder/.marker")" != "$1" ]; then
+    say "Left $folder as it is: it may not be this script's."
+    return 0
+  fi
+  # The marker last, for the next run to know the rest by if this one is cut off.
+  find "$folder" -mindepth 1 -maxdepth 1 ! -name .marker -exec rm -rf {} +
+  rm -rf "$folder"
 }
 
 # ── What is installed ─────────────────────────────────────────────────
@@ -432,18 +468,30 @@ check_data_folder() {
   die "$PRODUCT_NAME would keep its data in $USER_DATA, and the app itself goes in $ROOT. Set XDG_CONFIG_HOME to another folder, then run this again."
 }
 
-# Whether all there is in ROOT is a first record that was cut off before it was put in place.
-is_unfinished() {
-  [ "$1" = install.json.new ] && ! is_other file "$RECORD.new" || return 1
-  written=$(cat "$RECORD.new") start=$(record_with '' '' | head -n 3)
-  case $written in "$start"*) return 0 ;; esac
-  case $start in "$written"*) return 0 ;; *) return 1 ;; esac
+# Whether install.json.new is, to the letter, a first record for this folder, from a run that was cut off before it was
+# put in place. With one for each number of folders above it that could have been made.
+is_first_record() {
+  ! is_other file "$RECORD.new" || return 1
+  written=$(cat "$RECORD.new") folders='' dir=$REAL_ROOT
+  until [ "$written" = "$(record_with folders "$folders")" ]; do
+    [ "$dir" != / ] || return 1
+    folders="$folders$NEWLINE$dir"
+    dir=$(dirname "$dir")
+  done
 }
 
 check_root_folder() {
   if is_ours; then return 0; fi
   if is_free "$ROOT"; then return 0; fi
-  if inside=$(ls -A "$REAL_ROOT/" 2>/dev/null) && [ -d "$REAL_ROOT" ] && { [ -z "$inside" ] || is_unfinished "$inside"; }; then return 0; fi
+  if inside=$(ls -A "$REAL_ROOT/" 2>/dev/null) && [ -d "$REAL_ROOT" ]; then
+    case $inside in
+      '') return 0 ;;
+      install.json.new)
+        is_first_record || die_over_leftover
+        return 0
+        ;;
+    esac
+  fi
   die "$ROOT already exists and this script did not make it. Move it away, then run this again."
 }
 
@@ -668,10 +716,10 @@ switch_version() {
 # Deletes what an install or update that was cut off left, going by the record.
 clear_leftovers() {
   in_current=$(current_folder)
-  recorded staging | while read -r name; do
+  recorded staging | while read -r marker name; do
     [ "$REAL_ROOT/$name" != "$STAGING" ] || continue
-    delete_folder staging "$name"
-    forget staging "$name"
+    delete_staging "$marker" "$name"
+    forget staging "$marker  $name"
   done
   recorded temporary | while read -r file; do
     if is_own_temporary "$file"; then rm -f "$file"
@@ -680,15 +728,17 @@ clear_leftovers() {
   done
   recorded versions | while read -r name; do
     if [ "$name" = "$in_current" ] || is_checked "$name" || is_in_use "$name"; then continue; fi
-    delete_folder versions "$name"
+    delete_version "$name"
     forget versions "$name"
   done
 }
 
 make_staging() {
   STAGING=$(mktemp -u "$REAL_ROOT/.staging-XXXXXX")
-  remember staging "${STAGING##*/}"
+  marker=$(head -c 32 /dev/urandom | sha256sum | cut -c1-32)
+  remember staging "$marker  ${STAGING##*/}"
   mkdir "$STAGING"
+  say "$marker" >"$STAGING/.marker"
 }
 
 # Makes a folder, and those above it, that uninstalling deletes again once they are empty.
@@ -871,12 +921,12 @@ remove_everything() {
   clear_leftovers
   target=$(readlink "$CURRENT" 2>/dev/null) || target=''
   recorded versions | while read -r name; do
-    delete_folder versions "$name"
+    delete_version "$name"
     [ "$target" != "versions/$name" ] || rm -f "$CURRENT"
   done
   still_ours || die "${RECORD_PROBLEM:-$RECORD is gone.}"
   folders=$(own_folders)
-  rm -f "$CURRENT.new" "$REAL_ROOT/.starting" "$REAL_ROOT/.open" "$RECORD.new" "$REAL_ROOT/.lock" "$RECORD"
+  rm -f "$CURRENT.new" "$REAL_ROOT/.starting" "$REAL_ROOT/.open" "$REAL_ROOT/.lock" "$RECORD"
   LOCKED=''
   say "$folders" | while read -r dir; do
     [ -z "$dir" ] || rmdir "$dir" 2>/dev/null || true
@@ -905,12 +955,15 @@ claim_root() {
     # Again, since questions have been asked meanwhile.
     check_root_folder
     if ! is_ours; then
-      write_record folders "$folders" || die "$ROOT could not be used."
+      # check_root_folder has looked at it.
+      if is_free "$RECORD.new"; then write_record folders "$folders"; else mv -T "$RECORD.new" "$RECORD"; fi ||
+        die "$ROOT could not be used."
       FRESH=1
     fi
     exec 7<&-
   fi
   [ -n "$LOCKED" ] || lock
+  check_leftover
   clear_leftovers
 }
 
@@ -974,6 +1027,7 @@ uninstall() {
   refuse_while_open "is open"
   has_terminal || die "there is no terminal to confirm in. Nothing was removed."
   lock
+  check_leftover
   copies=$(copies_elsewhere)
   sessions=$(server_sessions)
 
@@ -1021,7 +1075,7 @@ uninstall() {
   elif [ -n "$LEFT_SERVER" ] && [ -n "$(server_programs)" ]; then
     say "Terminals are still running from $SERVER_INSTALL. They were left, since the background server they belong to is not running and could not be asked whether they are in use."
   elif [ -n "$LEFT_SERVER" ]; then
-    say "Left its background server, which is not running, in $SERVER_INSTALL."
+    say "Left the background server's own files in $SERVER_INSTALL, since it is not running and could not say that nothing else uses them. If you have no other copy of $PRODUCT_NAME, you can delete that folder."
   fi
   say "Its data is still in $USER_DATA, and the worktrees of your tasks in $HOME/$PRODUCT_NAME."
   if [ -f "$PROFILE" ]; then

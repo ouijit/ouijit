@@ -451,6 +451,30 @@ describe.skipIf(process.platform !== 'linux' || process.arch !== 'x64')('a copy 
     thisWindow()!.close();
   });
 
+  it('does not start from a damaged install, and does where there is no record at all', () => {
+    const file = path.join(root, 'install.json');
+    const lock = path.join(root, '.starting');
+    const relaunch = vi.fn();
+    const whole = fs.readFileSync(file, 'utf8');
+    for (const text of ['', '{"schema": 1, "app": "ouijit"}', whole.replace('1.0.0', '0.9.0')]) {
+      fs.writeFileSync(file, text);
+      expect(openRightVersion(relaunch), text).toBe('damaged');
+    }
+    fs.writeFileSync(file, whole);
+    for (const name of ['.starting', '.open']) {
+      fs.symlinkSync('install.json', path.join(root, name));
+      expect(openRightVersion(relaunch), name).toBe('damaged');
+      fs.rmSync(path.join(root, name));
+    }
+    fs.rmSync(file);
+    fs.symlinkSync('gone', file);
+    expect(openRightVersion(relaunch)).toBe('damaged');
+    fs.rmSync(file);
+    expect(openRightVersion(relaunch)).toBe('start');
+    expect(fs.existsSync(lock)).toBe(false);
+    expect(relaunch).not.toHaveBeenCalled();
+  });
+
   it('opens the newest version in place of an older one, and does not go on doing so', () => {
     ready('1.0.1');
     const relaunch = vi.fn();

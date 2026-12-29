@@ -74,15 +74,17 @@ else {
   const opened = openRightVersion((execPath, args) => app.relaunch({ execPath, args }));
   if (opened === 'start') startApp();
   else if (opened === 'reopened') app.exit(0);
-  else refuseToStart();
+  else
+    refuseToStart(
+      opened === 'damaged'
+        ? `The install that ${process.execPath} is in is damaged or has been changed. Run the install command from https://ouijit.com again: it says what is wrong and how to fix it.`
+        : 'It is being updated, restarted or uninstalled in another window. Try again once that is done.',
+    );
 }
 
-function refuseToStart(): void {
+function refuseToStart(reason: string): void {
   void app.whenReady().then(() => {
-    dialog.showErrorBox(
-      'Ouijit did not open',
-      'It is being updated, restarted or uninstalled in another window. Try again once that is done.',
-    );
+    dialog.showErrorBox('Ouijit did not open', reason);
     app.exit(1);
   });
 }

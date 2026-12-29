@@ -192,12 +192,8 @@ async function retireLocal(userData: string, resources: string): Promise<boolean
     while (isAlive(connection.hello.pid) && Date.now() < deadline) await new Promise((done) => setTimeout(done, 100));
     return true;
   }
-  if (!fs.existsSync(dir)) return true;
-  // None answered, so with anything still running there is nothing to say whose it is.
-  if ((await usersOf(dir)).length || !areGone(owners(userData).filter((owner) => owner !== resources))) return false;
-  fs.rmSync(dir, { recursive: true, force: true });
-  fs.rmSync(ownerFile(userData), { force: true });
-  return true;
+  // None answered, and another app may be about to start one from there.
+  return !fs.existsSync(dir);
 }
 
 function isAlive(pid: number): boolean {

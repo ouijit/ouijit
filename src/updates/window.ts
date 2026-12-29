@@ -15,7 +15,7 @@ import * as path from 'node:path';
 import { getLogger } from '../logger';
 import { describeError } from '../utils/describeError';
 import { compareVersions } from '../utils/semver';
-import { managedRoot } from './installKind';
+import { isInDamagedInstall, managedRoot } from './installKind';
 import { LockFile, canRun, currentFolder, executableOf, isChecked, recordedNames } from './record';
 
 const DECIDE_SECONDS = 20;
@@ -119,14 +119,14 @@ export function thisWindow(): InstallWindow | null {
 
 /**
  * Whether this process is the one to start: it may have opened another version
- * in its place, or have to be `refused`, with its locks not to be had.
+ * in its place, or be `refused`, with its locks not to be had, or `damaged`.
  */
 export function openRightVersion(
   relaunch: (executable: string, args: string[]) => void,
   waitSeconds?: number,
-): 'start' | 'reopened' | 'refused' {
+): 'start' | 'reopened' | 'refused' | 'damaged' {
   const window = thisWindow();
-  if (!window) return 'start';
+  if (!window) return isInDamagedInstall(process.execPath) ? 'damaged' : 'start';
   try {
     const executable = window.instead(waitSeconds);
     const args = process.argv.slice(1);

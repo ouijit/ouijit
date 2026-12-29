@@ -452,7 +452,7 @@ describe.skipIf(process.platform !== 'linux' || process.arch !== 'x64')('the ins
   test('an install that ran out of power while it unpacked does not count against the free space of the next', async () => {
     computer.fake('tar', 'kill -9 0');
     expect((await computer.run()).code).not.toBe(0);
-    const [abandoned] = computer.recorded().staging;
+    const abandoned = computer.recorded().staging[0].split('  ')[1];
     expect(fs.existsSync(path.join(computer.app, abandoned))).toBe(true);
     fs.rmSync(path.join(computer.bin, 'tar'));
     computer.fake(
@@ -600,8 +600,8 @@ describe.skipIf(process.platform !== 'linux' || process.arch !== 'x64')('the ins
     const notes = path.join(precious, 'notes');
     const cases: [name: string, spoil: () => void, says: RegExp][] = [
       ['a temporary file that is not one', write(changed({ temporary: [notes] })), /damaged/],
-      ['staging that is versions/', write(changed({ staging: ['versions'] })), /damaged/],
-      ['staging that is elsewhere', write(changed({ staging: ['../../../precious'] })), /damaged/],
+      ['staging that is versions/', write(changed({ staging: [`${'a'.repeat(32)}  versions`] })), /damaged/],
+      ['staging that is elsewhere', write(changed({ staging: [`${'a'.repeat(32)}  ../../../precious`] })), /damaged/],
       ['a version that is elsewhere', write(changed({ versions: ['1.0.0', '../../../../precious'] })), /damaged/],
       ['a file from elsewhere', write(changed({ files: [`${'a'.repeat(64)}  ${notes}`] })), /damaged/],
       ['another list', write(changed({ more: [] })), /damaged/],
@@ -669,6 +669,62 @@ describe.skipIf(process.platform !== 'linux' || process.arch !== 'x64')('the ins
     expect((await computer.run({ args: ['--uninstall'], answers: ['y'] })).code).toBe(0);
     expect(fs.readFileSync(beside, 'utf8')).toBe('theirs');
     expect([notes, ours, empty].map((file) => fs.existsSync(file))).toEqual([true, false, true]);
+  });
+
+  test('deletes a staging folder only with its marker in it, whatever the record says', async () => {
+    computer.fake('tar', 'kill -9 0');
+    await computer.run();
+    fs.rmSync(path.join(computer.bin, 'tar'));
+    const [entry] = computer.recorded().staging;
+    const [marker, name] = entry.split('  ');
+    const staging = path.join(computer.app, name);
+    const reused = { 'no marker': null, 'another marker': 'b'.repeat(32), 'a linked marker': 'link' };
+    const file = path.join(computer.app, 'install.json');
+    const stale = fs.readFileSync(file, 'utf8');
+    for (const [what, inside] of Object.entries(reused)) {
+      fs.rmSync(staging, { recursive: true, force: true });
+      fs.mkdirSync(staging);
+      fs.writeFileSync(path.join(staging, 'photos'), 'theirs');
+      if (inside === 'link') {
+        fs.writeFileSync(path.join(computer.home, 'marker'), marker);
+        fs.symlinkSync(path.join(computer.home, 'marker'), path.join(staging, '.marker'));
+      } else if (inside) fs.writeFileSync(path.join(staging, '.marker'), inside);
+      fs.writeFileSync(file, stale);
+      const { code, output } = await computer.run();
+      expect(output, what).toContain(`Left ${staging} as it is`);
+      expect(code, what).toBe(0);
+      expect(fs.readFileSync(path.join(staging, 'photos'), 'utf8'), what).toBe('theirs');
+    }
+  });
+
+  test('leaves an install.json.new it cannot tell is its own, and takes up a first record that was not put in place', async () => {
+    computer.fake('mv', 'kill -9 0');
+    await computer.run();
+    fs.rmSync(path.join(computer.bin, 'mv'));
+    expect(fs.readdirSync(computer.app)).toEqual(['install.json.new']);
+    const scratch = path.join(computer.app, 'install.json.new');
+    const first = fs.readFileSync(scratch, 'utf8');
+    const saved = first.replace('"versions": [', '"versions": [\n    "0.9.0"');
+    const refuses = async (runs: { args?: string[]; answers?: string[] }[]) => {
+      for (const theirs of ['', '{', saved, first.replaceAll(computer.home, '/home/other')]) {
+        fs.writeFileSync(scratch, theirs);
+        const before = contents(computer.home);
+        for (const run of runs) {
+          const { code, output } = await computer.run(run);
+          expect(output, theirs).toContain(`${scratch} is in the way`);
+          expect(code, theirs).toBe(1);
+          expect(contents(computer.home), theirs).toEqual(before);
+        }
+      }
+      fs.rmSync(scratch);
+    };
+    await refuses([{}]);
+    fs.writeFileSync(scratch, first);
+    expect((await computer.run()).code).toBe(0);
+    expect(computer.recorded().folders).toContain(path.join(computer.home, '.local'));
+    await refuses([{}, { args: ['--uninstall'], answers: [] }]);
+    expect((await computer.run({ args: ['--uninstall'], answers: ['y'] })).code).toBe(0);
+    expect(contents(computer.home)).toEqual({});
   });
 
   test('a first record is whole or not there, and one that was cut off does not stop the next install', async () => {
@@ -921,10 +977,12 @@ describe.skipIf(process.platform !== 'linux' || process.arch !== 'x64')('the ins
     for (const [program, says] of [
       ['node/bin/node', /Uninstalled Ouijit.*background server was left running/s],
       ['bin/ouijit-holder', /Uninstalled Ouijit.*Terminals are still running/s],
+      [null, /Uninstalled Ouijit.*Left the background server's own files/s],
     ] as const) {
       const on = newComputer();
       await on.run();
-      on.openServer(program);
+      if (program) on.openServer(program);
+      else fs.mkdirSync(path.join(on.server, '1.0.0'), { recursive: true });
       const database = path.join(on.home, '.config/ouijit/ouijit.db');
       fs.writeFileSync(database, 'projects');
       fs.writeFileSync(path.join(on.app, 'current/broken'), '');
@@ -932,7 +990,8 @@ describe.skipIf(process.platform !== 'linux' || process.arch !== 'x64')('the ins
       const { code, output } = await on.run({ args: ['--uninstall'], answers: ['y'] });
       expect(output).toMatch(says);
       expect(code).toBe(0);
-      expect(await usersOf(on.server)).toHaveLength(1);
+      expect(await usersOf(on.server)).toHaveLength(program ? 1 : 0);
+      expect(fs.existsSync(path.join(on.server, '1.0.0'))).toBe(true);
       expect(fs.existsSync(on.app)).toBe(false);
       expect(fs.readFileSync(database, 'utf8')).toBe('projects');
     }

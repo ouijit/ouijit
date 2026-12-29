@@ -8,7 +8,7 @@
  */
 
 import { execFile } from 'node:child_process';
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { Readable } from 'node:stream';
@@ -26,9 +26,11 @@ import {
   forget,
   installLock,
   isChecked,
+  makeStaging,
   markChecked,
   recordedNames,
   remember,
+  removeStaging,
   versionFolder,
 } from './record';
 import type { InstallWindow } from './window';
@@ -37,7 +39,6 @@ const execFileAsync = promisify(execFile);
 const linuxLog = getLogger().scope('updater:linux');
 
 const ARCHIVE = assetName(IDENTITY, 'linux', process.arch, 'tar.xz');
-const STAGING = '.staging-';
 const START_CHECK_MS = 30_000;
 /** A download that receives nothing for this long has failed. */
 const STALLED_MS = 60_000;
@@ -172,20 +173,15 @@ export function linuxInstaller(options: LinuxInstallOptions, events: InstallerEv
     if (name === currentFolder(root) || name === window.folder) return;
     if ((await usersOf(versionFolder(root, name))).length) return;
     linuxLog.info('removing a version', { name });
-    await remove('versions', name);
-  }
-
-  async function remove(list: 'versions' | 'staging', name: string): Promise<void> {
-    // Read again for each one, as what is there can have been replaced meanwhile.
-    if (!recordedNames(root, list).includes(name)) return;
-    const folder = list === 'versions' ? versionFolder(root, name) : path.join(root, name);
-    await fs.promises.rm(folder, { recursive: true, force: true });
-    forget(root, list, name);
+    // Read again, as what is there can have been replaced meanwhile.
+    if (!recordedNames(root, 'versions').includes(name)) return;
+    await fs.promises.rm(versionFolder(root, name), { recursive: true, force: true });
+    forget(root, 'versions', name);
   }
 
   /** What an install or update that was cut off left, going by the record. With the lock. */
   async function clearLeftovers(): Promise<void> {
-    for (const name of recordedNames(root, 'staging')) await remove('staging', name);
+    for (const folder of await removeStaging(root)) linuxLog.warn('left a folder without its marker', { folder });
     for (const name of recordedNames(root, 'versions')) if (!isChecked(root, name)) await removeUnused(name);
   }
 
@@ -208,10 +204,7 @@ export function linuxInstaller(options: LinuxInstallOptions, events: InstallerEv
     if (bavail * bsize < need) throw new UpdateError(`it needs ${Math.ceil(need / 1e6)} MB free in ${root}`, true);
 
     await clearLeftovers();
-    const name = `${STAGING}${randomBytes(6).toString('hex')}`;
-    const staging = path.join(root, name);
-    remember(root, 'staging', name);
-    fs.mkdirSync(staging);
+    const staging = makeStaging(root);
     try {
       const archive = path.join(staging, ARCHIVE);
       await downloadArchive(asset('tar.xz'), manifest, archive, control);

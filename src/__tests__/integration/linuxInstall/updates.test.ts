@@ -1,4 +1,5 @@
 import { spawn, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -6,7 +7,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi 
 import type { Outcome, Release } from '../../../updates/installer';
 import { installKind, ownerResources } from '../../../updates/installKind';
 import { linuxInstaller } from '../../../updates/linux';
-import { LockFile, remember } from '../../../updates/record';
+import { LockFile, makeStaging, remember } from '../../../updates/record';
 import { InstallWindow } from '../../../updates/window';
 import { shutDown, startOuid } from '../ouid/ouidProcess';
 import { Computer, contents, INSTALL } from './computer';
@@ -122,7 +123,8 @@ describe.skipIf(process.platform !== 'linux' || process.arch !== 'x64')('updates
 
   test('leaves the installed version when an update is damaged, does not start, does not fit, or never arrives', async () => {
     const window = openWindow();
-    const asItIs = () => ({ ...contents(computer.app), 'install.json': computer.recorded() });
+    // The lock has the fingerprint of the record as it was last written, by the script or the app.
+    const asItIs = () => ({ ...contents(computer.app), '.lock': null, 'install.json': computer.recorded() });
     const before = asItIs();
     async function fails(release: Release, reason: RegExp | undefined, again: boolean, request?: typeof fetch) {
       const { installer, events } = open({ window, request });
@@ -306,7 +308,11 @@ describe.skipIf(process.platform !== 'linux' || process.arch !== 'x64')('updates
     const fails = async (version: string) =>
       expect(await installer.download({ release: publish(version) })).toMatchObject({ kind: 'error' });
 
-    for (const lists of [{ staging: ['versions'] }, { temporary: [notes] }, { versions: undefined }]) {
+    for (const lists of [
+      { staging: [`${'a'.repeat(32)}  versions`] },
+      { temporary: [notes] },
+      { versions: undefined },
+    ]) {
       fs.writeFileSync(file, JSON.stringify({ ...record, ...lists }));
       const before = contents(computer.home);
       await installer.removeOldVersions();
@@ -319,6 +325,23 @@ describe.skipIf(process.platform !== 'linux' || process.arch !== 'x64')('updates
     await fails('1.1.0');
     expect(fs.readFileSync(notes, 'utf8')).toBe('notes');
     fs.rmSync(`${file}.new`);
+
+    for (const theirs of ['{', whole.replace('1.0.0', '0.9.0')]) {
+      fs.writeFileSync(`${file}.new`, theirs);
+      await fails('1.1.0');
+      expect(fs.readFileSync(`${file}.new`, 'utf8')).toBe(theirs);
+      expect(fs.readFileSync(file, 'utf8')).toBe(whole);
+    }
+    // Its own, from an update that was cut off.
+    const lock = path.join(computer.app, '.lock');
+    fs.writeFileSync(
+      lock,
+      createHash('sha256')
+        .update(fs.readFileSync(`${file}.new`))
+        .digest('hex'),
+    );
+    remember(computer.app, 'versions', '1.0.0');
+    expect(fs.existsSync(`${file}.new`)).toBe(false);
 
     // Unfinished, by the record, and so to be deleted.
     remember(computer.app, 'versions', '0.9.0');
@@ -341,16 +364,23 @@ describe.skipIf(process.platform !== 'linux' || process.arch !== 'x64')('updates
     const { installer } = open();
     await installer.download({ release: publish('1.3.0') });
     remember(computer.app, 'versions', '1.4.0');
-    remember(computer.app, 'staging', '.staging-left');
+    const staging = makeStaging(computer.app);
+    fs.mkdirSync(path.join(staging, 'app'));
+    // One the user has used the name of since.
+    const reused = makeStaging(computer.app);
+    fs.rmSync(path.join(reused, '.marker'));
+    fs.writeFileSync(path.join(reused, 'photos'), 'theirs');
     // Not on the record, so not the app's.
     const theirs = ['versions/0.1.0', '.staging-theirs'];
-    for (const dir of ['versions/1.4.0', '.staging-left', ...theirs]) fs.mkdirSync(path.join(computer.app, dir));
+    for (const dir of ['versions/1.4.0', ...theirs]) fs.mkdirSync(path.join(computer.app, dir));
     // The version in use, damaged.
     fs.rmSync(path.join(versions, '1.2.0/.checked'));
 
     await installer.removeOldVersions();
     expect(onDisk()).toEqual(['0.1.0', '1.0.0', '1.2.0', '1.3.0']);
-    expect(fs.existsSync(path.join(computer.app, '.staging-left'))).toBe(false);
+    expect(fs.existsSync(staging)).toBe(false);
+    expect(fs.readFileSync(path.join(reused, 'photos'), 'utf8')).toBe('theirs');
+    expect(computer.recorded().staging).toEqual([]);
     for (const dir of theirs) expect(fs.existsSync(path.join(computer.app, dir))).toBe(true);
 
     computer.quitAll();

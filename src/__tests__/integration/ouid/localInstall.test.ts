@@ -172,13 +172,9 @@ describe('local ouid install', () => {
 
       // Stopped, with nobody to ask.
       await install();
-      fs.mkdirSync(path.join(other, 'ouid'), { recursive: true });
-      fs.writeFileSync(path.join(userData, 'ouid/owner'), `${mine}\n${other}\n`);
+      const files = fs.readdirSync(installed);
       expect(await uninstallLocal(userData, mine)).toBe(false);
-      expect(fs.existsSync(installed)).toBe(true);
-      fs.rmSync(other, { recursive: true });
-      expect(await uninstallLocal(userData, mine)).toBe(true);
-      expect(fs.existsSync(installed)).toBe(false);
+      expect(fs.readdirSync(installed)).toEqual(files);
     },
     60_000,
   );
