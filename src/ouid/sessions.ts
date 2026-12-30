@@ -5,11 +5,12 @@ import { chatHost } from '../chat/host';
 import { stillWorking } from '../chat/model';
 import { getHookStatus } from '../hookStatus';
 import { getLogger } from '../logger';
-import { isProjectRegistered } from '../db';
+import { getChatRepo, isProjectRegistered, taskExists } from '../db';
 import { homeChatDir } from '../chat/homeChatDir';
+import { typedPush } from '../ipc/helpers';
 import { getActiveSessions, getPtyPid, isPtyActive, killPty } from '../ptyManager';
 import { connectedMachines, remotePath } from './machines';
-import type { MachineSessions } from '../types';
+import type { ActiveSession, MachineSessions } from '../types';
 
 const execFileAsync = promisify(execFile);
 const sessionsLog = getLogger().scope('ouid:sessions');
@@ -66,15 +67,45 @@ export function projectGone(projectPath: string): boolean {
   return !isProjectRegistered(projectPath);
 }
 
-/** End the terminals and chats on this machine whose project `matches`. */
-export async function endProjectSessions(matches: (projectPath: string) => boolean): Promise<void> {
-  const ptys = getActiveSessions().filter((session) => matches(session.projectPath));
-  const chats = cardChats().filter((info) => matches(info.projectPath));
-  chatHost.forgetOpeners(matches);
+type OnTask = { projectPath: string; taskId?: number | null };
+
+function taskGone({ projectPath, taskId }: OnTask): boolean {
+  return taskId != null && !taskExists(projectPath, taskId);
+}
+
+/** A script's terminal names the card it runs beside, not that card's task. Its chat may not have started again yet. */
+function taskOf(session: ActiveSession, active: ActiveSession[]): OnTask {
+  const { parentPtyId, projectPath } = session;
+  if (!parentPtyId) return session;
+  const terminal = active.find(({ ptyId }) => ptyId === parentPtyId);
+  return terminal ?? { projectPath, taskId: getChatRepo().get(parentPtyId)?.task_id };
+}
+
+/** End the terminals and chats on this machine that `matches`, with the scripts beside them. */
+async function endSessions(matches: (session: OnTask) => boolean): Promise<void> {
+  const active = getActiveSessions();
+  const ptys = active.filter((session) => matches(taskOf(session, active)));
+  const chats = cardChats().filter(matches);
   if (!ptys.length && !chats.length) return;
-  sessionsLog.info('ending sessions of a removed project', { terminals: ptys.length, chats: chats.length });
+  sessionsLog.info('ending sessions whose task or project is gone', { terminals: ptys.length, chats: chats.length });
   for (const { ptyId } of ptys) killPty(ptyId);
   await Promise.all(chats.map(({ id }) => endChat(id)));
+}
+
+export async function endProjectSessions(projectPath: string): Promise<void> {
+  chatHost.forgetOpeners((path) => path === projectPath);
+  await endSessions((session) => session.projectPath === projectPath);
+  typedPush('work:gone', { projectPath });
+}
+
+export async function endTaskSessions(projectPath: string, taskNumber: number): Promise<void> {
+  await endSessions((session) => session.projectPath === projectPath && session.taskId === taskNumber);
+}
+
+/** End what still runs on a task or project that went away while ouid could not end it. */
+export async function endOrphanedSessions(): Promise<void> {
+  chatHost.forgetOpeners(projectGone);
+  await endSessions((session) => projectGone(session.projectPath) || taskGone(session));
 }
 
 async function endChat(id: string): Promise<void> {

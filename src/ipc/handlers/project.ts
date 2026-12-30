@@ -25,7 +25,7 @@ async function removeProjectWithCleanup(folderPath: string): Promise<void> {
   // In this order: a session still starting is refused once its task is gone, and
   // a chat writes its transcript as it stops.
   await removeProject(folderPath);
-  await endProjectSessions((projectPath) => projectPath === folderPath);
+  await endProjectSessions(folderPath);
   getChatRepo().deleteForProject(folderPath);
   void announce();
 }

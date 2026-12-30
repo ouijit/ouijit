@@ -33,6 +33,7 @@ import type {
   CliAskOp,
   CliAskResponse,
   DiffFoldChange,
+  WorkGone,
 } from './types';
 import type { CaptureNavigatePayload } from './capture/types';
 import type {
@@ -497,6 +498,7 @@ contextBridge.exposeInMainWorld('api', {
     callback: (payload: { project: string; action: string; resource: string; message?: string; ts: number }) => void,
   ) => typedListen('cli-change', callback),
 
+  onWorkGone: (callback: (gone: WorkGone) => void) => typedListen('work:gone', callback),
   onCliThemeChanged: (callback: () => void) => typedListen('cli:theme-changed', callback),
   onCliChatSettingsChanged: (callback: () => void) => typedListen('cli:chat-settings-changed', callback),
 

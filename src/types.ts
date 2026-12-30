@@ -406,6 +406,12 @@ export interface CliCaller {
   fromSandbox?: boolean;
 }
 
+/** A task that was trashed or deleted, or, with no number, a project that was removed. */
+export interface WorkGone {
+  projectPath: string;
+  taskNumber?: number;
+}
+
 export interface CliHookControl {
   hookMode?: CliHookMode;
   /** The one-off command when `hookMode` is `command`. */
@@ -932,6 +938,7 @@ export interface ElectronAPI {
   onCliChange(
     callback: (payload: { project: string; action: string; resource: string; message?: string; ts: number }) => void,
   ): () => void;
+  onWorkGone(callback: (gone: WorkGone) => void): () => void;
   /** Listen for a CLI theme mutation — re-read and re-apply theme settings */
   onCliThemeChanged(callback: () => void): () => void;
   onCliChatSettingsChanged(callback: () => void): () => void;

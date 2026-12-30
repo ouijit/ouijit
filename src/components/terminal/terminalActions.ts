@@ -387,6 +387,13 @@ export function closeProjectTerminals(projectPath: string): void {
   for (const ptyId of useTerminalStore.getState().terminalsByProject[projectPath] ?? []) closeProjectTerminal(ptyId);
 }
 
+export function closeTaskTerminals(projectPath: string, taskNumber: number): void {
+  const { terminalsByProject, displayStates } = useTerminalStore.getState();
+  for (const ptyId of terminalsByProject[projectPath] ?? []) {
+    if (displayStates[ptyId]?.taskId === taskNumber) closeProjectTerminal(ptyId);
+  }
+}
+
 // ── Reconnect to an orphaned PTY ─────────────────────────────────────
 
 /** A terminal that ended before ouid answered had its exit pushed before the answer, while nothing was listening. */

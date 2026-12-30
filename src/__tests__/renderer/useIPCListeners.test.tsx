@@ -1,7 +1,8 @@
 import { describe, test, expect, vi, beforeEach } from 'vitest';
-import { renderHook } from '@testing-library/react';
+import { act, render, renderHook, screen, waitFor } from '@testing-library/react';
 
 import { useIPCListeners } from '../../hooks/useIPCListeners';
+import { Sidebar } from '../../components/SidebarReact';
 import { useAppStore } from '../../stores/appStore';
 import { useProjectStore } from '../../stores/projectStore';
 import { useTerminalStore } from '../../stores/terminalStore';
@@ -100,6 +101,7 @@ interface ListenerStubs {
   launchFailedCb: LaunchFailedCb | null;
   terminalSandboxCb: TerminalSandboxCb | null;
   chatSettingsCb: (() => void) | null;
+  workGoneCb: Parameters<typeof window.api.onWorkGone>[0] | null;
 }
 
 /**
@@ -117,6 +119,7 @@ function installListenerStubs(): ListenerStubs {
     launchFailedCb: null,
     terminalSandboxCb: null,
     chatSettingsCb: null,
+    workGoneCb: null,
   };
   const api = window.api as unknown as Record<string, unknown>;
   api['onShellUnsupported'] = vi.fn(() => () => {});
@@ -132,6 +135,10 @@ function installListenerStubs(): ListenerStubs {
   api['onShowAbout'] = vi.fn(() => () => {});
   api['onCliChange'] = vi.fn((cb: CliChangeCb) => {
     stubs.cliChangeCb = cb;
+    return () => {};
+  });
+  api['onWorkGone'] = vi.fn((cb: ListenerStubs['workGoneCb']) => {
+    stubs.workGoneCb = cb;
     return () => {};
   });
   api['onCliThemeChanged'] = vi.fn(() => () => {});
@@ -480,6 +487,50 @@ describe('useIPCListeners — cli-change refreshes the resource that changed', (
     fire('scripts', '/proj/never-loaded');
     await flush();
     expect(window.api.scripts.getAll).not.toHaveBeenCalled();
+  });
+});
+
+describe('useIPCListeners — work that went away', () => {
+  test("a task or project gone from anywhere takes its ended terminals' and chats' rows with it, and no other's", async () => {
+    vi.clearAllMocks();
+    useTerminalStore.setState(useTerminalStore.getInitialState(), true);
+    const projects = [
+      { path: PROJECT, name: 'Alpha' },
+      { path: OTHER, name: 'Beta' },
+    ];
+    const kept = { ...makeTask(), taskNumber: 4, name: 'Keep me', worktreePath: '/wt/T-4', branch: 'keep-4' };
+    useAppStore.setState({ projects, viewByProject: {}, taskCacheByProject: { [PROJECT]: [makeTask(), kept] } });
+    const open = (path: string, id: string, taskId: number | null, chat = false) =>
+      useTerminalStore.getState().addTerminal(path, id, {
+        label: id,
+        taskId,
+        ...(chat ? { surface: 'chat' as const } : { exited: true }),
+      });
+    open(PROJECT, 'dead terminal', 9);
+    open(PROJECT, 'dead chat', 9, true);
+    open(PROJECT, 'live terminal', 4);
+    open(OTHER, 'beta shell', null);
+    const stubs = installListenerStubs();
+    renderHook(() => useIPCListeners());
+    render(<Sidebar onAddProject={() => {}} onCloneSelect={() => {}} />);
+    const sidebar = () => screen.getByLabelText('Sidebar').textContent;
+    expect(sidebar()).toContain('Wire X');
+
+    vi.mocked(window.api.task.getAll).mockResolvedValue([kept]);
+    await act(async () => stubs.workGoneCb?.({ projectPath: PROJECT, taskNumber: 9 }));
+    await waitFor(() => expect(sidebar()).not.toMatch(/Wire X|T-9|dead/));
+    expect(sidebar()).toContain('Keep me');
+    expect(useTerminalStore.getState().order.sort()).toEqual(['beta shell', 'live terminal']);
+
+    // Deleted from the trash later, it is on no board here to read again.
+    vi.mocked(window.api.task.getAll).mockClear();
+    await act(async () => stubs.workGoneCb?.({ projectPath: PROJECT, taskNumber: 9 }));
+    expect(window.api.task.getAll).not.toHaveBeenCalled();
+
+    vi.mocked(window.api.refreshProjects).mockResolvedValue([projects[0]]);
+    await act(async () => stubs.workGoneCb?.({ projectPath: OTHER }));
+    await waitFor(() => expect(sidebar()).not.toMatch(/beta/i));
+    expect(sidebar()).toContain('Keep me');
   });
 });
 

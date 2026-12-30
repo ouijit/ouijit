@@ -739,6 +739,8 @@ export interface IpcPushContract {
   'chat:news': { args: [news: import('../chat/preferences').FollowerNews] };
   /** A task changed column, for a machine whose Chat may follow it. */
   'task:status': { args: [change: import('../taskEvents').TaskStatusChange] };
+  /** A task, or with no number a whole project, went away: every window closes its cards and drops its rows. */
+  'work:gone': { args: [gone: import('../types').WorkGone] };
   /** A card's chat not running has a message waiting for it. */
   'chat:wanted': { args: [sessionId: string] };
   /** Chat's conversations or the current one changed. */

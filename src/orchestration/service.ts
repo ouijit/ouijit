@@ -21,7 +21,7 @@ const COALESCE_MS = 250;
 const REFRESH_MS = 15_000;
 const RENEW_MS = 10_000;
 
-const REBUILT_ON = /^(agent-hook-status|pty:exit:|automations:changed|task:status|cli-change|cli:task-)/;
+const REBUILT_ON = /^(agent-hook-status|pty:exit:|automations:changed|task:status|work:gone|cli-change|cli:task-)/;
 
 interface Lease {
   expires: number;
