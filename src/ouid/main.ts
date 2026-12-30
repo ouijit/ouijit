@@ -227,11 +227,14 @@ export async function runOuid(options: OuidOptions): Promise<void> {
   await registerIpcHandlers(previousApiPort());
   step('handlers');
   rememberApiPort(getApiPort());
-  void purgeTrash({ all: false }).catch((error: unknown) => log.warn('trash purge failed', { error: String(error) }));
 
   setOuidVersion(options.version);
   const routes = machineRoutes();
   const recovery = recover(envLoaded);
+  // A script is known to be a task's only while the task has its row, so terminals come back before any goes.
+  void recovery.terminals
+    .then(() => purgeTrash({ all: false }))
+    .catch((error: unknown) => log.warn('trash purge failed', { error: String(error) }));
   const recovered = recovery.all;
   holdApiUntil(recovered);
   let stopping = false;
