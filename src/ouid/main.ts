@@ -46,6 +46,7 @@ import { recover, stopRecovering } from './recovery';
 import { drainChats, isDraining, onStop, rememberLiveChats } from './drain';
 import { enableChatOnFirstLaunch } from '../onboarding';
 import { machineRoutes, setMachinePayload, stopMachines, syncMachines, type Payload } from './machines';
+import { trackHeldMoves, watchHeldMoves } from './heldMoves';
 import { installKeepAwake } from './power';
 import { flushCards } from './cards';
 import { setOuidVersion } from '../ipc/handlers/ouid';
@@ -222,6 +223,7 @@ export async function runOuid(options: OuidOptions): Promise<void> {
       await replayRecordedAgents(process.env.OUIJIT_E2E_CHAT, process.env.OUIJIT_E2E_CHAT_RECORD === '1');
   }
 
+  trackHeldMoves();
   await registerIpcHandlers(previousApiPort());
   step('handlers');
   rememberApiPort(getApiPort());
@@ -257,6 +259,11 @@ export async function runOuid(options: OuidOptions): Promise<void> {
   step('recovered');
   log.info('started', { ms: steps });
   installKeepAwake();
+  watchHeldMoves(
+    process.env.OUIJIT_E2E === '1' && process.env.OUIJIT_HELD_MOVES_MS
+      ? Number(process.env.OUIJIT_HELD_MOVES_MS)
+      : undefined,
+  );
 
   process.on('exit', (code) => log.info('exited', { code, reason: exitReason }));
   const stop = async (code: number, reason: string) => {

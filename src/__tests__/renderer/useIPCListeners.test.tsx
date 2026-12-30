@@ -1,5 +1,5 @@
 import { describe, test, expect, vi, beforeEach } from 'vitest';
-import { act, render, renderHook, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 
 import { useIPCListeners } from '../../hooks/useIPCListeners';
 import { Sidebar } from '../../components/SidebarReact';
@@ -11,6 +11,8 @@ import { completeTask } from '../../services/taskCompletion';
 import type { TaskWithWorkspace } from '../../types';
 import { seedProject } from './seedProject';
 import { useWaitingStore } from '../../stores/waitingStore';
+import { WaitingToasts } from '../../components/waiting/WaitingToasts';
+import { dropEnded } from '../../services/endedSessions';
 import { runWaiting } from '../../components/waiting/waitingCopy';
 import { useWorktreeSettingsStore } from '../../stores/worktreeSettingsStore';
 import { useHomeChatStore } from '../../stores/homeChatStore';
@@ -310,6 +312,44 @@ describe('useIPCListeners — CLI task lifecycle', () => {
     runWaiting(fourteen);
     expect(vi.mocked(beginTransition).mock.calls.map(([, opts]) => opts.task.taskNumber)).toEqual([12, 14]);
     expect(useWaitingStore.getState().items).toEqual([]);
+  });
+
+  test('a done hook skipped, or closed with nowhere left to answer it, finishes the task without it', async () => {
+    useWaitingStore.setState({ items: [], shownOn: {} });
+    vi.mocked(window.api.hooks.get).mockResolvedValue({
+      done: { id: 'd', type: 'done', name: 'Push', command: 'git push' },
+    });
+    const stubs = installListenerStubs();
+    renderHook(() => useIPCListeners());
+    const finished = () => vi.mocked(completeTask).mock.calls.map(([opts]) => [opts.hookControl, opts.skipStatusWrite]);
+    const skipped = [{ mode: 'skip', command: undefined }, true];
+
+    stubs.cliTaskCompletedCb!(completedPayload({ fromPtyId: 'pty-agent' }));
+    await flush();
+    const toast = render(<WaitingToasts />);
+    fireEvent.click(toast.getByText('Skip'));
+    expect(finished()).toEqual([skipped]);
+    expect(useWaitingStore.getState().items).toEqual([]);
+
+    // Closing the toast leaves the question on the card that asked. Closing that card brings the toast back.
+    stubs.cliTaskCompletedCb!(completedPayload({ fromPtyId: 'pty-agent' }));
+    await flush();
+    fireEvent.click(toast.getByLabelText('Close'));
+    expect(toast.queryByText('Skip')).toBeNull();
+    act(() => {
+      useTerminalStore.getState().addTerminal(PROJECT, 'pty-agent');
+      void dropEnded({ scope: { sessionId: 'pty-agent' }, kept: [] });
+    });
+    expect(finished()).toEqual([skipped]);
+    fireEvent.click(toast.getByLabelText('Close'));
+    expect(finished()).toEqual([skipped, skipped]);
+    expect(useWaitingStore.getState().items).toEqual([]);
+
+    stubs.cliTaskCompletedCb!(completedPayload({ fromPtyId: 'pty-agent' }));
+    await flush();
+    fireEvent.click(toast.getByText('Run'));
+    expect(finished().slice(2)).toEqual([[{ mode: 'run', command: undefined }, true]]);
+    toast.unmount();
   });
 
   test("a sandboxed caller's --run-hook runs a sandboxed hook at once, and waits for the user when the hook would run on the host", async () => {

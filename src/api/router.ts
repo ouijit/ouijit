@@ -151,7 +151,7 @@ import { tellAsker } from '../chat/decisions';
 import { answerFor, holdCardAsk, holdOpen } from '../cardAsks';
 import { askRecord } from '../decisions';
 import { typedPush } from '../ipc/helpers';
-import { endSessions } from '../ouid/sessions';
+import { endDoneTask, endSessions } from '../ouid/sessions';
 import { getLogger } from '../logger';
 import { authenticateRequest, type AuthContext } from '../apiAuth';
 import type {
@@ -3046,7 +3046,7 @@ export async function runApi(
             const move = { project, taskNumber, task, ...(await cliMove({ auth: caller, body }, project, 'done')) };
             if (await mayRunDoneHook(body, project)) {
               void cliDoneRequest(move).then(async ({ ok: taken }) => {
-                if (!taken) await endSessions({ projectPath: project, taskNumber });
+                if (!taken) await endDoneTask(project, taskNumber);
               });
             } else typedPush('cli:task-completed', move);
           }

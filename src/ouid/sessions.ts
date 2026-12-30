@@ -5,7 +5,7 @@ import { chatHost } from '../chat/host';
 import { stillWorking, type ChatSessionInfo } from '../chat/model';
 import { getHookStatus } from '../hookStatus';
 import { getLogger } from '../logger';
-import { isProjectRegistered, taskExists, taskNumberOfWorktree } from '../db';
+import { getTaskByNumber, isProjectRegistered, taskExists, taskNumberOfWorktree } from '../db';
 import { homeChatDir } from '../chat/homeChatDir';
 import { typedPush } from '../ipc/helpers';
 import { getActiveSessions, getPtyPid, isPtyActive, killPty } from '../ptyManager';
@@ -106,6 +106,12 @@ export async function endSessions(scope: EndedScope, keep: string[] = []): Promi
   const stopped = stop(ptys, chats);
   typedPush('sessions:ended', { scope, kept: keep });
   await stopped;
+}
+
+/** Ends what a move to Done left running for its hook, unless the task has left Done since. */
+export async function endDoneTask(projectPath: string, taskNumber: number, keep: string[] = []): Promise<void> {
+  if ((await getTaskByNumber(projectPath, taskNumber))?.status !== 'done') return;
+  await endSessions({ projectPath, taskNumber }, keep);
 }
 
 /** End what still runs on a task or project that went away while ouid could not end it. */

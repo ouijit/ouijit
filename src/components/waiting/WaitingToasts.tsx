@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { useWaitingStore, type Waiting } from '../../stores/waitingStore';
+import type { Waiting } from '../../stores/waitingStore';
 import { focusTerminal } from '../navigation';
 import { isHomeChat } from '../../stores/homeChatStore';
 import { openHomeChat } from '../chat/homeChatActions';
@@ -7,7 +7,7 @@ import { Icon } from '../terminal/Icon';
 import { useAsker } from './WaitingDialog';
 import { usePlaceToGo, useToasted } from './placement';
 import { Stepper } from './WaitingArea';
-import { moveTitle, useMovesOwnTask, useTaskName, waitingActions } from './waitingCopy';
+import { closeToast, moveTitle, useMovesOwnTask, useTaskName, waitingActions } from './waitingCopy';
 
 /**
  * What agents left that is shown nowhere on screen, until it is answered or its
@@ -35,7 +35,6 @@ function WaitingToast({ item, stepper }: { item: Waiting; stepper: ReactNode }) 
   const asker = useAsker(item.from);
   const taskName = useTaskName(item);
   const ownTask = useMovesOwnTask(item);
-  const { hideToast } = useWaitingStore.getState();
   const place = usePlaceToGo(item);
   const actions = waitingActions(item);
   const run = actions.at(-1)!;
@@ -62,7 +61,7 @@ function WaitingToast({ item, stepper }: { item: Waiting; stepper: ReactNode }) 
         {stepper}
         <button
           className="shrink-0 flex items-center justify-center w-5 h-5 rounded-full text-text-tertiary hover:text-text-secondary hover:bg-ink/[0.06] transition-colors duration-150 [-webkit-app-region:no-drag]"
-          onClick={() => hideToast(item.id)}
+          onClick={() => closeToast(item)}
           aria-label="Close"
         >
           <Icon name="x" className="w-3 h-3" />

@@ -536,6 +536,13 @@ function startApp(): void {
     window.once('closed', stopWatching);
     load();
 
+    const gone = () => client.send('sessions:window-gone', []);
+    window.webContents.on('did-start-navigation', ({ isMainFrame, isSameDocument }) => {
+      if (isMainFrame && !isSameDocument) gone();
+    });
+    window.webContents.on('render-process-gone', gone);
+    window.once('closed', gone);
+
     // Open the DevTools in development mode only — capture mode keeps them closed
     // so screenshots aren't polluted by the detached debugger window.
     if (MAIN_WINDOW_VITE_DEV_SERVER_URL && !captureMode) {

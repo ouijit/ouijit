@@ -732,6 +732,8 @@ export interface IpcSendContract {
   /** A card's layout and when it was last in front, or null once the card is closed. */
   'card:set-state': { args: [id: string, state: import('../types').CardState | null] };
   'renderer:listening': { args: [] };
+  /** From the app: its window closed or is loading again, and with it went whatever waited there on the user. */
+  'sessions:window-gone': { args: [] };
 }
 
 /**

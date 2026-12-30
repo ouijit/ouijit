@@ -71,6 +71,7 @@ async function stageOrRun(
       ...(message && { message }),
       outsideSandbox: !!move.fromSandbox && onHost,
       run: () => run(true, wouldOpenDialog ? { ...move, hookMode: 'run', hookCommand: undefined } : move),
+      ...(hookType === 'done' && { skip: () => run(true, { ...move, hookMode: 'skip', hookCommand: undefined }) }),
     });
     return;
   }
