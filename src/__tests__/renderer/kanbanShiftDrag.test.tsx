@@ -12,7 +12,6 @@ vi.mock('electron-log/renderer', () => ({
 
 vi.mock('../../components/terminal/terminalActions', () => ({
   addProjectTerminal: vi.fn().mockResolvedValue(true),
-  closeProjectTerminal: vi.fn(),
 }));
 
 const PROJECT = '/project';
@@ -48,7 +47,7 @@ describe('shift-drag (skip done hook)', () => {
 
     expect(promptSpy).not.toHaveBeenCalled();
     expect(addProjectTerminal).not.toHaveBeenCalled();
-    expect(window.api.task.setStatus).toHaveBeenCalledWith(PROJECT, 9, 'done');
+    expect(window.api.task.setStatus).toHaveBeenCalledWith(PROJECT, 9, 'done', expect.anything());
   });
 
   test('plain drop (no hookControl) shows the Done dialog instead of auto-running', async () => {

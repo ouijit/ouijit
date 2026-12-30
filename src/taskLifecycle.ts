@@ -20,6 +20,7 @@ import { NAMED_AGENT_IDS, NAMED_AGENTS } from './agents/registry';
 import { listWorktrees, startTask } from './worktree';
 import type { TaskWithWorkspace, TaskWorktreeResult, WorktreeInfo } from './types';
 import { getCachedHealth } from './healthCheck';
+import { endSessions } from './ouid/sessions';
 import { getLogger } from './logger';
 import { deleteOrphanedAttachments, extractAttachmentPaths } from './attachments';
 
@@ -130,6 +131,17 @@ export async function createBranchFromTask(
   return { success: true, task };
 }
 
+/** What a move to Done does with the sessions on the task: ends all but these, or leaves them until its hook has started. */
+export type DoneSessions = { keep: string[] } | 'after-hook';
+
+/** Not awaited, since a chat takes a moment to go and its move is already made. */
+function endDoneSessions(projectPath: string, taskNumber: number, sessions: DoneSessions): void {
+  if (sessions === 'after-hook') return;
+  void endSessions({ projectPath, taskNumber }, sessions.keep).catch((error: unknown) =>
+    taskLog.error('could not end the sessions of a done task', { taskNumber, error: String(error) }),
+  );
+}
+
 /**
  * Set task status. Hooks are handled by the renderer (shown in a terminal).
  */
@@ -137,8 +149,13 @@ export async function setTaskStatusWithHooks(
   projectPath: string,
   taskNumber: number,
   status: TaskStatus,
+  sessions: DoneSessions = { keep: [] },
 ): Promise<{ success: boolean; error?: string }> {
+  const before = await getTaskByNumber(projectPath, taskNumber);
   const result = await setTaskStatus(projectPath, taskNumber, status);
+  if (result.success && status === 'done' && before?.status !== 'done') {
+    endDoneSessions(projectPath, taskNumber, sessions);
+  }
   if (!result.success) {
     taskLog.error('setStatus failed', { taskNumber, status, error: result.error });
   }
@@ -153,8 +170,13 @@ export async function reorderTaskWithHooks(
   taskNumber: number,
   newStatus: TaskStatus,
   targetIndex: number,
+  sessions: DoneSessions = { keep: [] },
 ): Promise<{ success: boolean; error?: string }> {
+  const before = await getTaskByNumber(projectPath, taskNumber);
   const result = await reorderTask(projectPath, taskNumber, newStatus, targetIndex);
+  if (result.success && newStatus === 'done' && before?.status !== 'done') {
+    endDoneSessions(projectPath, taskNumber, sessions);
+  }
   if (!result.success) {
     taskLog.error('reorder failed', { taskNumber, status: newStatus, error: result.error });
   }

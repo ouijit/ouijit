@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { RunHookDialog } from '../../components/dialogs/RunHookDialog';
 import { beginTransition } from '../../services/taskStartService';
 import { terminalInstances } from '../../components/terminal/terminalRegistry';
-import { closeProjectTerminal } from '../../components/terminal/terminalActions';
+import { dropCard } from '../../components/terminal/terminalActions';
 import { useProjectStore } from '../../stores/projectStore';
 import { useProjectDataStore } from '../../stores/projectDataStore';
 import { useTerminalStore } from '../../stores/terminalStore';
@@ -273,7 +273,7 @@ test('a task started as a chat in a terminal project keeps its chat hooks throug
   const session = useChatStore.getState().sessions[chatId];
   useChatStore.getState().adopt({ ...session, info: { ...session.info, status: 'exited' } });
   await reviewAgain();
-  closeProjectTerminal(chatId);
+  dropCard(chatId);
   await reviewAgain();
   expect(main.chats).toHaveLength(1);
 

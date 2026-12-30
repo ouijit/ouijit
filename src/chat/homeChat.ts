@@ -7,6 +7,7 @@ import { getLogger } from '../logger';
 import { homeChatDir } from './homeChatDir';
 import { readDefinition } from '../automations/folder';
 import { isValidId } from '../automations/definition';
+import { endSessions } from '../ouid/sessions';
 import { trashItem } from '../platform';
 import { chatHost, isProjectChat } from './host';
 import { findChat } from './lookup';
@@ -301,6 +302,7 @@ export async function trashHomeChat(id: string): Promise<HomeChatState> {
   if (!isHomeChat(id)) throw new Error(`Not one of Chat's conversations: ${id}`);
   const wasCurrent = (await currentHomeChatId()) === id;
   await chatHost.trash(id);
+  await endSessions({ sessionId: id });
   // Restoring it does not pin it again.
   await writePins((await pinnedHomeChatIds()).filter((pin) => pin !== id));
   if (wasCurrent) {

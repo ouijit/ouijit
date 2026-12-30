@@ -67,7 +67,7 @@ ouijit task trash 5 --permanent               # delete for good, branch included
 ouijit task restore 5                         # back from the trash, worktree and all
 ouijit trash list                             # trashed tasks and Chat conversations</code></pre>
   <p>
-    A trashed task keeps its branch, description and chats, and its worktree's uncommitted changes are saved before the
+    Trashing a task closes its terminals and chats. It keeps its branch, description and chats, and its worktree's uncommitted changes are saved before the
     worktree goes to the system Trash. Restoring it rebuilds the worktree with those changes. The trash keeps things for
     30 days, then deletes them, leaving a branch with unmerged commits in place.
   </p>

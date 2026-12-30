@@ -1,17 +1,10 @@
 import { listenForFullscreen } from '../components/fullscreen';
 import { useEffect } from 'react';
 import { useAppStore } from '../stores/appStore';
-import {
-  SANDBOX_LABELS,
-  type CliMove,
-  type HookType,
-  type TaskStatus,
-  type TaskWithWorkspace,
-  type WorkGone,
-} from '../types';
+import { SANDBOX_LABELS, type CliMove, type HookType, type TaskStatus, type TaskWithWorkspace } from '../types';
 import { useProjectStore } from '../stores/projectStore';
 import { useTerminalStore } from '../stores/terminalStore';
-import { getProjectTasks, loadTasks, projectDefaultSandbox, refreshProjectData } from '../stores/projectDataStore';
+import { projectDefaultSandbox, refreshProjectData } from '../stores/projectDataStore';
 import { placementProvider } from '../sandbox/types';
 import { beginTransition } from '../services/taskStartService';
 import { resolveMove } from '../services/moveHook';
@@ -21,7 +14,7 @@ import { useWaitingStore } from '../stores/waitingStore';
 import { completeTask } from '../services/taskCompletion';
 import { reloadTheme } from '../theme/themeManager';
 import { useStopAllStore } from '../stores/stopAllStore';
-import { closeProjectTerminals, closeTaskTerminals } from '../components/terminal/terminalActions';
+import { dropEnded } from '../services/endedSessions';
 import { focusTerminal, navigate, openProject } from '../components/navigation';
 import log from 'electron-log/renderer';
 
@@ -170,17 +163,6 @@ async function runCliCompletion(projectPath: string, completion: CliMove & { tas
   });
 }
 
-/** A card outlives the terminal or chat it shows, and holds its task's row in the sidebar for as long as it is open. */
-async function dropGone({ projectPath, taskNumber }: WorkGone): Promise<void> {
-  if (taskNumber === undefined) {
-    closeProjectTerminals(projectPath);
-    useAppStore.getState().setProjects(await window.api.refreshProjects());
-    return;
-  }
-  closeTaskTerminals(projectPath, taskNumber);
-  if (getProjectTasks(projectPath).some((task) => task.taskNumber === taskNumber)) await loadTasks(projectPath);
-}
-
 /**
  * Registers global IPC push event listeners.
  * Call once; cleans up on unmount.
@@ -277,7 +259,7 @@ export function useIPCListeners() {
       }),
     );
 
-    cleanups.push(window.api.onWorkGone((gone) => void dropGone(gone)));
+    cleanups.push(window.api.sessions.onEnded((ended) => void dropEnded(ended)));
 
     // CLI theme mutation — the main process wrote global settings directly,
     // so re-read and re-apply the theme.
@@ -300,6 +282,7 @@ export function useIPCListeners() {
     cleanups.push(
       window.api.onCliTaskCompleted((payload) => {
         ipcLog.info('CLI task-completed', { project: payload.project, taskNumber: payload.taskNumber });
+        if (payload.requestId !== undefined) void window.api.takeCliTaskCompleted(payload.requestId);
         void runCliCompletion(payload.project, payload);
       }),
     );

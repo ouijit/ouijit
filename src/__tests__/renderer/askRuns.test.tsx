@@ -28,7 +28,7 @@ vi.mock('electron-log/renderer', () => ({
 // as the real one does.
 vi.mock('../../components/terminal/terminalReact', async () => {
   const { Terminal: Headless } = await import('@xterm/headless');
-  const { terminalInstances: registry } = await import('../../components/terminal/terminalRegistry');
+  const { terminalInstances: registry, endRunner } = await import('../../components/terminal/terminalRegistry');
   const { useTerminalStore: store } = await import('../../stores/terminalStore');
   class FakeTerminal {
     ptyId = 'pending';
@@ -61,7 +61,6 @@ vi.mock('../../components/terminal/terminalReact', async () => {
     }
     dispose() {
       this.onDispose?.();
-      if (this.ptyId !== 'pending') window.api.pty.kill(this.ptyId);
     }
     activatePanel = vi.fn();
     pushDisplayState(patch: Record<string, unknown>) {
@@ -89,7 +88,8 @@ vi.mock('../../components/terminal/terminalReact', async () => {
     }
     closePanel(id: string) {
       this.panels = this.panels.filter((p) => p.id !== id);
-      (this.runnerChildren.get(id) as FakeTerminal | undefined)?.dispose();
+      const child = this.runnerChildren.get(id) as FakeTerminal | undefined;
+      if (child) endRunner(child as never);
       this.runnerChildren.delete(id);
     }
   }
@@ -190,7 +190,7 @@ let cleanups: (() => void)[] = [];
 
 beforeEach(() => {
   vi.mocked(window.api.pty.spawn).mockReset();
-  vi.mocked(window.api.pty.kill).mockClear();
+  vi.mocked(window.api.sessions.end).mockClear();
   vi.mocked(window.api.cliAsks.respond).mockClear();
   vi.mocked(window.api.cliAsks.ended).mockClear();
   vi.mocked(window.api.decisions.decide).mockClear();
@@ -241,7 +241,7 @@ describe('an approved ask on a terminal', () => {
     await waitFor(() =>
       expect(ended('ask-sign')).toEqual({ exitCode: 0, output: expect.stringContaining('verified') }),
     );
-    expect(window.api.pty.kill).toHaveBeenCalledWith('pty-sign');
+    expect(window.api.sessions.end).toHaveBeenCalledWith('pty-sign');
     const line = await screen.findByRole('button', { name: /^Ran sign/ });
     expect(phrases()).toEqual(['Asked to run sign', 'Ran sign']);
     expect(line.textContent).not.toMatch(/exit/);
@@ -255,7 +255,7 @@ describe('an approved ask on a terminal', () => {
     await run('pty-agent', 'ask-token', { command: 'gh auth token' }, true);
     emit(runnerOf('pty-agent', 'ask-token'), `token expired\r\n${done(1)}`);
     await waitFor(() => expect(ended('ask-token')).toEqual({ exitCode: 1, output: '' }));
-    expect(window.api.pty.kill).toHaveBeenCalledWith('pty-token');
+    expect(window.api.sessions.end).toHaveBeenCalledWith('pty-token');
     const failed = await screen.findByRole('button', { name: /gh auth token failed/ });
     expect(failed.textContent).not.toMatch(/exit/);
     expect(screen.getByText(/token expired/)).toBeTruthy();
@@ -304,12 +304,12 @@ describe('an approved ask on a terminal', () => {
     emit(dev, done(0));
     await waitFor(() => expect(ended('ask-dev')).toMatchObject({ exitCode: 0 }));
     expect(card.panels[0]).toMatchObject({ status: 'success', exitCode: 0 });
-    expect(window.api.pty.kill).not.toHaveBeenCalledWith('pty-dev');
+    expect(window.api.sessions.end).not.toHaveBeenCalledWith('pty-dev');
     await waitFor(() => expect(screen.queryByText(/npm run dev/)).toBeNull());
     // In a tab it ends as any runner there does: having gone well, the tab goes, and its shell with it.
     act(() => vi.advanceTimersByTime(RUNNER_SUCCESS_MS));
     expect(card.panels).toEqual([]);
-    expect(window.api.pty.kill).toHaveBeenCalledWith('pty-dev');
+    expect(window.api.sessions.end).toHaveBeenCalledWith('pty-dev');
 
     // Stopped, it is interrupted as Ctrl-C would, and its PTY ended only if that does not end it; it reads as stopped even when it then exits cleanly.
     await run('pty-agent', 'ask-watch', { command: 'npm run watch' });
@@ -319,7 +319,7 @@ describe('an approved ask on a terminal', () => {
     emit(runnerOf('pty-agent', 'ask-watch'), `^C\r\n${done(0)}`);
     await waitFor(() => expect(ended('ask-watch')).toMatchObject({ exitCode: 0, stopped: true }));
     act(() => vi.advanceTimersByTime(STOP_GRACE));
-    expect(vi.mocked(window.api.pty.kill).mock.calls.filter(([id]) => id === 'pty-watch')).toHaveLength(1);
+    expect(vi.mocked(window.api.sessions.end).mock.calls.filter(([id]) => id === 'pty-watch')).toHaveLength(1);
     expect(await screen.findByRole('button', { name: /Stopped npm run watch/ })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
 
@@ -327,7 +327,7 @@ describe('an approved ask on a terminal', () => {
     act(() => vi.advanceTimersByTime(SHOW_RUNNING_AFTER_MS));
     fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
     act(() => vi.advanceTimersByTime(STOP_GRACE));
-    expect(window.api.pty.kill).toHaveBeenCalledWith('pty-serve');
+    expect(window.api.sessions.end).toHaveBeenCalledWith('pty-serve');
     act(() => runnerOf('pty-agent', 'ask-serve').exit(143));
     await waitFor(() => expect(ended('ask-serve')).toMatchObject({ exitCode: 143 }));
     expect(await screen.findByRole('button', { name: /Stopped npm run serve/ })).toBeTruthy();

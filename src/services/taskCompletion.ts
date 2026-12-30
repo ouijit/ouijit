@@ -4,19 +4,17 @@
  * so the observable behavior of marking a task done is identical regardless
  * of where it's triggered.
  *
- * Order is (prompt) → snapshot → spawn → close → persist. With no hookControl
+ * Order is (prompt) → spawn → persist, which ends the task's other sessions. With no hookControl
  * the Done dialog is shown first — the same prompt every other column shows —
  * and its result drives the spawn; shift-drag and the CLI pass an explicit
- * hookControl to run/skip headlessly. The snapshot is taken after the prompt
- * resolves but before the new done-hook terminal is spawned, so the new
- * terminal is excluded from closure by construction.
+ * hookControl to run/skip headlessly.
  */
 
 import log from 'electron-log/renderer';
-import { addProjectTerminal, closeProjectTerminal } from '../components/terminal/terminalActions';
+import { addProjectTerminal } from '../components/terminal/terminalActions';
 import { useProjectStore } from '../stores/projectStore';
 import { loadTasks, moveTask, projectDefaultSandbox } from '../stores/projectDataStore';
-import { useTerminalStore } from '../stores/terminalStore';
+import { generateId } from '../utils/ids';
 import { headlessHookRun, hookSandbox, type HookControl } from './hookRun';
 import { hookForMove, moveSurface } from './chatSettings';
 import { placementProvider, type SandboxPlacement, type TaskWithWorkspace } from '../types';
@@ -50,8 +48,8 @@ export interface CompleteTaskOptions {
 /**
  * Per-(project, task) in-flight gate. A second concurrent call awaits the
  * first instead of running its own lifecycle — without this, two callers
- * (e.g. a shift-drag racing the CLI's cli:task-completed push) can each
- * snapshot the other's freshly-spawned done-hook terminal and then close it.
+ * (e.g. a shift-drag racing the CLI's cli:task-completed push) would each end
+ * the other's freshly-spawned done-hook terminal.
  */
 const inFlight = new Map<string, Promise<void>>();
 
@@ -113,20 +111,13 @@ async function completeTaskInner(opts: CompleteTaskOptions): Promise<void> {
     }
   }
 
-  // 2. Snapshot existing task terminals BEFORE spawning the hook terminal,
-  //    so the new terminal is excluded from the close sweep.
-  const termStore = useTerminalStore.getState();
-  const snapshot = (termStore.terminalsByProject[projectPath] ?? []).filter((ptyId) => {
-    const d = termStore.displayStates[ptyId];
-    return d != null && d.taskId === taskNumber && !d.isLoading;
-  });
-
-  // 3. Spawn the done-hook terminal if there's a command and a worktree to run it in.
+  // 2. Spawn the done-hook terminal if there's a command and a worktree to run it in.
   //    The shell-integration precmd hook emits OSC 133;D;<exit_code> after the
   //    command runs; the renderer flips the status to success/error and (for
   //    autoCloseOnSuccess: true) schedules a tidy-up on success. The PTY itself
   //    drops into an interactive shell at the worktree, so failures leave a
   //    usable debugging surface instead of a dead terminal.
+  const hookTerminal = generateId('pty');
   if (effectiveCommand && task.worktreePath) {
     try {
       await addProjectTerminal(
@@ -135,12 +126,12 @@ async function completeTaskInner(opts: CompleteTaskOptions): Promise<void> {
         {
           existingWorktree: { path: task.worktreePath, branch: task.branch || '', createdAt: task.createdAt },
           taskId: taskNumber,
+          ptyId: hookTerminal,
           skipAutoHook: true,
           sandbox,
           // "Run & Open" (foreground) brings the hook terminal up so the user
           // can watch it; the background run stays out of the way and tidies up
-          // on success. Either way the hook terminal is excluded from the close
-          // sweep by the snapshot taken above.
+          // on success.
           background: !foreground,
           autoCloseOnSuccess: !foreground,
         },
@@ -155,20 +146,15 @@ async function completeTaskInner(opts: CompleteTaskOptions): Promise<void> {
     }
   }
 
-  // 4. Close the snapshotted terminals.
-  for (const ptyId of snapshot) {
-    closeProjectTerminal(ptyId);
-  }
-
-  // 5. Persist status (and order, for the kanban-drag entry point).
-  //    moveTask reloads the task list itself; the bare setStatus path has to
-  //    do it explicitly so the kanban reflects the new status. The CLI path
-  //    sets `skipStatusWrite` because the server already PATCHed before
-  //    pushing — only the renderer reload is needed.
+  // 3. Persist status (and order, for the kanban-drag entry point), on which
+  //    ouid ends what else runs on the task. The CLI path sets `skipStatusWrite`
+  //    because ouid already wrote it, and left its sessions for the hook to start beside.
+  const keep = [hookTerminal];
   if (targetIndex != null) {
-    await moveTask(projectPath, taskNumber, 'done', targetIndex);
+    await moveTask(projectPath, taskNumber, 'done', targetIndex, keep);
   } else {
-    if (!skipStatusWrite) await window.api.task.setStatus(projectPath, taskNumber, 'done');
+    if (skipStatusWrite) await window.api.sessions.endTask(projectPath, taskNumber, keep);
+    else await window.api.task.setStatus(projectPath, taskNumber, 'done', keep);
     await loadTasks(projectPath);
   }
 }

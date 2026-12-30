@@ -106,8 +106,8 @@ import { relativeWithin } from '../utils/pathSafety';
 import { fileItRuns } from '../askFile';
 import { getCustomSandboxConfig, setCustomSandboxConfig } from '../sandbox/custom/config';
 import { releaseCommand, wrapCommand } from '../sandbox/commandWrap';
-import { cliPanelRequest, cliTagRequest, cliTerminalRequest } from '../cliPanels';
-import { callerTerminal } from '../ptyManager';
+import { cliDoneRequest, cliPanelRequest, cliTagRequest, cliTerminalRequest } from '../cliPanels';
+import { callerTerminal, isPtyActive } from '../ptyManager';
 import { liveNotes } from '../diffNotesService';
 import {
   isSessionLive,
@@ -151,6 +151,7 @@ import { tellAsker } from '../chat/decisions';
 import { answerFor, holdCardAsk, holdOpen } from '../cardAsks';
 import { askRecord } from '../decisions';
 import { typedPush } from '../ipc/helpers';
+import { endSessions } from '../ouid/sessions';
 import { getLogger } from '../logger';
 import { authenticateRequest, type AuthContext } from '../apiAuth';
 import type {
@@ -537,6 +538,15 @@ async function cliMove(r: Pick<ParsedRequest, 'auth' | 'body'>, project: string,
     (caller || hookSandbox) &&
     ((await resolveSandbox({ projectPath: project, placement: hookSandbox, caller, hookType })) ?? 'none');
   return { ...control, ...cliCaller(r.auth), ...(decided && { sandbox: decided }) };
+}
+
+/** Whether a move to Done may have a hook to run, which a window starts before it ends the task's sessions. */
+async function mayRunDoneHook(body: ParsedRequest['body'], project: string): Promise<boolean> {
+  const { hookMode } = parseHookControl(body);
+  if (hookMode === 'skip') return false;
+  if (hookMode === 'command') return true;
+  const [hooks, opening] = await Promise.all([getHooks(project), loadTaskOpening(project)]);
+  return !!hooks.done || !!opening.chatHooks.done.script.trim();
 }
 
 /** Where a session the caller opens runs: as asked, unless the caller is sandboxed. */
@@ -1236,8 +1246,9 @@ const routes: Route[] = [
       if (status === 'in_progress' || status === 'in_review' || status === 'done') parseHookControl(r.body);
       const closing =
         status === 'done' && (await getTaskByNumber(project, num))?.status !== 'done' ? chatsOnTask(project, num) : [];
+      const sessions = status === 'done' && (await mayRunDoneHook(r.body, project)) ? 'after-hook' : { keep: [] };
       const result = await quietForChat(r, project, num, () =>
-        setTaskStatusWithHooks(project, num, status as 'todo' | 'in_progress' | 'in_review' | 'done'),
+        setTaskStatusWithHooks(project, num, status as 'todo' | 'in_progress' | 'in_review' | 'done', sessions),
       );
       return closing.length > 0 && isSuccessfulMutation(result) ? { ...result, endedChats: closing } : result;
     },
@@ -1651,8 +1662,12 @@ const routes: Route[] = [
     'DELETE',
     'terminals/:ptyId',
     async (r) => {
-      await runTerminalOp({ action: 'close', ptyId: r.segments[1] });
-      return { sessionId: r.segments[1], closed: true };
+      const sessionId = r.segments[1];
+      if (!isPtyActive(sessionId) && !(chatHost.isLive(sessionId) && chatHost.roleOf(sessionId) === 'card')) {
+        throw new HttpError(404, `Session ${sessionId} not found or inactive`);
+      }
+      await endSessions({ sessionId });
+      return { sessionId, closed: true };
     },
     true,
   ),
@@ -3028,12 +3043,12 @@ export async function runApi(
         if (!Number.isNaN(taskNumber)) {
           const task = await getTaskWithWorkspace(project, taskNumber);
           if (task) {
-            typedPush('cli:task-completed', {
-              project,
-              taskNumber,
-              task,
-              ...(await cliMove({ auth: caller, body }, project, 'done')),
-            });
+            const move = { project, taskNumber, task, ...(await cliMove({ auth: caller, body }, project, 'done')) };
+            if (await mayRunDoneHook(body, project)) {
+              void cliDoneRequest(move).then(async ({ ok: taken }) => {
+                if (!taken) await endSessions({ projectPath: project, taskNumber });
+              });
+            } else typedPush('cli:task-completed', move);
           }
         }
       }

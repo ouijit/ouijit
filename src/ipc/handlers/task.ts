@@ -25,8 +25,8 @@ export function registerTaskHandlers(): void {
   typedHandle('task:get-all', (projectPath) => getTasksWithWorkspaces(projectPath));
   typedHandle('task:get-by-number', (projectPath, taskNumber) => getTaskWithWorkspace(projectPath, taskNumber));
 
-  typedHandle('task:set-status', (projectPath, taskNumber, status) =>
-    setTaskStatusWithHooks(projectPath, taskNumber, status),
+  typedHandle('task:set-status', (projectPath, taskNumber, status, keep) =>
+    setTaskStatusWithHooks(projectPath, taskNumber, status, { keep: keep ?? [] }),
   );
 
   typedHandle('task:trash', (projectPath, taskNumber) => trashTask(projectPath, taskNumber));
@@ -47,8 +47,8 @@ export function registerTaskHandlers(): void {
     updateTaskDescription(projectPath, taskNumber, description),
   );
 
-  typedHandle('task:reorder', (projectPath, taskNumber, newStatus, targetIndex) =>
-    reorderTaskWithHooks(projectPath, taskNumber, newStatus, targetIndex),
+  typedHandle('task:reorder', (projectPath, taskNumber, newStatus, targetIndex, keep) =>
+    reorderTaskWithHooks(projectPath, taskNumber, newStatus, targetIndex, { keep: keep ?? [] }),
   );
 
   typedHandle('task:check-worktree', (projectPath, taskNumber) => checkTaskWorktree(projectPath, taskNumber));

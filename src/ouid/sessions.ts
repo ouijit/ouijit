@@ -2,13 +2,15 @@ import { execFile } from 'node:child_process';
 import * as path from 'node:path';
 import { promisify } from 'node:util';
 import { chatHost } from '../chat/host';
-import { stillWorking } from '../chat/model';
+import { stillWorking, type ChatSessionInfo } from '../chat/model';
 import { getHookStatus } from '../hookStatus';
 import { getLogger } from '../logger';
-import { getChatRepo, isProjectRegistered, taskExists } from '../db';
+import { isProjectRegistered, taskExists, taskNumberOfWorktree } from '../db';
 import { homeChatDir } from '../chat/homeChatDir';
 import { typedPush } from '../ipc/helpers';
 import { getActiveSessions, getPtyPid, isPtyActive, killPty } from '../ptyManager';
+import { inScope, type EndedScope } from '../endedScope';
+import { forgetChatCards } from './cards';
 import { connectedMachines, remotePath } from './machines';
 import type { ActiveSession, MachineSessions } from '../types';
 
@@ -67,50 +69,68 @@ export function projectGone(projectPath: string): boolean {
   return !isProjectRegistered(projectPath);
 }
 
-type OnTask = { projectPath: string; taskId?: number | null };
-
-function taskGone({ projectPath, taskId }: OnTask): boolean {
-  return taskId != null && !taskExists(projectPath, taskId);
+/** A script's terminal has no task of its own, only the worktree of the card it runs beside. */
+function scopeOf(session: ActiveSession): EndedScope {
+  const { projectPath, taskId, worktreePath } = session;
+  const taskNumber = taskId ?? (worktreePath ? taskNumberOfWorktree(projectPath, worktreePath) : null);
+  return { projectPath, ...(taskNumber != null && { taskNumber }) };
 }
 
-/** A script's terminal names the card it runs beside, not that card's task. Its chat may not have started again yet. */
-function taskOf(session: ActiveSession, active: ActiveSession[]): OnTask {
-  const { parentPtyId, projectPath } = session;
-  if (!parentPtyId) return session;
-  const terminal = active.find(({ ptyId }) => ptyId === parentPtyId);
-  return terminal ?? { projectPath, taskId: getChatRepo().get(parentPtyId)?.task_id };
+function chatScope(info: ChatSessionInfo): EndedScope {
+  return { projectPath: info.projectPath, ...(info.taskId != null && { taskNumber: info.taskId }) };
 }
 
-/** End the terminals and chats on this machine that `matches`, with the scripts beside them. */
-async function endSessions(matches: (session: OnTask) => boolean): Promise<void> {
-  const active = getActiveSessions();
-  const ptys = active.filter((session) => matches(taskOf(session, active)));
-  const chats = cardChats().filter(matches);
-  if (!ptys.length && !chats.length) return;
-  sessionsLog.info('ending sessions whose task or project is gone', { terminals: ptys.length, chats: chats.length });
-  for (const { ptyId } of ptys) killPty(ptyId);
-  await Promise.all(chats.map(({ id }) => endChat(id)));
-}
-
-export async function endProjectSessions(projectPath: string): Promise<void> {
-  chatHost.forgetOpeners((path) => path === projectPath);
-  await endSessions((session) => session.projectPath === projectPath);
-  typedPush('work:gone', { projectPath });
-}
-
-export async function endTaskSessions(projectPath: string, taskNumber: number): Promise<void> {
-  await endSessions((session) => session.projectPath === projectPath && session.taskId === taskNumber);
+/**
+ * Ends all that runs for a session, a task or a project on this machine:
+ * terminals, chats, and the scripts and shells beside them, but not `keep`.
+ * Every window drops the cards in `scope` on the push, whether or not anything
+ * in it was still running, so what makes work go away only has to call this.
+ */
+export async function endSessions(scope: EndedScope, keep: string[] = []): Promise<void> {
+  if ('projectPath' in scope && scope.taskNumber === undefined) {
+    chatHost.forgetOpeners((path) => path === scope.projectPath);
+  }
+  const ending = (id: string, at: EndedScope) => !keep.includes(id) && inScope(scope, id, at);
+  const ptys = getActiveSessions().filter((session) => {
+    const { ptyId, parentPtyId = ptyId } = session;
+    if (keep.includes(parentPtyId)) return false;
+    return ending(ptyId, scopeOf(session)) || ending(parentPtyId, scopeOf(session));
+  });
+  const chats = chatHost
+    .list()
+    .filter((info) => ('sessionId' in scope || info.role === 'card') && ending(info.id, chatScope(info)));
+  if (ptys.length || chats.length) {
+    sessionsLog.info('ending sessions', { ...scope, terminals: ptys.length, chats: chats.length });
+  }
+  forgetChatCards((info) => ending(info.id, chatScope(info)));
+  const stopped = stop(ptys, chats);
+  typedPush('sessions:ended', { scope, kept: keep });
+  await stopped;
 }
 
 /** End what still runs on a task or project that went away while ouid could not end it. */
 export async function endOrphanedSessions(): Promise<void> {
   chatHost.forgetOpeners(projectGone);
-  await endSessions((session) => projectGone(session.projectPath) || taskGone(session));
+  const orphaned = new Map<string, EndedScope>();
+  for (const scope of [...getActiveSessions().map(scopeOf), ...cardChats().map(chatScope)]) {
+    if (!('projectPath' in scope)) continue;
+    const { projectPath, taskNumber } = scope;
+    if (projectGone(projectPath)) orphaned.set(projectPath, { projectPath });
+    else if (taskNumber !== undefined && !taskExists(projectPath, taskNumber)) {
+      orphaned.set(`${projectPath}\0${taskNumber}`, scope);
+    }
+  }
+  await Promise.all([...orphaned.values()].map((scope) => endSessions(scope)));
 }
 
-async function endChat(id: string): Promise<void> {
-  await Promise.race([chatHost.stop(id), sleep(CHAT_CLOSE_MS)]);
-  if (chatHost.isLive(id)) chatHost.kill(id);
+async function stop(ptys: { ptyId: string }[], chats: { id: string }[]): Promise<void> {
+  for (const { ptyId } of ptys) killPty(ptyId);
+  await Promise.all(
+    chats.map(async ({ id }) => {
+      await Promise.race([chatHost.stop(id), sleep(CHAT_CLOSE_MS)]);
+      if (chatHost.isLive(id)) chatHost.kill(id);
+    }),
+  );
 }
 
 /** Every machine's sessions: this one's, then each connected machine's, as its own ouid counts them. */
@@ -193,8 +213,10 @@ export async function stopLocalSessions(): Promise<{ left: number }> {
   const tree = [...roots, ...(await descendants(roots))];
   sessionsLog.info('stopping every session', { terminals: ptys.length, chats: cardChats().length });
 
-  for (const ptyId of ptys) killPty(ptyId);
-  await Promise.all(cardChats().map(({ id }) => endChat(id)));
+  await stop(
+    ptys.map((ptyId) => ({ ptyId })),
+    cardChats(),
+  );
 
   signal(tree.filter(alive), 'SIGTERM');
   for (let waited = 0; waited < TERM_GRACE_MS && tree.some(alive); waited += 200) await sleep(200);

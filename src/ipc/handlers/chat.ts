@@ -38,6 +38,7 @@ import {
   wakeFollower,
 } from '../../chat/wake';
 import { dropDecisionsFrom } from '../../decisions';
+import { endSessions } from '../../ouid/sessions';
 import { cardChats } from '../../ouid/cards';
 import { readKeptImage, readLocalImage } from '../../chat/keptImages';
 
@@ -94,7 +95,10 @@ export function registerChatHandlers(): void {
   typedHandle('chat:stop', (id) => chatHost.stop(id));
   typedHandle('chat:unfollow', (subject) => unfollow(subject));
   typedHandle('chat:news-since', (seq) => newsSince(seq));
-  typedHandle('chat:trash', (id) => chatHost.trashProjectChat(id));
+  typedHandle('chat:trash', async (id) => {
+    await chatHost.trashProjectChat(id);
+    await endSessions({ sessionId: id });
+  });
   typedHandle('chat:restore', (id) => chatHost.restoreProjectChat(id));
   installHomeChatWakes();
   installAskNodes();

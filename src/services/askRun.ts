@@ -1,5 +1,5 @@
 import { runnerPanelHandlers, spawnRunnerPty, startShell } from '../components/terminal/terminalActions';
-import { terminalInstances } from '../components/terminal/terminalRegistry';
+import { endRunner, terminalInstances } from '../components/terminal/terminalRegistry';
 import { oscReader } from '../components/terminal/osc133';
 import { homePanelHost } from '../components/chat/homeChatPanels';
 import { isHomeChat } from '../stores/homeChatStore';
@@ -65,7 +65,7 @@ export async function runApprovedAsk({
       else {
         ending.output = output;
         ending.runner = null;
-        if (reading === 'once-written') runner.dispose();
+        if (reading === 'once-written') endRunner(runner);
       }
       syncAskRuns(instance);
     };
@@ -136,7 +136,9 @@ export function stopAskRun(ptyId: string, askId: string): void {
   child.stopped = true;
   window.api.pty.write(runner.ptyId, '\x03');
   setTimeout(() => {
-    if (terminalInstances.get(ptyId)?.askRuns.get(askId)?.status === 'running') window.api.pty.kill(runner.ptyId);
+    if (terminalInstances.get(ptyId)?.askRuns.get(askId)?.status === 'running') {
+      void window.api.sessions.end(runner.ptyId).catch(() => {});
+    }
   }, STOP_GRACE_MS);
 }
 

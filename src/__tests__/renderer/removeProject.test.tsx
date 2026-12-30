@@ -6,6 +6,7 @@ import { addChatCard } from '../../components/chat/chatActions';
 import { AppGeneralSettings } from '../../components/settings/AppSettingsSections';
 import { RemoveProjectRow } from '../../components/scripts/RemoveProjectRow';
 import type { TerminalPanel } from '../../components/terminal/panelTypes';
+import { dropEnded } from '../../services/endedSessions';
 import { useAppStore } from '../../stores/appStore';
 import { useProjectStore } from '../../stores/projectStore';
 import { useTerminalStore, type TerminalDisplayState } from '../../stores/terminalStore';
@@ -22,6 +23,8 @@ function open(projectPath: string, ptyId: string, display: Partial<TerminalDispl
 
 const toasts = () => useProjectStore.getState().toasts.map((toast) => toast.message);
 const sidebar = () => screen.getByLabelText('Sidebar').textContent;
+
+const ended = (projectPath: string) => dropEnded({ scope: { projectPath }, kept: [] });
 
 beforeEach(() => {
   useTerminalStore.setState(useTerminalStore.getInitialState(), true);
@@ -65,6 +68,10 @@ describe('removing a project from its settings', () => {
     await waitFor(() => expect(toasts()).toEqual(['Could not remove the project']));
     expect(sidebar()).toContain('alpha chat');
 
+    vi.mocked(window.api.removeProject).mockImplementationOnce(async (path) => {
+      await ended(path);
+      return { success: true };
+    });
     fireEvent.click(screen.getByText('Remove'));
     await waitFor(() => expect(sidebar()).not.toMatch(/alpha/i));
     expect(window.api.removeProject).toHaveBeenCalledWith(ALPHA.path);
@@ -88,10 +95,9 @@ describe('forgetting projects when the projects folder changes', () => {
         status: 'needs-decision',
         affected: [ALPHA, BETA].map((project) => ({ ...project, hasActiveSessions: true })),
       }),
-      applyProjectsFolderChange: vi.fn().mockResolvedValue({
-        committed: true,
-        moved: [],
-        failed: [{ path: BETA.path, error: 'database is locked' }],
+      applyProjectsFolderChange: vi.fn(async () => {
+        await ended(ALPHA.path);
+        return { committed: true, moved: [], failed: [{ path: BETA.path, error: 'database is locked' }] };
       }),
     });
     vi.mocked(window.api.showFolderPicker).mockResolvedValue({ canceled: false, filePaths: ['/new'] });

@@ -9,6 +9,7 @@ import type {
   BranchInfo,
   DiffBases,
 } from './git';
+import type { SessionsEnded } from './endedScope';
 import type { TaskWorktreeResult, WorktreeInfo, CheckWorktreeResult } from './worktree';
 import type { AnalysisOverview, DiffSignals } from './analysis/types';
 import type {
@@ -407,11 +408,6 @@ export interface CliCaller {
 }
 
 /** A task that was trashed or deleted, or, with no number, a project that was removed. */
-export interface WorkGone {
-  projectPath: string;
-  taskNumber?: number;
-}
-
 export interface CliHookControl {
   hookMode?: CliHookMode;
   /** The one-off command when `hookMode` is `command`. */
@@ -537,7 +533,6 @@ export interface PtyAPI {
   spawn(options: PtySpawnOptions): Promise<PtySpawnResult>;
   write(ptyId: PtyId, data: string): void;
   resize(ptyId: PtyId, cols: number, rows: number): void;
-  kill(ptyId: PtyId): void;
   setLabel(ptyId: PtyId, label: string): void;
   onData(ptyId: PtyId, callback: (data: string) => void): () => void;
   onExit(ptyId: PtyId, callback: (exitCode: number, killed: boolean) => void): () => void;
@@ -689,6 +684,7 @@ export interface TaskAPI {
     projectPath: string,
     taskNumber: number,
     status: TaskStatus,
+    keep?: string[],
   ): Promise<{ success: boolean; error?: string; hookWarning?: string }>;
   trash(projectPath: string, taskNumber: number): Promise<TaskTrashResult>;
   trashRisk(projectPath: string, taskNumber: number): Promise<TaskTrashRisk | null>;
@@ -714,6 +710,7 @@ export interface TaskAPI {
     taskNumber: number,
     newStatus: TaskStatus,
     targetIndex: number,
+    keep?: string[],
   ): Promise<{ success: boolean; error?: string; hookWarning?: string }>;
   checkWorktree(projectPath: string, taskNumber: number): Promise<CheckWorktreeResult>;
   recover(projectPath: string, taskNumber: number): Promise<TaskWorktreeResult>;
@@ -923,6 +920,10 @@ export interface ElectronAPI {
     summary(): Promise<MachineSessions[]>;
     /** Stops every terminal and chat on one machine, or on all with no host; resolves with how many are left. */
     stopAll(host?: string | null): Promise<{ left: number }>;
+    /** Ends a terminal or chat, with what runs beside it. */
+    end(sessionId: string): Promise<void>;
+    endTask(projectPath: string, taskNumber: number, keep: string[]): Promise<void>;
+    onEnded(callback: (ended: SessionsEnded) => void): () => void;
     onConfirmStopAll(callback: () => void): () => void;
     onFocus(callback: (sessionId: string, projectPath: string) => void): () => void;
   };
@@ -938,7 +939,6 @@ export interface ElectronAPI {
   onCliChange(
     callback: (payload: { project: string; action: string; resource: string; message?: string; ts: number }) => void,
   ): () => void;
-  onWorkGone(callback: (gone: WorkGone) => void): () => void;
   /** Listen for a CLI theme mutation — re-read and re-apply theme settings */
   onCliThemeChanged(callback: () => void): () => void;
   onCliChatSettingsChanged(callback: () => void): () => void;
@@ -954,12 +954,14 @@ export interface ElectronAPI {
       } & CliHookControl,
     ) => void,
   ): () => void;
+  takeCliTaskCompleted(requestId: number): Promise<void>;
   /** Listen for a CLI-initiated done transition that needs terminal cleanup + hook spawn */
   onCliTaskCompleted(
     callback: (
       payload: {
         project: string;
         taskNumber: number;
+        requestId?: number;
         task: TaskWithWorkspace;
       } & CliHookControl,
     ) => void,

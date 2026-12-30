@@ -20,8 +20,7 @@ import { defaultDiffBase, isTaskWorktree, listWorktrees, recoverTaskWorktree } f
 import { execGit, mainGitDirOf } from './gitCommand';
 import { cleanupAttachments } from './taskLifecycle';
 import { extractAttachmentPaths } from './attachments';
-import { endTaskSessions } from './ouid/sessions';
-import { typedPush } from './ipc/helpers';
+import { endSessions } from './ouid/sessions';
 import { getLogger } from './logger';
 import type { TaskPurgeResult, TaskRestoreResult, TaskTrashResult, TaskTrashRisk } from './trashTypes';
 
@@ -196,7 +195,7 @@ export async function trashTask(projectPath: string, taskNumber: number): Promis
   const pinned = changes ?? (hasBranch ? `refs/heads/${task.branch}` : null);
   if (pinned) await execGit(['update-ref', trashRef(taskNumber), pinned], projectPath);
 
-  await endTaskSessions(projectPath, taskNumber);
+  await endSessions({ projectPath, taskNumber });
 
   if (worktreePath) {
     trashLog.info('trashing task worktree', { taskNumber, worktreePath });
@@ -212,7 +211,8 @@ export async function trashTask(projectPath: string, taskNumber: number): Promis
 
   await clearParentReferences(projectPath, taskNumber);
   markTaskTrashed(projectPath, taskNumber, changes);
-  typedPush('work:gone', { projectPath, taskNumber });
+  // Whatever started while the worktree was moving is still running.
+  await endSessions({ projectPath, taskNumber });
   return result;
 }
 
@@ -275,7 +275,7 @@ export async function purgeTask(
   const trashed = getTrashedTask(projectPath, taskNumber);
   if (!trashed) return { success: false, error: 'No such task in the trash' };
 
-  await endTaskSessions(projectPath, taskNumber);
+  await endSessions({ projectPath, taskNumber });
 
   let branchKept: string | undefined;
   const branch = trashed.branch;
@@ -295,10 +295,7 @@ export async function purgeTask(
     await deleteWorktreeDiffLenses(projectPath, trashed.worktreePath);
   }
   const deleted = await deleteTaskByNumber(projectPath, taskNumber);
-  if (deleted.success) {
-    typedPush('work:gone', { projectPath, taskNumber });
-    await cleanupAttachments(projectPath, extractAttachmentPaths(trashed.prompt));
-  }
+  if (deleted.success) await cleanupAttachments(projectPath, extractAttachmentPaths(trashed.prompt));
   return { ...deleted, ...(branchKept && { branchKept }) };
 }
 

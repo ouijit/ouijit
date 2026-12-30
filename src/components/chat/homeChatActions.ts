@@ -2,7 +2,6 @@ import log from 'electron-log/renderer';
 import { useChatStore } from '../../stores/chatStore';
 import { useProjectStore } from '../../stores/projectStore';
 import { useAppStore } from '../../stores/appStore';
-import { disposeHomePanelHost } from './homeChatPanels';
 import { useHomeChatStore } from '../../stores/homeChatStore';
 import { useUIStore } from '../../stores/uiStore';
 import { generateId } from '../../utils/ids';
@@ -89,7 +88,6 @@ export async function deleteHomeChat(id: string): Promise<void> {
   }
   chatTrashed(() => void restoreHomeChat(id));
   useChatStore.getState().forget(id);
-  disposeHomePanelHost(id);
 }
 
 export async function restoreHomeChat(id: string): Promise<void> {

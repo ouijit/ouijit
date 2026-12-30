@@ -4,6 +4,7 @@ import { Sidebar } from '../../components/SidebarReact';
 import { MainView } from '../../components/MainView';
 import { ConfirmPrompts } from '../../components/dialogs/ConfirmDialog';
 import { terminalInstances } from '../../components/terminal/terminalRegistry';
+import { dropEnded } from '../../services/endedSessions';
 import { useAppStore } from '../../stores/appStore';
 import { useChatStore } from '../../stores/chatStore';
 import { useHomeChatStore } from '../../stores/homeChatStore';
@@ -65,7 +66,6 @@ vi.mock('../../components/terminal/terminalReact', async () => {
     syncPanels() {}
     pushDisplayState() {}
     dispose() {
-      if (this.surface === 'chat') void window.api.chat.stop(this.ptyId);
       terminalInstances.delete(this.ptyId);
     }
   }
@@ -137,15 +137,16 @@ function fakeHost() {
     state.live = true;
     return snapshot();
   });
-  vi.mocked(window.api.chat.stop).mockImplementation(async () => {
+  window.api.sessions.onEnded((ended) => {
     state.live = false;
+    void dropEnded(ended);
   });
   vi.mocked(window.api.chat.cardChats).mockImplementation(async (path) =>
     path === ALPHA.path && !state.trashed ? [summary] : [],
   );
   vi.mocked(window.api.chat.trash).mockImplementation(async () => {
-    state.live = false;
     state.trashed = true;
+    await window.api.sessions.end(ID);
   });
   vi.mocked(window.api.chat.restore).mockImplementation(async () => {
     state.trashed = false;

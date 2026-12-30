@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react';
 import { useAppStore } from '../../stores/appStore';
 import { useProjectStore } from '../../stores/projectStore';
 import { count } from '../../analysis/advice';
-import { closeProjectTerminals } from '../terminal/terminalActions';
 import { setTerminalFontFamily, setTerminalFontSize } from '../terminal/terminalReact';
 import { saveSetting } from '../../services/saveSetting';
 import { setReadyAudioDisabled } from '../../utils/notifications';
@@ -229,7 +228,6 @@ export function AppGeneralSettings() {
     if (result.action === 'forget') {
       const failed = new Set(outcome.failed.map((failure) => failure.path));
       const forgotten = dialog.projects.filter((project) => !failed.has(project.path));
-      for (const project of forgotten) closeProjectTerminals(project.path);
       if (forgotten.length > 0) addToast(`Forgot ${count(forgotten.length, 'project')}`, 'info');
     }
     if (outcome.committed) {

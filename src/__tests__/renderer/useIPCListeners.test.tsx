@@ -101,7 +101,6 @@ interface ListenerStubs {
   launchFailedCb: LaunchFailedCb | null;
   terminalSandboxCb: TerminalSandboxCb | null;
   chatSettingsCb: (() => void) | null;
-  workGoneCb: Parameters<typeof window.api.onWorkGone>[0] | null;
 }
 
 /**
@@ -119,7 +118,6 @@ function installListenerStubs(): ListenerStubs {
     launchFailedCb: null,
     terminalSandboxCb: null,
     chatSettingsCb: null,
-    workGoneCb: null,
   };
   const api = window.api as unknown as Record<string, unknown>;
   api['onShellUnsupported'] = vi.fn(() => () => {});
@@ -135,10 +133,6 @@ function installListenerStubs(): ListenerStubs {
   api['onShowAbout'] = vi.fn(() => () => {});
   api['onCliChange'] = vi.fn((cb: CliChangeCb) => {
     stubs.cliChangeCb = cb;
-    return () => {};
-  });
-  api['onWorkGone'] = vi.fn((cb: ListenerStubs['workGoneCb']) => {
-    stubs.workGoneCb = cb;
     return () => {};
   });
   api['onCliThemeChanged'] = vi.fn(() => () => {});
@@ -510,25 +504,26 @@ describe('useIPCListeners — work that went away', () => {
     open(PROJECT, 'dead chat', 9, true);
     open(PROJECT, 'live terminal', 4);
     open(OTHER, 'beta shell', null);
-    const stubs = installListenerStubs();
+    installListenerStubs();
     renderHook(() => useIPCListeners());
+    const onEnded = vi.mocked(window.api.sessions.onEnded).mock.lastCall![0];
     render(<Sidebar onAddProject={() => {}} onCloneSelect={() => {}} />);
     const sidebar = () => screen.getByLabelText('Sidebar').textContent;
     expect(sidebar()).toContain('Wire X');
 
     vi.mocked(window.api.task.getAll).mockResolvedValue([kept]);
-    await act(async () => stubs.workGoneCb?.({ projectPath: PROJECT, taskNumber: 9 }));
+    await act(async () => onEnded({ scope: { projectPath: PROJECT, taskNumber: 9 }, kept: [] }));
     await waitFor(() => expect(sidebar()).not.toMatch(/Wire X|T-9|dead/));
     expect(sidebar()).toContain('Keep me');
     expect(useTerminalStore.getState().order.sort()).toEqual(['beta shell', 'live terminal']);
 
     // Deleted from the trash later, it is on no board here to read again.
     vi.mocked(window.api.task.getAll).mockClear();
-    await act(async () => stubs.workGoneCb?.({ projectPath: PROJECT, taskNumber: 9 }));
+    await act(async () => onEnded({ scope: { projectPath: PROJECT, taskNumber: 9 }, kept: [] }));
     expect(window.api.task.getAll).not.toHaveBeenCalled();
 
     vi.mocked(window.api.refreshProjects).mockResolvedValue([projects[0]]);
-    await act(async () => stubs.workGoneCb?.({ projectPath: OTHER }));
+    await act(async () => onEnded({ scope: { projectPath: OTHER }, kept: [] }));
     await waitFor(() => expect(sidebar()).not.toMatch(/beta/i));
     expect(sidebar()).toContain('Keep me');
   });
