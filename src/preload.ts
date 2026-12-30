@@ -6,6 +6,7 @@ import type { HomeChatState, TaskRef, WakeEvent } from './chat/preferences';
 import type { AskRunEnd, Decision, DecisionChoice } from './ask';
 import type { IpcInvokeContract, IpcSendContract, IpcPushContract } from './ipc/contract';
 import type { DiffDefaults } from './git';
+import type { SessionsEnded } from './endedScope';
 import type {
   PtyId,
   PtySpawnOptions,
@@ -185,7 +186,6 @@ contextBridge.exposeInMainWorld('api', {
     spawn: (options: PtySpawnOptions) => typedInvoke('pty:spawn', options),
     write: (ptyId: PtyId, data: string) => typedSend('pty:write', ptyId, data),
     resize: (ptyId: PtyId, cols: number, rows: number) => typedSend('pty:resize', ptyId, cols, rows),
-    kill: (ptyId: PtyId) => typedSend('pty:kill', ptyId),
     setLabel: (ptyId: PtyId, label: string) => typedSend('pty:set-label', ptyId, label),
     getActiveSessions: () => typedInvoke('pty:get-active-sessions'),
     reconnect: (ptyId: PtyId) => typedInvoke('pty:reconnect', ptyId),
@@ -331,8 +331,8 @@ contextBridge.exposeInMainWorld('api', {
     getAll: (projectPath: string) => typedInvoke('task:get-all', projectPath),
     getByNumber: (projectPath: string, taskNumber: number) =>
       typedInvoke('task:get-by-number', projectPath, taskNumber),
-    setStatus: (projectPath: string, taskNumber: number, status: TaskStatus) =>
-      typedInvoke('task:set-status', projectPath, taskNumber, status),
+    setStatus: (projectPath: string, taskNumber: number, status: TaskStatus, keep?: string[]) =>
+      typedInvoke('task:set-status', projectPath, taskNumber, status, keep),
     trash: (projectPath: string, taskNumber: number) => typedInvoke('task:trash', projectPath, taskNumber),
     trashRisk: (projectPath: string, taskNumber: number) => typedInvoke('task:trash-risk', projectPath, taskNumber),
     restore: (projectPath: string, taskNumber: number) => typedInvoke('task:restore', projectPath, taskNumber),
@@ -344,8 +344,8 @@ contextBridge.exposeInMainWorld('api', {
       typedInvoke('task:set-name', projectPath, taskNumber, name),
     setDescription: (projectPath: string, taskNumber: number, description: string) =>
       typedInvoke('task:set-description', projectPath, taskNumber, description),
-    reorder: (projectPath: string, taskNumber: number, newStatus: TaskStatus, targetIndex: number) =>
-      typedInvoke('task:reorder', projectPath, taskNumber, newStatus, targetIndex),
+    reorder: (projectPath: string, taskNumber: number, newStatus: TaskStatus, targetIndex: number, keep?: string[]) =>
+      typedInvoke('task:reorder', projectPath, taskNumber, newStatus, targetIndex, keep),
     checkWorktree: (projectPath: string, taskNumber: number) =>
       typedInvoke('task:check-worktree', projectPath, taskNumber),
     recover: (projectPath: string, taskNumber: number) => typedInvoke('task:recover', projectPath, taskNumber),
@@ -480,6 +480,8 @@ contextBridge.exposeInMainWorld('api', {
   sessions: {
     summary: () => typedInvoke('sessions:summary'),
     stopAll: (host?: string | null) => typedInvoke('sessions:stop-all', host),
+    end: (sessionId: string) => typedInvoke('sessions:end', sessionId),
+    onEnded: (callback: (ended: SessionsEnded) => void) => typedListen('sessions:ended', callback),
     onConfirmStopAll: listenConfirmStopAll,
     onFocus: (callback: (sessionId: string, projectPath: string) => void) => typedListen('sessions:focus', callback),
   },

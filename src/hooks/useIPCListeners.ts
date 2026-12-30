@@ -14,6 +14,7 @@ import { useWaitingStore } from '../stores/waitingStore';
 import { completeTask } from '../services/taskCompletion';
 import { reloadTheme } from '../theme/themeManager';
 import { useStopAllStore } from '../stores/stopAllStore';
+import { dropEnded } from '../services/endedSessions';
 import { focusTerminal, navigate, openProject } from '../components/navigation';
 import log from 'electron-log/renderer';
 
@@ -257,6 +258,8 @@ export function useIPCListeners() {
         if (payload.message) useProjectStore.getState().addToast(payload.message, 'info');
       }),
     );
+
+    cleanups.push(window.api.sessions.onEnded((ended) => void dropEnded(ended)));
 
     // CLI theme mutation — the main process wrote global settings directly,
     // so re-read and re-apply the theme.

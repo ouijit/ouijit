@@ -204,8 +204,9 @@ export interface IpcInvokeContract {
   'task:start': { args: [projectPath: string, taskNumber: number, branchName?: string]; return: TaskWorktreeResult };
   'task:get-all': { args: [projectPath: string]; return: TaskWithWorkspace[] };
   'task:get-by-number': { args: [projectPath: string, taskNumber: number]; return: TaskWithWorkspace | null };
+  /** A move to Done ends what runs on the task, but not the sessions in `keep`. */
   'task:set-status': {
-    args: [projectPath: string, taskNumber: number, status: TaskStatus];
+    args: [projectPath: string, taskNumber: number, status: TaskStatus, keep?: string[]];
     return: { success: boolean; error?: string; hookWarning?: string };
   };
   'task:trash': { args: [projectPath: string, taskNumber: number]; return: TaskTrashResult };
@@ -228,7 +229,7 @@ export interface IpcInvokeContract {
     return: { success: boolean; error?: string };
   };
   'task:reorder': {
-    args: [projectPath: string, taskNumber: number, newStatus: TaskStatus, targetIndex: number];
+    args: [projectPath: string, taskNumber: number, newStatus: TaskStatus, targetIndex: number, keep?: string[]];
     return: { success: boolean; error?: string; hookWarning?: string };
   };
   'task:check-worktree': { args: [projectPath: string, taskNumber: number]; return: CheckWorktreeResult };
@@ -682,6 +683,8 @@ export interface IpcInvokeContract {
   'sessions:summary': { args: []; return: import('../types').MachineSessions[] };
   /** This machine's sessions, counted; a remote ouid answers it for its own. */
   'sessions:local': { args: []; return: import('../types').MachineSessions };
+  /** End a terminal or chat, with what runs beside it. */
+  'sessions:end': { args: [sessionId: string]; return: void };
   /** Kill every terminal and chat on one machine, or all, and count what is left. */
   /** `''` is this computer alone. */
   'sessions:stop-all': { args: [host?: string | null]; return: { left: number } };
@@ -718,6 +721,7 @@ export interface IpcInvokeContract {
 export interface IpcSendContract {
   'pty:write': { args: [ptyId: string, data: string] };
   'pty:resize': { args: [ptyId: string, cols: number, rows: number] };
+  /** Asked by an app from before `sessions:end`. */
   'pty:kill': { args: [ptyId: string] };
   'pty:set-label': { args: [ptyId: string, label: string] };
   /** A card's panels and layout, and when it was last in front, kept with its terminal. */
@@ -739,6 +743,8 @@ export interface IpcPushContract {
   'chat:news': { args: [news: import('../chat/preferences').FollowerNews] };
   /** A task changed column, for a machine whose Chat may follow it. */
   'task:status': { args: [change: import('../taskEvents').TaskStatusChange] };
+  /** A task, or with no number a whole project, went away: every window closes its cards and drops its rows. */
+  'sessions:ended': { args: [ended: import('../endedScope').SessionsEnded] };
   /** A card's chat not running has a message waiting for it. */
   'chat:wanted': { args: [sessionId: string] };
   /** Chat's conversations or the current one changed. */

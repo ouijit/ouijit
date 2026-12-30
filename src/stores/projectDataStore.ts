@@ -256,6 +256,7 @@ export async function moveTask(
   taskNumber: number,
   newStatus: TaskStatus,
   targetIndex: number,
+  keep?: string[],
 ): Promise<void> {
   const prev = useAppStore.getState().taskCacheByProject[projectPath] ?? EMPTY_TASKS;
   const moveVersion = ++moveCounter;
@@ -274,7 +275,7 @@ export async function moveTask(
   };
 
   try {
-    const result = await window.api.task.reorder(projectPath, taskNumber, newStatus, targetIndex);
+    const result = await window.api.task.reorder(projectPath, taskNumber, newStatus, targetIndex, keep);
     if (!result.success) rollbackOrReload();
     else if (moveCounter !== moveVersion) void loadTasks(projectPath);
   } catch {

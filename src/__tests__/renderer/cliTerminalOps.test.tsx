@@ -2,6 +2,7 @@ import { describe, test, expect, beforeEach, vi } from 'vitest';
 
 import { addProjectTerminal } from '../../components/terminal/terminalActions';
 import { terminalInstances } from '../../components/terminal/terminalRegistry';
+import { dropEnded } from '../../services/endedSessions';
 import { installCliPanelListener } from '../../services/cliPanelListener';
 import { installCliTerminalListener } from '../../services/cliTerminalListener';
 import { useProjectDataStore } from '../../stores/projectDataStore';
@@ -166,6 +167,8 @@ beforeEach(async () => {
 });
 
 describe('terminals an agent opens and closes', () => {
+  beforeEach(() => void window.api.sessions.onEnded((ended) => void dropEnded(ended)));
+
   test("open behind the one you're looking at without taking the keyboard, and only on a started task", async () => {
     const front = terminalInstances.get('pty-front')!;
     vi.mocked(front.xterm.focus).mockClear();

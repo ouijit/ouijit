@@ -9,7 +9,6 @@ import {
   clearParentReferences,
   deleteTaskByNumber,
   deleteWorktreeDiffLenses,
-  getChatRepo,
   getTask,
   getTaskByNumber,
   getTrashedTask,
@@ -21,7 +20,7 @@ import { defaultDiffBase, isTaskWorktree, listWorktrees, recoverTaskWorktree } f
 import { execGit, mainGitDirOf } from './gitCommand';
 import { cleanupAttachments } from './taskLifecycle';
 import { extractAttachmentPaths } from './attachments';
-import { chatHost } from './chat/host';
+import { endSessions } from './ouid/sessions';
 import { getLogger } from './logger';
 import type { TaskPurgeResult, TaskRestoreResult, TaskTrashResult, TaskTrashRisk } from './trashTypes';
 
@@ -154,8 +153,8 @@ async function changesStillParked(projectPath: string, taskNumber: number, branc
 /**
  * Moves a task to the trash: its row, description, attachments and chats are
  * kept, its branch is left where it is, and its worktree goes to the system
- * Trash after its uncommitted changes are saved as a commit. A folder recorded
- * as its worktree that is not one is left alone.
+ * Trash after its uncommitted changes are saved as a commit. What runs on it
+ * ends. A folder recorded as its worktree that is not one is left alone.
  */
 export async function trashTask(projectPath: string, taskNumber: number): Promise<TaskTrashResult> {
   const task = await getTaskByNumber(projectPath, taskNumber);
@@ -196,11 +195,7 @@ export async function trashTask(projectPath: string, taskNumber: number): Promis
   const pinned = changes ?? (hasBranch ? `refs/heads/${task.branch}` : null);
   if (pinned) await execGit(['update-ref', trashRef(taskNumber), pinned], projectPath);
 
-  await Promise.all(
-    getChatRepo()
-      .listForTask(projectPath, taskNumber)
-      .map((row) => chatHost.stop(row.id)),
-  );
+  await endSessions({ projectPath, taskNumber });
 
   if (worktreePath) {
     trashLog.info('trashing task worktree', { taskNumber, worktreePath });
@@ -216,6 +211,8 @@ export async function trashTask(projectPath: string, taskNumber: number): Promis
 
   await clearParentReferences(projectPath, taskNumber);
   markTaskTrashed(projectPath, taskNumber, changes);
+  // Whatever started while the worktree was moving is still running.
+  await endSessions({ projectPath, taskNumber });
   return result;
 }
 
@@ -277,6 +274,8 @@ export async function purgeTask(
 ): Promise<TaskPurgeResult> {
   const trashed = getTrashedTask(projectPath, taskNumber);
   if (!trashed) return { success: false, error: 'No such task in the trash' };
+
+  await endSessions({ projectPath, taskNumber });
 
   let branchKept: string | undefined;
   const branch = trashed.branch;

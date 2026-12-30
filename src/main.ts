@@ -47,7 +47,7 @@ import { connectOuid } from './ouid/secret';
 import { ensureLocalInstall, uninstallLocal, type LocalInstall } from './ouid/localInstall';
 import { compareVersions } from './utils/semver';
 import { GENERATION, type Hello } from './ouid/wire';
-import { standInsFor } from './ouid/olderOuid';
+import { callEndingOlder, ENDING_CHANNELS, standInsFor } from './ouid/olderOuid';
 import { answerLinearRelay, handOverLinearKeys } from './linear/keyHandoff';
 import type { RelayRequest } from './ouid/linearRelay';
 import { registerProjectIconScheme, serveProjectIcons, squareProjectIcon } from './projectIconImage';
@@ -608,6 +608,10 @@ function startApp(): void {
     }
   }
 
+  function toWindow(channel: string, args: unknown[]): void {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, ...args);
+  }
+
   /** ouid's channels, bound again whenever it comes back, since an updated one may have more. */
   const bound = { invoke: new Set<string>(), send: new Set<string>() };
   function bindOuidChannels(hello: Hello): void {
@@ -615,9 +619,18 @@ function startApp(): void {
     for (const channel of bound.send) ipcMain.removeAllListeners(channel);
     bound.invoke.clear();
     bound.send.clear();
-    for (const channel of hello.invoke) {
+    const older = {
+      hello,
+      call: (channel: string, args: unknown[]) => client.invoke(channel, args),
+      send: (channel: string, args: unknown[]) => client.send(channel, args),
+      push: toWindow,
+    };
+    for (const channel of new Set([...hello.invoke, ...ENDING_CHANNELS])) {
       if (APP_CHANNELS.has(channel as keyof IpcInvokeContract)) continue;
-      ipcMain.handle(channel, (_event, ...args: unknown[]) => client.invoke(channel, args));
+      ipcMain.handle(
+        channel,
+        (_event, ...args: unknown[]) => callEndingOlder(older, channel, args) ?? client.invoke(channel, args),
+      );
       bound.invoke.add(channel);
     }
     for (const [channel, answer] of Object.entries(standInsFor(hello, (call, args) => client.invoke(call, args)))) {
@@ -837,7 +850,7 @@ function startApp(): void {
         ).catch((error: unknown) => appLog.warn('could not answer a Linear request', { error: String(error) }));
         return;
       }
-      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, ...args);
+      toWindow(channel, args);
     });
     client.onConnect((hello, first) => {
       bindOuidChannels(hello);

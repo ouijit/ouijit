@@ -88,6 +88,7 @@ async function handleOp(op: CliTerminalOp): Promise<CliTerminalResponse> {
   const instance = op.ptyId ? await whenTerminalReady(op.ptyId, TERMINAL_READY_WAIT_MS) : null;
   if (!instance || !op.ptyId) return { ok: false, error: `Session ${op.ptyId} has no terminal in this window` };
 
+  // Asked by a machine whose Ouijit is from before it ended sessions itself.
   if (op.action === 'close') {
     closeProjectTerminal(op.ptyId);
     return { ok: true, ptyId: op.ptyId };

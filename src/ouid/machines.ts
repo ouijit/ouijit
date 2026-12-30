@@ -25,7 +25,7 @@ import { compareVersions } from '../utils/semver';
 import { installDecision, stampsFor } from './installs';
 import { sendRelayed, type RelayRequest } from './linearRelay';
 import { AGENT_LABEL, OUID_UNIT } from './hostSetup';
-import { cardSessionsOfOlder } from './olderOuid';
+import { callEndingOlder, cardSessionsOfOlder } from './olderOuid';
 import { cliFor, koffiFor, localTarget, nodeFor, nonoFor, parseTarget, targetName, type Target } from './runtimes';
 import type { ServeOptions } from './server';
 import { NAMED_AGENT_IDS } from '../agents/registry';
@@ -1544,11 +1544,19 @@ export function machineNamed(values: unknown[]): Machine | null {
   return null;
 }
 
-async function remoteCall(machine: Machine, channel: string, args: unknown[]): Promise<unknown> {
+async function remoteCall(machine: Machine, channel: string, args: unknown[], raw = false): Promise<unknown> {
   await dial(machine);
   if (!machine.connection) {
     throw new Error(`${machine.host} is not connected${machine.detail ? `: ${machine.detail}` : ''}`);
   }
+  const older = {
+    hello: machine.connection.hello,
+    call: (call: string, about: unknown[]) => remoteCall(machine, call, about, true),
+    send: routeSend,
+    push: pushRaw,
+  };
+  const ending = raw ? undefined : callEndingOlder(older, channel, args);
+  if (ending) return ending;
   const result = await machine.connection.invoke(channel, toRemote(machine.host, args) as unknown[]);
   learnIds(machine, result);
   // A terminal's saved output goes to it as it was printed.

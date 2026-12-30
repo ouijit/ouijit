@@ -25,6 +25,10 @@ vi.mock('../../../ptyManager', () => ({
   getPtyTaskContext: () => null,
   callerTerminal: (ptyId: string) => ptyId,
   getPtySpawnContext: () => null,
+  killPty: (ptyId: string) => {
+    const at = sessions.findIndex((s) => s.ptyId === ptyId);
+    if (at >= 0) sessions.splice(at, 1);
+  },
 }));
 
 /**
@@ -137,7 +141,6 @@ describe('ouijit session', () => {
       expect.objectContaining({ action: 'paste', text: 'run the tests again' }),
       expect.objectContaining({ action: 'paste', text: 'one\ntwo' }),
       expect.objectContaining({ action: 'open', projectPath: '/p', taskNumber: 4, resume: true, sandbox: 'none' }),
-      expect.objectContaining({ action: 'close', ptyId: 'pty-new' }),
     ]);
     await expect(ouijit('session', 'read', 'pty-gone')).rejects.toThrow(/not found/);
 

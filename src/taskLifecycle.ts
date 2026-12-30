@@ -20,6 +20,7 @@ import { NAMED_AGENT_IDS, NAMED_AGENTS } from './agents/registry';
 import { listWorktrees, startTask } from './worktree';
 import type { TaskWithWorkspace, TaskWorktreeResult, WorktreeInfo } from './types';
 import { getCachedHealth } from './healthCheck';
+import { endSessions } from './ouid/sessions';
 import { getLogger } from './logger';
 import { deleteOrphanedAttachments, extractAttachmentPaths } from './attachments';
 
@@ -130,6 +131,13 @@ export async function createBranchFromTask(
   return { success: true, task };
 }
 
+/** Not awaited, since a chat takes a moment to go and its move is already made. */
+function endDoneSessions(projectPath: string, taskNumber: number, keep: string[]): void {
+  void endSessions({ projectPath, taskNumber }, keep).catch((error: unknown) =>
+    taskLog.error('could not end the sessions of a done task', { taskNumber, error: String(error) }),
+  );
+}
+
 /**
  * Set task status. Hooks are handled by the renderer (shown in a terminal).
  */
@@ -137,8 +145,13 @@ export async function setTaskStatusWithHooks(
   projectPath: string,
   taskNumber: number,
   status: TaskStatus,
+  keep: string[] = [],
 ): Promise<{ success: boolean; error?: string }> {
+  const before = await getTaskByNumber(projectPath, taskNumber);
   const result = await setTaskStatus(projectPath, taskNumber, status);
+  if (result.success && status === 'done' && before?.status !== 'done') {
+    endDoneSessions(projectPath, taskNumber, keep);
+  }
   if (!result.success) {
     taskLog.error('setStatus failed', { taskNumber, status, error: result.error });
   }
@@ -153,8 +166,13 @@ export async function reorderTaskWithHooks(
   taskNumber: number,
   newStatus: TaskStatus,
   targetIndex: number,
+  keep: string[] = [],
 ): Promise<{ success: boolean; error?: string }> {
+  const before = await getTaskByNumber(projectPath, taskNumber);
   const result = await reorderTask(projectPath, taskNumber, newStatus, targetIndex);
+  if (result.success && newStatus === 'done' && before?.status !== 'done') {
+    endDoneSessions(projectPath, taskNumber, keep);
+  }
   if (!result.success) {
     taskLog.error('reorder failed', { taskNumber, status: newStatus, error: result.error });
   }

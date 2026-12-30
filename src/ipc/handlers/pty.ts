@@ -1,16 +1,9 @@
 import { typedHandle, typedOn } from '../helpers';
-import {
-  spawnPty,
-  reconnectPty,
-  getActiveSessions,
-  writeToPty,
-  resizePty,
-  killPty,
-  setPtyLabel,
-} from '../../ptyManager';
+import { spawnPty, reconnectPty, getActiveSessions, writeToPty, resizePty, setPtyLabel } from '../../ptyManager';
 import { resolveSandbox } from '../../sandbox/resolve';
 import { chatHost } from '../../chat/host';
 import { requireTask } from '../../sessions';
+import { endSessions } from '../../ouid/sessions';
 
 export function registerPtyHandlers(): void {
   typedHandle('pty:spawn', async ({ sandbox, ...options }) => {
@@ -24,7 +17,7 @@ export function registerPtyHandlers(): void {
 
   typedOn('pty:write', (ptyId, data) => writeToPty(ptyId, data));
   typedOn('pty:resize', (ptyId, cols, rows) => resizePty(ptyId, cols, rows));
-  typedOn('pty:kill', (ptyId) => killPty(ptyId));
+  typedOn('pty:kill', (ptyId) => void endSessions({ sessionId: ptyId }));
   typedHandle('pty:get-active-sessions', () => getActiveSessions());
   typedHandle('pty:reconnect', (ptyId) => reconnectPty(ptyId));
   typedOn('pty:set-label', (ptyId, label) => {

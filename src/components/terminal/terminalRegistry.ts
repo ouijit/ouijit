@@ -8,6 +8,12 @@ import type { RegisteredTerminal } from './terminalTypes';
 
 export const terminalInstances = new Map<string, RegisteredTerminal>();
 
+/** Ends the script or shell a panel shows, with its view. */
+export function endRunner(runner: RegisteredTerminal): void {
+  void window.api.sessions.end(runner.ptyId).catch(() => {});
+  runner.dispose();
+}
+
 const restoresInFlight = new Map<string, Promise<unknown>>();
 
 const POLL_MS = 50;

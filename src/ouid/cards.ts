@@ -1,7 +1,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { chatHost } from '../chat/host';
-import type { CardSession } from '../chat/model';
+import type { CardSession, ChatSessionInfo } from '../chat/model';
 import { getTaskByNumber } from '../db';
 import { getOuidDir } from '../paths';
 import type { CardState } from '../types';
@@ -49,6 +49,11 @@ export function forgetCard(id: string): void {
   if (!(id in load())) return;
   delete load()[id];
   save();
+}
+
+export function forgetChatCards(matches: (info: ChatSessionInfo) => boolean): void {
+  const ids = Object.entries(load()).flatMap(([id, card]) => (card.chat ? [id] : []));
+  for (const { info } of chatHost.cardSessions(ids)) if (matches(info)) forgetCard(info.id);
 }
 
 /** Every live chat, and each stopped one with a card whose task is still open; a card left on a finished task, or whose chat is gone, is forgotten. */

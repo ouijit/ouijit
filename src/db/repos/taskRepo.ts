@@ -82,6 +82,12 @@ export class TaskRepo {
       .get(dir, dir) as TaskRow | undefined;
   }
 
+  getAnyByWorktree(projectPath: string, worktreePath: string): TaskRow | undefined {
+    return this.db
+      .prepare(`${SELECT_TASK} WHERE project_path = ? AND worktree_path = ? AND worktree_path <> project_path`)
+      .get(projectPath, worktreePath) as TaskRow | undefined;
+  }
+
   getByTaskNumber(projectPath: string, taskNumber: number): TaskRow | undefined {
     return this.db
       .prepare(`${SELECT_TASK} WHERE project_path = ? AND task_number = ? AND ${LIVE}`)

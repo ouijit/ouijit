@@ -175,6 +175,16 @@ export async function getTaskByNumber(projectPath: string, taskNumber: number): 
   return row ? rowToTask(row) : null;
 }
 
+/** False once it is in the trash or deleted. */
+export function taskExists(projectPath: string, taskNumber: number): boolean {
+  return !!repos().taskRepo.getByTaskNumber(projectPath, taskNumber);
+}
+
+/** In the trash or not. */
+export function taskNumberOfWorktree(projectPath: string, worktreePath: string): number | null {
+  return repos().taskRepo.getAnyByWorktree(projectPath, worktreePath)?.task_number ?? null;
+}
+
 export interface TrashedTask extends TaskMetadata {
   projectPath: string;
   trashedAt: string;
