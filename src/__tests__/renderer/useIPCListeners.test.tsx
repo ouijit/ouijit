@@ -314,42 +314,38 @@ describe('useIPCListeners — CLI task lifecycle', () => {
     expect(useWaitingStore.getState().items).toEqual([]);
   });
 
-  test('a done hook skipped, or closed with nowhere left to answer it, finishes the task without it', async () => {
+  test('a done hook still asks once the card that moved its task is gone: Run runs it, and Skip or closing the toast does nothing', async () => {
     useWaitingStore.setState({ items: [], shownOn: {} });
     vi.mocked(window.api.hooks.get).mockResolvedValue({
       done: { id: 'd', type: 'done', name: 'Push', command: 'git push' },
     });
     const stubs = installListenerStubs();
     renderHook(() => useIPCListeners());
-    const finished = () => vi.mocked(completeTask).mock.calls.map(([opts]) => [opts.hookControl, opts.skipStatusWrite]);
-    const skipped = [{ mode: 'skip', command: undefined }, true];
-
-    stubs.cliTaskCompletedCb!(completedPayload({ fromPtyId: 'pty-agent' }));
-    await flush();
     const toast = render(<WaitingToasts />);
+    const done = async () => {
+      act(() => {
+        useTerminalStore.getState().addTerminal(PROJECT, 'pty-agent', { taskId: 9 });
+        void dropEnded({ scope: { projectPath: PROJECT, taskNumber: 9 }, kept: [] });
+        stubs.cliTaskCompletedCb!(completedPayload({ fromPtyId: 'pty-agent' }));
+      });
+      await act(flush);
+    };
+
+    await done();
+    toast.getByText('Push');
+    expect(toast.queryByText('Go to')).toBeNull();
     fireEvent.click(toast.getByText('Skip'));
-    expect(finished()).toEqual([skipped]);
-    expect(useWaitingStore.getState().items).toEqual([]);
-
-    // Closing the toast leaves the question on the card that asked. Closing that card brings the toast back.
-    stubs.cliTaskCompletedCb!(completedPayload({ fromPtyId: 'pty-agent' }));
-    await flush();
+    expect(toast.queryByRole('status')).toBeNull();
+    await done();
     fireEvent.click(toast.getByLabelText('Close'));
-    expect(toast.queryByText('Skip')).toBeNull();
-    act(() => {
-      useTerminalStore.getState().addTerminal(PROJECT, 'pty-agent');
-      void dropEnded({ scope: { sessionId: 'pty-agent' }, kept: [] });
-    });
-    expect(finished()).toEqual([skipped]);
-    fireEvent.click(toast.getByLabelText('Close'));
-    expect(finished()).toEqual([skipped, skipped]);
-    expect(useWaitingStore.getState().items).toEqual([]);
+    expect(toast.queryByRole('status')).toBeNull();
+    expect(completeTask).not.toHaveBeenCalled();
 
-    stubs.cliTaskCompletedCb!(completedPayload({ fromPtyId: 'pty-agent' }));
-    await flush();
+    await done();
     fireEvent.click(toast.getByText('Run'));
-    expect(finished().slice(2)).toEqual([[{ mode: 'run', command: undefined }, true]]);
-    toast.unmount();
+    expect(vi.mocked(completeTask).mock.calls.map(([opts]) => [opts.hookControl, opts.skipStatusWrite])).toEqual([
+      [{ mode: 'run', command: undefined }, true],
+    ]);
   });
 
   test("a sandboxed caller's --run-hook runs a sandboxed hook at once, and waits for the user when the hook would run on the host", async () => {

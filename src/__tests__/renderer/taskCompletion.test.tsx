@@ -41,7 +41,7 @@ describe('completeTask', () => {
     vi.mocked(window.api.task.getAll).mockResolvedValue([]);
   });
 
-  test('the hook starts beside what runs on the task, and is all that ouid is told to keep, from the app or the CLI', async () => {
+  test('from the app the hook starts first and is all that ouid is told to keep; from the CLI the move is made, and only the hook starts', async () => {
     vi.mocked(window.api.hooks.get).mockResolvedValue({
       done: { command: 'echo hey', name: 'Done', source: 'configured', priority: 0 },
     });
@@ -70,7 +70,7 @@ describe('completeTask', () => {
       skipStatusWrite: true,
     });
     expect(window.api.task.setStatus).toHaveBeenCalledTimes(1);
-    expect(window.api.sessions.endTask).toHaveBeenCalledWith(PROJECT, 7, [hook()]);
+    expect(addProjectTerminal).toHaveBeenCalledTimes(2);
   });
 
   test('hookControl skip: configured hook is bypassed, no dialog', async () => {

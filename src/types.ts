@@ -407,7 +407,6 @@ export interface CliCaller {
   fromSandbox?: boolean;
 }
 
-/** A task that was trashed or deleted, or, with no number, a project that was removed. */
 export interface CliHookControl {
   hookMode?: CliHookMode;
   /** The one-off command when `hookMode` is `command`. */
@@ -922,7 +921,6 @@ export interface ElectronAPI {
     stopAll(host?: string | null): Promise<{ left: number }>;
     /** Ends a terminal or chat, with what runs beside it. */
     end(sessionId: string): Promise<void>;
-    endTask(projectPath: string, taskNumber: number, keep: string[]): Promise<void>;
     onEnded(callback: (ended: SessionsEnded) => void): () => void;
     onConfirmStopAll(callback: () => void): () => void;
     onFocus(callback: (sessionId: string, projectPath: string) => void): () => void;
@@ -954,14 +952,12 @@ export interface ElectronAPI {
       } & CliHookControl,
     ) => void,
   ): () => void;
-  takeCliTaskCompleted(requestId: number): Promise<void>;
   /** Listen for a CLI-initiated done transition that needs terminal cleanup + hook spawn */
   onCliTaskCompleted(
     callback: (
       payload: {
         project: string;
         taskNumber: number;
-        requestId?: number;
         task: TaskWithWorkspace;
       } & CliHookControl,
     ) => void,

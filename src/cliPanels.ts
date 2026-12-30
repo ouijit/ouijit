@@ -28,15 +28,12 @@ import {
   type CliAskOp,
   type CliAskResponse,
 } from './types';
-import type { IpcPushContract } from './ipc/contract';
 import type { CaptureShot, CaptureShotRequest } from './capture/types';
 
 const cliPanelsLog = getLogger().scope('cliPanels');
 
 /** How long to wait for the renderer's reply before giving up. */
 const REQUEST_TIMEOUT_MS = TERMINAL_READY_WAIT_MS + 2000;
-/** A window says it has a move the moment it hears of it. */
-const TAKEN_WITHIN_MS = 3000;
 
 let nextRequestId = 1;
 
@@ -49,7 +46,7 @@ const pending = new Map<number, Pending>();
 
 function settle(
   requestId: number,
-  response: { ok: boolean } | CliPanelResponse | CliTagResponse | CliTerminalResponse | CliAskResponse | CaptureShot,
+  response: CliPanelResponse | CliTagResponse | CliTerminalResponse | CliAskResponse | CaptureShot,
 ): void {
   const entry = pending.get(requestId);
   if (!entry) return; // late or duplicate reply — request already settled
@@ -62,7 +59,6 @@ export function initCliPanels(): void {
   typedHandle('cli-panels:respond', (requestId, response) => settle(requestId, response));
   typedHandle('cli-tags:respond', (requestId, response) => settle(requestId, response));
   typedHandle('cli-terminals:respond', (requestId, response) => settle(requestId, response));
-  typedHandle('cli-task-completed:taken', (requestId) => settle(requestId, { ok: true }));
   typedHandle('cli-asks:respond', (requestId, response) => settle(requestId, response));
   typedHandle('capture:shot', (requestId, response) => settle(requestId, response));
 }
@@ -96,15 +92,6 @@ function request<R extends { ok: boolean; error?: string }>(
     pending.set(requestId, { resolve, timer });
     push(requestId);
   });
-}
-
-/** A move to Done for a window to run the hook of. Not `ok` where no window took it. */
-export function cliDoneRequest(move: IpcPushContract['cli:task-completed']['args'][0]): Promise<{ ok: boolean }> {
-  return request(
-    (requestId) => typedPush('cli:task-completed', { ...move, requestId }),
-    { taskNumber: move.taskNumber, action: 'done' },
-    { ms: TAKEN_WITHIN_MS },
-  );
 }
 
 export function cliPanelRequest(op: Omit<CliPanelOp, 'requestId'>): Promise<CliPanelResponse> {

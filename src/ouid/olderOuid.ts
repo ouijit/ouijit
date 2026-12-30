@@ -44,8 +44,6 @@ function endedBy(channel: string, args: unknown[]): SessionsEnded | null {
   switch (channel) {
     case 'sessions:end':
       return { scope: { sessionId: first as string }, kept: [] };
-    case 'sessions:end-task':
-      return { scope: task, kept: third as string[] };
     case 'task:set-status':
       return third === 'done' ? { scope: task, kept: (fourth as string[]) ?? [] } : null;
     case 'task:reorder':
@@ -60,7 +58,7 @@ function endedBy(channel: string, args: unknown[]): SessionsEnded | null {
 }
 
 /** Channels an ouid may lack that `callEndingOlder` answers. */
-export const ENDING_CHANNELS = ['sessions:end', 'sessions:end-task'];
+export const ENDING_CHANNELS = ['sessions:end'];
 
 export interface OlderOuid {
   hello: Hello;
@@ -88,7 +86,7 @@ export function callEndingOlder({ hello, call, send, push }: OlderOuid, channel:
     });
     const ptys = (await call('pty:get-active-sessions', [])) as ActiveSession[];
     const chats = (await call('chat:list-live', [])) as ChatSessionInfo[];
-    const answer = channel.startsWith('sessions:') ? undefined : await call(channel, args);
+    const answer = channel === 'sessions:end' ? undefined : await call(channel, args);
     if ((answer as { success?: boolean } | undefined)?.success === false) return answer;
     const terminals = ptys.filter((s) => ending(s.ptyId, at(s.projectPath, s.taskId))).map((s) => s.ptyId);
     const ids = chats.filter((c) => ending(c.id, at(c.projectPath, c.taskId))).map((c) => c.id);

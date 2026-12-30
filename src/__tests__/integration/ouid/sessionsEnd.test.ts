@@ -21,9 +21,9 @@ writeFakeExecutable(
   path.join(bin, 'claude'),
   '#!/bin/sh\n[ "$1" = --version ] && echo "2.1.0 (Claude Code)" || exec sleep 60\n',
 );
-/** How long a move held for a window waits with no window there. */
-const ALONE_MS = 1000;
-const env = { PATH: `${bin}:${process.env.PATH}`, OUIJIT_HELD_MOVES_MS: String(ALONE_MS) };
+const launcher = path.join(root, 'launcher.sh');
+writeFakeExecutable(launcher, '#!/bin/sh\n[ "$1" = -- ] && shift\nexec "$@"\n');
+const env = { PATH: `${bin}:${process.env.PATH}` };
 
 afterAll(async () => {
   if (ouid) await shutDown(ouid);
@@ -167,10 +167,6 @@ const trashedBefore = ({ repo, task }: Busy, daysAgo = 0) =>
     task,
   );
 
-/** Moved to Done with its sessions left for the hook to start beside. */
-const doneBefore = ({ repo, task }: Busy) =>
-  sql("UPDATE tasks SET status = 'done' WHERE project_path = ? AND task_number = ?", repo, task);
-
 const taskRoute = ({ repo, task }: Busy, rest = '', query = '') =>
   `tasks/${task}${rest}?project=${encodeURIComponent(repo)}${query}`;
 
@@ -191,10 +187,6 @@ const WAYS: Record<string, (work: Busy) => Promise<unknown> | void> = {
   'task:set-status': ({ repo, task }) => invoke('task:set-status', repo, task, 'done'),
   'task:reorder': ({ repo, task }) => invoke('task:reorder', repo, task, 'done', 0),
   'PATCH tasks/:number/status': (work) => api('PATCH', taskRoute(work, '/status'), { status: 'done' }),
-  'sessions:end-task': (work) => {
-    doneBefore(work);
-    return invoke('sessions:end-task', work.repo, work.task, []);
-  },
 };
 
 /** Every way a project goes away. */
@@ -269,67 +261,44 @@ test('whatever takes a task, a project or a session away, nothing it ran is left
     for (const { cards } of windows) expect(cards.has(one.chat)).toBe(false);
   }
 
-  // A done hook is started beside the work it follows, by a window, which then has the rest end.
+  // A done hook waits on the user, or starts, only once what ran on the task has ended. The window hears of the
+  // move after the ending, so the terminal it starts then is not part of it. Whoever asked was itself ended.
   const hooked = await busy(repo, 'hooked');
   await invoke('hooks:save', repo, { type: 'done', name: 'Done', command: 'true' });
-  const unhooked = await busy(repo, 'unhooked');
-  windows[0].connection.onPush((channel, args) => {
-    const move = args[0] as { taskNumber: number; requestId: number };
-    if (channel === 'cli:task-completed' && move.taskNumber === hooked.task) {
-      void invoke('cli-task-completed:taken', move.requestId);
-    }
+  const heard: string[] = [];
+  const hook = `pty-hook-${hooked.task}`;
+  windows[0].connection.onPush((channel) => {
+    if (channel === 'sessions:ended') heard.push(channel);
+    if (channel !== 'cli:task-completed' || heard.includes(channel)) return;
+    heard.push(channel);
+    const at = { projectPath: repo, cwd: hooked.worktree, worktreePath: hooked.worktree, taskId: hooked.task };
+    void invoke('pty:spawn', { ...at, ptyId: hook, command: 'sleep 600' });
   });
-  await api('PATCH', taskRoute(hooked, '/status'), { status: 'done' });
-  // No window takes this one, as when the app runs with its window closed.
-  await api('PATCH', taskRoute(unhooked, '/status'), { status: 'done' });
-  await expectNothingLeft('unhooked', unhooked);
-  expect(await running()).toEqual(expect.arrayContaining(hooked.ids));
-  const [hook] = hooked.ids;
-  await invoke('sessions:end-task', repo, hooked.task, [hook]);
-  expect((await running()).filter((id) => hooked.ids.includes(id)).sort()).toEqual([hook, 'pty-hooked-script'].sort());
-  expect(windows[1].cards.has(hook)).toBe(true);
+  await api('PATCH', taskRoute(hooked, '/status'), { status: 'done', hookMode: 'run' });
+  await expectNothingLeft('hooked', hooked);
+  await vi.waitFor(() => expect(heard).toEqual(['sessions:ended', 'cli:task-completed']));
+  await vi.waitFor(async () => expect(await running()).toContain(hook));
   await api('PATCH', taskRoute(kept, '/status'), { status: 'in_review' });
   await invoke('task:trash', repo, hooked.task);
-  await expectNothingLeft('hooked', hooked);
+  await vi.waitFor(async () => expect(await running()).not.toContain(hook));
 
-  // The hook waits on the user in a window, which goes before they answer: closed or loading again, then with
-  // ouid, which on its way back finds no window either. A task moved on from Done meanwhile keeps what it runs.
-  const held = async (name: string) => {
-    const work = await busy(repo, name);
-    const took = new Promise<void>((resolve) => {
-      const stop = ouid.connection.onPush((channel, args) => {
-        const move = args[0] as { taskNumber: number; requestId: number };
-        if (channel !== 'cli:task-completed' || move.taskNumber !== work.task) return;
-        stop();
-        void invoke('cli-task-completed:taken', move.requestId).then(() => resolve());
-      });
-    });
-    await api('PATCH', taskRoute(work, '/status'), { status: 'done' });
-    await took;
-    return work;
-  };
-  const reloaded = await held('reloaded');
-  const movedOn = await held('movedOn');
-  await api('PATCH', taskRoute(movedOn, '/status'), { status: 'in_progress' });
-  await new Promise((resolve) => setTimeout(resolve, ALONE_MS * 2));
-  expect(await running()).toEqual(expect.arrayContaining([...reloaded.ids, ...movedOn.ids]));
-  ouid.connection.send('sessions:window-gone', []);
-  await expectNothingLeft('reloaded', reloaded);
-  expect(await running()).toEqual(expect.arrayContaining(movedOn.ids));
-
-  const quit = await held('quit');
-  windows[1].connection.close();
-  await ouid.stop();
-  windows = [];
-  await start();
-  await new Promise((resolve) => setTimeout(resolve, ALONE_MS * 2));
-  expect(await running()).toContain(quit.terminal);
-  ouid.connection.close();
-  await vi.waitFor(() => expect(quit.pids.filter(alive)).toEqual([]), { timeout: 20_000 });
-  ouid.connection = await connectOuid(userData);
-  await expectNothingLeft('quit', quit);
-  expect(await running()).toContain(movedOn.terminal);
-  windows = [new Window(ouid.connection), new Window(await connectOuid(userData))];
+  // Asked for from a sandbox, the hook still goes to that sandbox, though the terminal that says which has ended.
+  await invoke('sandbox:set-custom-config', repo, { command: launcher });
+  await invoke('settings:set-global', `sandboxCliAccess:${repo}`, 'task');
+  const boxed = await busy(repo, 'boxed');
+  const moves: unknown[] = [];
+  windows[1].connection.onPush((channel, args) => channel === 'cli:task-completed' && moves.push(args[0]));
+  const { url } = await access;
+  const patch = `curl -s -X PATCH -H "Authorization: Bearer $OUIJIT_API_TOKEN" -H 'Content-Type: application/json' -d '{"status":"done","hookMode":"run"}' '${url}/api/${taskRoute(boxed, '/status')}'`;
+  const at = { projectPath: repo, cwd: boxed.worktree, worktreePath: boxed.worktree, taskId: boxed.task };
+  expect(
+    await invoke('pty:spawn', { ...at, ptyId: 'pty-boxed-asker', sandbox: 'custom', command: patch }),
+  ).toMatchObject({ success: true });
+  await expectNothingLeft('boxed', boxed);
+  await vi.waitFor(() =>
+    expect(moves).toMatchObject([{ fromPtyId: 'pty-boxed-asker', fromSandbox: true, sandbox: { provider: 'custom' } }]),
+  );
+  expect(await running()).not.toContain('pty-boxed-asker');
 
   for (const [index, [, remove]] of Object.entries(PROJECT_WAYS).entries()) {
     const gone = repository(`project${index}`);

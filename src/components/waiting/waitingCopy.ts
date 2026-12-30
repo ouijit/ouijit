@@ -22,17 +22,6 @@ export function runWaiting(item: Waiting, privately = false): void {
   item.run();
 }
 
-export function declineWaiting(item: Waiting): void {
-  useWaitingStore.getState().remove(item.id);
-  if (item.kind === 'move') item.skip?.();
-}
-
-/** Closing a toast leaves its question on the card that asked, or skips it where that card is closed. */
-export function closeToast(item: Waiting): void {
-  if (item.kind === 'move' && item.cardClosed) declineWaiting(item);
-  else useWaitingStore.getState().hideToast(item.id);
-}
-
 export function useTaskName(item: Waiting): string | null {
   return useAppStore((s) =>
     item.kind === 'move'
@@ -93,7 +82,7 @@ export function waitingActions(item: Waiting): WaitingAction[] {
   const decline: WaitingAction = {
     key: 'decline',
     label: item.kind === 'ask' ? 'Decline' : 'Skip',
-    act: () => declineWaiting(item),
+    act: () => useWaitingStore.getState().remove(item.id),
   };
   if (item.kind === 'move') return [decline, { key: 'run', label: 'Run', act: () => runWaiting(item) }];
   const verb = askVerb(item.ask);

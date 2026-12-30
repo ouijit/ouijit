@@ -159,9 +159,6 @@ const mockApi = {
     onConfirmStopAll: vi.fn().mockReturnValue(() => {}),
     onFocus: vi.fn().mockReturnValue(() => {}),
     end: vi.fn(async (sessionId: string) => ended({ scope: { sessionId }, kept: [] })),
-    endTask: vi.fn(async (projectPath: string, taskNumber: number, kept: string[]) =>
-      ended({ scope: { projectPath, taskNumber }, kept }),
-    ),
     onEnded: vi.fn((listener: (ended: SessionsEnded) => void) => {
       endedListeners.add(listener);
       return () => endedListeners.delete(listener);
@@ -309,7 +306,6 @@ const mockApi = {
     onOp: vi.fn().mockReturnValue(() => {}),
     respond: vi.fn().mockResolvedValue(undefined),
   },
-  takeCliTaskCompleted: vi.fn().mockResolvedValue(undefined),
   cliTerminals: {
     onOp: vi.fn().mockReturnValue(() => {}),
     respond: vi.fn().mockResolvedValue(undefined),

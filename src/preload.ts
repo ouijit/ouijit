@@ -481,8 +481,6 @@ contextBridge.exposeInMainWorld('api', {
     summary: () => typedInvoke('sessions:summary'),
     stopAll: (host?: string | null) => typedInvoke('sessions:stop-all', host),
     end: (sessionId: string) => typedInvoke('sessions:end', sessionId),
-    endTask: (projectPath: string, taskNumber: number, keep: string[]) =>
-      typedInvoke('sessions:end-task', projectPath, taskNumber, keep),
     onEnded: (callback: (ended: SessionsEnded) => void) => typedListen('sessions:ended', callback),
     onConfirmStopAll: listenConfirmStopAll,
     onFocus: (callback: (sessionId: string, projectPath: string) => void) => typedListen('sessions:focus', callback),
@@ -516,13 +514,11 @@ contextBridge.exposeInMainWorld('api', {
     ) => void,
   ) => typedListen('cli:task-started', callback),
 
-  takeCliTaskCompleted: (requestId: number) => typedInvoke('cli-task-completed:taken', requestId),
   onCliTaskCompleted: (
     callback: (
       payload: {
         project: string;
         taskNumber: number;
-        requestId?: number;
         task: TaskWithWorkspace;
       } & CliHookControl,
     ) => void,

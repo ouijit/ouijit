@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react';
-import type { Waiting } from '../../stores/waitingStore';
+import { useWaitingStore, type Waiting } from '../../stores/waitingStore';
+import { useTerminalStore } from '../../stores/terminalStore';
 import { focusTerminal } from '../navigation';
 import { isHomeChat } from '../../stores/homeChatStore';
 import { openHomeChat } from '../chat/homeChatActions';
@@ -7,7 +8,7 @@ import { Icon } from '../terminal/Icon';
 import { useAsker } from './WaitingDialog';
 import { usePlaceToGo, useToasted } from './placement';
 import { Stepper } from './WaitingArea';
-import { closeToast, moveTitle, useMovesOwnTask, useTaskName, waitingActions } from './waitingCopy';
+import { moveTitle, useMovesOwnTask, useTaskName, waitingActions } from './waitingCopy';
 
 /**
  * What agents left that is shown nowhere on screen, until it is answered or its
@@ -28,6 +29,12 @@ export function WaitingToasts() {
   );
 }
 
+/** A move to Done outlasts the card that asked, which it closes. */
+function useIsOpen(id: string): boolean {
+  const card = useTerminalStore((s) => id in s.displayStates);
+  return card || isHomeChat(id);
+}
+
 const pill =
   'shrink-0 px-2.5 py-1 text-xs font-medium rounded-full transition-colors duration-150 [-webkit-app-region:no-drag]';
 
@@ -35,7 +42,10 @@ function WaitingToast({ item, stepper }: { item: Waiting; stepper: ReactNode }) 
   const asker = useAsker(item.from);
   const taskName = useTaskName(item);
   const ownTask = useMovesOwnTask(item);
+  const { hideToast } = useWaitingStore.getState();
   const place = usePlaceToGo(item);
+  const askerOpen = useIsOpen(item.from);
+  const placeOpen = useIsOpen(place);
   const actions = waitingActions(item);
   const run = actions.at(-1)!;
 
@@ -61,7 +71,7 @@ function WaitingToast({ item, stepper }: { item: Waiting; stepper: ReactNode }) 
         {stepper}
         <button
           className="shrink-0 flex items-center justify-center w-5 h-5 rounded-full text-text-tertiary hover:text-text-secondary hover:bg-ink/[0.06] transition-colors duration-150 [-webkit-app-region:no-drag]"
-          onClick={() => closeToast(item)}
+          onClick={() => hideToast(item.id)}
           aria-label="Close"
         >
           <Icon name="x" className="w-3 h-3" />
@@ -70,7 +80,7 @@ function WaitingToast({ item, stepper }: { item: Waiting; stepper: ReactNode }) 
       <div className="pl-3.5 truncate text-xs text-text-secondary">
         {item.kind === 'ask' ? (
           <span className="font-mono">{item.ask.command}</span>
-        ) : ownTask ? (
+        ) : ownTask || !askerOpen ? (
           item.hookName || 'Hook'
         ) : (
           `${item.hookName || 'Hook'}, from ${asker.name}`
@@ -85,12 +95,14 @@ function WaitingToast({ item, stepper }: { item: Waiting; stepper: ReactNode }) 
             {actions[0].label}
           </button>
         )}
-        <button
-          className={`${pill} bg-ink/[0.08] hover:bg-ink/[0.12]`}
-          onClick={() => void (isHomeChat(place) ? openHomeChat(place) : focusTerminal(place))}
-        >
-          Go to
-        </button>
+        {placeOpen && (
+          <button
+            className={`${pill} bg-ink/[0.08] hover:bg-ink/[0.12]`}
+            onClick={() => void (isHomeChat(place) ? openHomeChat(place) : focusTerminal(place))}
+          >
+            Go to
+          </button>
+        )}
       </div>
     </div>
   );

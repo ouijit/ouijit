@@ -4,7 +4,8 @@
  * so the observable behavior of marking a task done is identical regardless
  * of where it's triggered.
  *
- * Order is (prompt) → spawn → persist, which ends the task's other sessions. With no hookControl
+ * Order is (prompt) → spawn → persist, which ends the task's other sessions. From the CLI, ouid has
+ * already persisted and ended them, so only the hook's terminal is left to spawn. With no hookControl
  * the Done dialog is shown first — the same prompt every other column shows —
  * and its result drives the spawn; shift-drag and the CLI pass an explicit
  * hookControl to run/skip headlessly.
@@ -147,14 +148,12 @@ async function completeTaskInner(opts: CompleteTaskOptions): Promise<void> {
   }
 
   // 3. Persist status (and order, for the kanban-drag entry point), on which
-  //    ouid ends what else runs on the task. The CLI path sets `skipStatusWrite`
-  //    because ouid already wrote it, and left its sessions for the hook to start beside.
+  //    ouid ends what else runs on the task.
   const keep = [hookTerminal];
   if (targetIndex != null) {
     await moveTask(projectPath, taskNumber, 'done', targetIndex, keep);
   } else {
-    if (skipStatusWrite) await window.api.sessions.endTask(projectPath, taskNumber, keep);
-    else await window.api.task.setStatus(projectPath, taskNumber, 'done', keep);
+    if (!skipStatusWrite) await window.api.task.setStatus(projectPath, taskNumber, 'done', keep);
     await loadTasks(projectPath);
   }
 }

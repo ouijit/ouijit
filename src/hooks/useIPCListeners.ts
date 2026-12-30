@@ -71,7 +71,6 @@ async function stageOrRun(
       ...(message && { message }),
       outsideSandbox: !!move.fromSandbox && onHost,
       run: () => run(true, wouldOpenDialog ? { ...move, hookMode: 'run', hookCommand: undefined } : move),
-      ...(hookType === 'done' && { skip: () => run(true, { ...move, hookMode: 'skip', hookCommand: undefined }) }),
     });
     return;
   }
@@ -283,7 +282,6 @@ export function useIPCListeners() {
     cleanups.push(
       window.api.onCliTaskCompleted((payload) => {
         ipcLog.info('CLI task-completed', { project: payload.project, taskNumber: payload.taskNumber });
-        if (payload.requestId !== undefined) void window.api.takeCliTaskCompleted(payload.requestId);
         void runCliCompletion(payload.project, payload);
       }),
     );

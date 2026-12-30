@@ -31,10 +31,6 @@ export type Waiting = { id: number; from: string; at: number; toastHidden?: bool
       /** The hook runs on the host though the agent that moved the task is sandboxed. */
       outsideSandbox: boolean;
       run: () => void;
-      /** What skipping the hook leaves to do. */
-      skip?: () => void;
-      /** The card that asked is closed, so once its toast is too there is nowhere left to answer. */
-      cardClosed?: boolean;
     }
 );
 
@@ -49,8 +45,6 @@ interface WaitingStore {
   /** Take an item off the queue. An ask not yet run is declined. */
   remove: (id: number) => void;
   hideToast: (id: number) => void;
-  /** The card `from` is closed: moves waiting on it go back to a toast. */
-  cardClosed: (from: string) => void;
   cardMounted: (ptyId: string) => () => void;
 }
 
@@ -71,14 +65,6 @@ export const useWaitingStore = create<WaitingStore>()((set, get) => ({
     set({ items: get().items.filter((i) => i.id !== id) });
   },
   hideToast: (id) => set({ items: get().items.map((i) => (i.id === id ? { ...i, toastHidden: true } : i)) }),
-  cardClosed: (from) => {
-    if (!get().items.some((i) => i.kind === 'move' && i.from === from)) return;
-    set({
-      items: get().items.map((i) =>
-        i.kind === 'move' && i.from === from ? { ...i, toastHidden: false, cardClosed: true } : i,
-      ),
-    });
-  },
   cardMounted: (ptyId) => {
     const count = (delta: number) => {
       const { [ptyId]: was = 0, ...rest } = get().shownOn;
