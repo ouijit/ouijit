@@ -116,13 +116,31 @@ export function verifyToken(candidate: string): AuthContext | null {
   return null;
 }
 
+const starting = new Map<string, Promise<void>>();
+
+/**
+ * Hold what a terminal's program asks until the returned function is called:
+ * it runs, with its token, before ouid has attached to it and can say which
+ * project, task and sandbox it is in.
+ */
+export function holdCallsFrom(ptyId: string): () => void {
+  const { promise, resolve } = Promise.withResolvers<void>();
+  starting.set(ptyId, promise);
+  return () => {
+    starting.delete(ptyId);
+    resolve();
+  };
+}
+
 /**
  * Parse an Authorization header and return the auth context if the
- * bearer token is valid.
+ * bearer token is valid, once its terminal has started.
  */
-export function authenticateRequest(authHeader: string | undefined): AuthContext | null {
+export async function authenticateRequest(authHeader: string | undefined): Promise<AuthContext | null> {
   if (!authHeader) return null;
   const match = /^Bearer\s+(.+)$/i.exec(authHeader);
   if (!match) return null;
-  return verifyToken(match[1].trim());
+  const auth = verifyToken(match[1].trim());
+  if (auth) await starting.get(auth.ptyId);
+  return auth;
 }

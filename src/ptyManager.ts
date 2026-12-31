@@ -9,7 +9,7 @@ import { hostEnv, ouijitSessionEnv, sandboxLaunch, SandboxLaunchError } from './
 import { sandboxReferenceEnv } from './sandbox/cliAccess';
 import { pushRaw, typedPush } from './ipc/helpers';
 import { getLogger } from './logger';
-import { issueToken, registerStaticToken, revokeToken, type ApiScope } from './apiAuth';
+import { holdCallsFrom, issueToken, registerStaticToken, revokeToken, type ApiScope } from './apiAuth';
 import { dropDecisionsFrom } from './decisions';
 import { terminalLocale } from './locale';
 import { randomBytes } from 'node:crypto';
@@ -233,6 +233,7 @@ export async function spawnPty(
   const wrapper = getSandboxProvider(sandbox?.provider);
   const ptyId = options.ptyId ?? generateId('pty');
   const scope: ApiScope = wrapper ? 'sandbox' : 'host';
+  const releaseCalls = holdCallsFrom(ptyId);
   try {
     const shell = getDefaultShell();
 
@@ -353,6 +354,8 @@ export async function spawnPty(
       success: false,
       error: error instanceof Error ? error.message : 'Failed to spawn PTY',
     };
+  } finally {
+    releaseCalls();
   }
 }
 

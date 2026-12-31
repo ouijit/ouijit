@@ -8,7 +8,7 @@ import { connectOuid } from '../../../ouid/secret';
 import type { Connection } from '../../../ouid/wire';
 import type { TaskWorktreeResult } from '../../../types';
 import { writeFakeExecutable } from '../../fakeExecutable';
-import { shutDown, startOuid, tmpDir, type OuidProcess } from './ouidProcess';
+import { output, shutDown, startOuid, tmpDir, type OuidProcess } from './ouidProcess';
 
 const root = tmpDir('ouijit-ouid-sessions-end-');
 const userData = path.join(root, 'data');
@@ -291,10 +291,13 @@ test('whatever takes a task, a project or a session away, nothing it ran is left
   const { url } = await access;
   const patch = `curl -s -X PATCH -H "Authorization: Bearer $OUIJIT_API_TOKEN" -H 'Content-Type: application/json' -d '{"status":"done","hookMode":"run"}' '${url}/api/${taskRoute(boxed, '/status')}'`;
   const at = { projectPath: repo, cwd: boxed.worktree, worktreePath: boxed.worktree, taskId: boxed.task };
+  const printed = output(ouid.connection, 'pty-boxed-asker');
   expect(
     await invoke('pty:spawn', { ...at, ptyId: 'pty-boxed-asker', sandbox: 'custom', command: patch }),
   ).toMatchObject({ success: true });
-  await expectNothingLeft('boxed', boxed);
+  await expectNothingLeft('boxed', boxed).catch((error: unknown) => {
+    throw new Error(`the sandboxed command printed ${JSON.stringify(printed.text())}`, { cause: error });
+  });
   await vi.waitFor(() =>
     expect(moves).toMatchObject([{ fromPtyId: 'pty-boxed-asker', fromSandbox: true, sandbox: { provider: 'custom' } }]),
   );

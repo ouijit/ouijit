@@ -2784,7 +2784,7 @@ async function handleAsync(req: IncomingMessage, res: ServerResponse): Promise<v
 
   // Every route requires a valid per-PTY bearer token. Sandboxed shells run
   // on the host, so loopback reachability is not a security boundary.
-  const auth = authenticateRequest(req.headers['authorization']);
+  const auth = await authenticateRequest(req.headers['authorization']);
   if (!auth) {
     json(res, 401, { error: 'Unauthorized' });
     return;

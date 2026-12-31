@@ -54,22 +54,22 @@ describe('apiAuth', () => {
     expect(verifyToken(token)).toBeNull();
   });
 
-  test('authenticateRequest parses Bearer header', () => {
+  test('authenticateRequest parses Bearer header', async () => {
     const token = issueToken('pty-x', 'host');
-    expect(authenticateRequest(`Bearer ${token}`)).toEqual({ ptyId: 'pty-x', scope: 'host' });
+    expect(await authenticateRequest(`Bearer ${token}`)).toEqual({ ptyId: 'pty-x', scope: 'host' });
   });
 
-  test('authenticateRequest is case-insensitive for scheme', () => {
+  test('authenticateRequest is case-insensitive for scheme', async () => {
     const token = issueToken('pty-x', 'host');
-    expect(authenticateRequest(`bearer ${token}`)).not.toBeNull();
-    expect(authenticateRequest(`BEARER ${token}`)).not.toBeNull();
+    expect(await authenticateRequest(`bearer ${token}`)).not.toBeNull();
+    expect(await authenticateRequest(`BEARER ${token}`)).not.toBeNull();
   });
 
-  test('authenticateRequest rejects non-Bearer', () => {
+  test('authenticateRequest rejects non-Bearer', async () => {
     const token = issueToken('pty-x', 'host');
-    expect(authenticateRequest(`Basic ${token}`)).toBeNull();
-    expect(authenticateRequest(token)).toBeNull();
-    expect(authenticateRequest(undefined)).toBeNull();
+    expect(await authenticateRequest(`Basic ${token}`)).toBeNull();
+    expect(await authenticateRequest(token)).toBeNull();
+    expect(await authenticateRequest(undefined)).toBeNull();
   });
 
   test('verifyToken does not match a prefix of a stored token', () => {

@@ -5,10 +5,10 @@ import * as path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { startHookServer, stopHookServer } from '../../../hookServer';
 import { chatHost } from '../../../chat/host';
-import { _resetCacheForTesting, addProject } from '../../../db';
+import { _resetCacheForTesting, addProject, createTask } from '../../../db';
 import { invoke } from '../../../ipc/helpers';
 import { registerProjectHandlers } from '../../../ipc/handlers/project';
-import { recordHookStatus } from '../../../hookStatus';
+import { getHookStatus, recordHookStatus } from '../../../hookStatus';
 import {
   endAllPtys,
   getActiveSessionCount,
@@ -17,6 +17,8 @@ import {
   spawnPty,
   writeToPty,
 } from '../../../ptyManager';
+import { getOuidSocketDir } from '../../../paths';
+import { getShellIntegrationDir, installShellIntegration } from '../../../shellIntegration';
 import { localSessions, stopLocalSessions } from '../../../ouid/sessions';
 import { loadCassettes, replayingSpawn } from '../chat/cassette';
 import { writeFakeExecutable } from '../../fakeExecutable';
@@ -129,5 +131,44 @@ test('removing a project ends its terminals and chats, and leaves other projects
   expect(terminals.map(({ ptyId }) => isPtyActive(ptyId!))).toEqual([false, true]);
   expect([chatHost.isLive('chat-removed'), chatHost.isLive('chat-kept')]).toEqual([false, true]);
   expect(localSessions().sessions.map((session) => session.projectPath)).toEqual([kept, kept]);
+  await stopLocalSessions();
+}, 40_000);
+
+test('what a new terminal asks of Ouijit while ouid is too busy to have attached to it is answered as that terminal', async () => {
+  const project = path.join(tmp, 'early');
+  fs.mkdirSync(project);
+  execFileSync('git', ['init', '-q'], { cwd: project });
+  await addProject(project);
+  await createTask(project, 1, 'Early');
+  installShellIntegration(getShellIntegrationDir());
+
+  const [status, task, answered] = ['status', 'task', 'answered'].map((name) => path.join(tmp, name));
+  const call = (request: string, to: string) =>
+    `curl -sv -H "Authorization: Bearer $OUIJIT_API_TOKEN" ${request} >${to} 2>${to}.sent`;
+  const command = [
+    call(`-d '{"action":"status","ptyId":"pty-early","status":"thinking"}' "$OUIJIT_API_URL/hook"`, status),
+    call('"$OUIJIT_API_URL/api/tasks/current"', task),
+  ].join(' & ');
+  const sockets = () => (fs.existsSync(getOuidSocketDir()) ? fs.readdirSync(getOuidSocketDir()) : []);
+  const before = sockets().length;
+  const spawned = spawnPty({
+    cwd: project,
+    projectPath: project,
+    taskId: 1,
+    ptyId: 'pty-early',
+    command: `${command}; wait; touch ${answered}`,
+  });
+
+  // ouid is this process, so it hears nothing, its new holder included, until both calls are waiting on it.
+  while (sockets().length === before) await new Promise((resolve) => setImmediate(resolve));
+  const sent = (to: string) =>
+    fs.existsSync(`${to}.sent`) && fs.readFileSync(`${to}.sent`, 'utf8').includes('> Authorization');
+  const deadline = Date.now() + 15_000;
+  while (!(sent(status) && sent(task)) && Date.now() < deadline) execFileSync('sleep', ['0.01']);
+
+  expect(await spawned).toMatchObject({ success: true });
+  await until(() => fs.existsSync(answered), 'the answers');
+  expect(JSON.parse(fs.readFileSync(task, 'utf8'))).toMatchObject({ data: { taskNumber: 1, name: 'Early' } });
+  expect(getHookStatus('pty-early')?.status).toBe('thinking');
   await stopLocalSessions();
 }, 40_000);
