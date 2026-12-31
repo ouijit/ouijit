@@ -345,6 +345,7 @@ export async function addProjectTerminal(
     if (addedEarly) {
       useTerminalStore.getState().removeTerminal(term.ptyId);
     }
+    void window.api.sessions.end(term.ptyId).catch(() => {});
     term.dispose();
     return false;
   }
@@ -368,7 +369,17 @@ export function renameTerminal(ptyId: string, label: string): void {
 
 // ── Close a terminal ─────────────────────────────────────────────────
 
+/** Its card goes once ouid says it ended, or at once where nothing is there to say so. */
 export function closeProjectTerminal(ptyId: string): void {
+  if (useTerminalStore.getState().displayStates[ptyId]?.isLoading) dropCard(ptyId);
+  void window.api.sessions.end(ptyId).catch((error: unknown) => {
+    actionsLog.warn('could not end a session', { ptyId, error: String(error) });
+    dropCard(ptyId);
+  });
+}
+
+/** Takes a card off the screen, leaving alone whatever it shows. */
+export function dropCard(ptyId: string): void {
   const instance = terminalInstances.get(ptyId);
   const projectPath = instance?.projectPath;
   if (instance) {
@@ -381,10 +392,6 @@ export function closeProjectTerminal(ptyId: string): void {
     useCanvasStore.getState().removeNode(projectPath, ptyId);
     persistCanvas(projectPath);
   }
-}
-
-export function closeProjectTerminals(projectPath: string): void {
-  for (const ptyId of useTerminalStore.getState().terminalsByProject[projectPath] ?? []) closeProjectTerminal(ptyId);
 }
 
 // ── Reconnect to an orphaned PTY ─────────────────────────────────────
@@ -846,7 +853,7 @@ export async function reconnectOrphanedSessions(scope?: ReconnectScope): Promise
   const runnerSessions = relevant.filter((s) => s.isRunner && !s.askId);
   // What followed an ask run went with the window, so nothing would report its end.
   for (const session of relevant.filter((s) => s.askId)) {
-    window.api.pty.kill(session.ptyId);
+    void window.api.sessions.end(session.ptyId).catch(() => {});
     void window.api.cliAsks.ended(session.askId!, { exitCode: null, output: '' });
   }
   const reattaching = new Set(mainSessions.map((s) => s.ptyId).filter((id) => !terminalInstances.has(id)));

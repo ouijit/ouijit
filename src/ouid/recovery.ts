@@ -36,7 +36,7 @@ import { getWrapperBinDir } from '../paths';
 import { taskHookVars } from '../utils/hookEnvVars';
 import { liveChatsAtLastStop, trackLiveChats, type LiveChat } from './drain';
 import { setCardState } from './cards';
-import { endProjectSessions, projectGone } from './sessions';
+import { endOrphanedSessions, projectGone } from './sessions';
 import {
   applyReport,
   chooseRecord,
@@ -76,7 +76,7 @@ export function recover(envLoaded: Promise<unknown>): { terminals: Promise<void>
   const stable = stableAppSessions();
   const terminals = (async () => {
     const lost = await reattachPtys();
-    await endProjectSessions(projectGone);
+    await endOrphanedSessions();
     const { terminals: fromStable } = await stable;
     if (lost.length || fromStable.length) await envLoaded;
     await restartTerminals(lost);

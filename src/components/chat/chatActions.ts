@@ -6,7 +6,6 @@ import {
   spawnRunner,
   applyInitialUiState,
   addProjectTerminal,
-  closeProjectTerminal,
   inScope,
   tasksOf,
   type ReconnectScope,
@@ -513,7 +512,6 @@ export async function trashProjectChat(id: string): Promise<void> {
     useProjectStore.getState().addToast(String(error), 'error');
     return;
   }
-  closeProjectTerminal(id);
   useChatStore.getState().forget(id);
   chatTrashed(() => void restoreProjectChat(projectPath, id));
 }

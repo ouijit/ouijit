@@ -32,7 +32,7 @@ import { diffBaseSettingKey } from '../../diffSource';
 import { oscReader } from './osc133';
 import { PtyListener, spawnListening } from './ptyListener';
 import { keptPanels, type TerminalPanel, type RunnerPanel, type BrowserPanel } from './panelTypes';
-import { terminalInstances } from './terminalRegistry';
+import { endRunner, terminalInstances } from './terminalRegistry';
 import { onResync } from '../../services/serverResync';
 import type { AskRunChild, PtyExit, RegisteredTerminal, RunnerPanelScript } from './terminalTypes';
 import { machineHostOf, reachable, useMachineStore } from '../../stores/machineStore';
@@ -731,7 +731,7 @@ export class OuijitTerminal implements RegisteredTerminal {
 
     if (this.disposed) {
       listener.stop();
-      window.api.pty.kill(result.ptyId);
+      void window.api.sessions.end(result.ptyId).catch(() => {});
       return null;
     }
 
@@ -819,27 +819,20 @@ export class OuijitTerminal implements RegisteredTerminal {
     }
   }
 
+  /** Lets go of the view. The terminal or chat it shows runs on until `sessions.end`. */
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
     this.onDispose?.();
 
-    // Kill all runner children first
     for (const child of this.runnerChildren.values()) child.dispose();
     this.runnerChildren.clear();
     this.runnerSpawning.clear();
     for (const run of this.askRuns.values()) run.runner?.dispose();
     this.askRuns.clear();
 
-    // A chat's transcript outlives its card; only the agent process stops.
-    if (this.ptyId && this.surface === 'chat') {
-      void window.api.chat.stop(this.ptyId);
-      this.clearIdleTimer();
-    } else if (this.ptyId) {
-      window.api.pty.kill(this.ptyId);
-      this.clearIdleTimer();
-      this.clearDataThrottle();
-    }
+    this.clearIdleTimer();
+    this.clearDataThrottle();
 
     // Remove IPC listeners
     this.listener?.stop();
@@ -1036,14 +1029,14 @@ export class OuijitTerminal implements RegisteredTerminal {
 
   setRunnerChild(panelId: string, runner: OuijitTerminal): void {
     const prev = this.runnerChildren.get(panelId);
-    if (prev && prev !== runner) prev.dispose();
+    if (prev && prev !== runner) endRunner(prev);
     this.runnerChildren.set(panelId, runner);
   }
 
   killRunnerChild(panelId: string): void {
     const child = this.runnerChildren.get(panelId);
     if (child) {
-      child.dispose();
+      endRunner(child);
       this.runnerChildren.delete(panelId);
     }
     this.runnerSpawning.delete(panelId);

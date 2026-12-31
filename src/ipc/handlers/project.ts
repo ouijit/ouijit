@@ -11,7 +11,7 @@ import { cancelClone, listCloneJobs, retryClone, setCloneListeners, startClone }
 import { seedOnboardingTaskIfFirstProject } from '../../onboarding';
 import { openFileInEditor } from '../../editorLauncher';
 import { getActiveSessions } from '../../ptyManager';
-import { endProjectSessions } from '../../ouid/sessions';
+import { endSessions } from '../../ouid/sessions';
 import { announce } from '../../chat/homeChat';
 
 /** Projects with running terminal sessions; they refuse to be moved on disk. */
@@ -25,7 +25,7 @@ async function removeProjectWithCleanup(folderPath: string): Promise<void> {
   // In this order: a session still starting is refused once its task is gone, and
   // a chat writes its transcript as it stops.
   await removeProject(folderPath);
-  await endProjectSessions((projectPath) => projectPath === folderPath);
+  await endSessions({ projectPath: folderPath });
   getChatRepo().deleteForProject(folderPath);
   void announce();
 }

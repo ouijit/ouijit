@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { standInsFor } from '../ouid/olderOuid';
+import { callEndingOlder, standInsFor } from '../ouid/olderOuid';
 import type { ChatSessionInfo } from '../chat/model';
 import type { Hello } from '../ouid/wire';
 
@@ -53,4 +53,52 @@ test('an ouid from before the Overview answers that it has none, so the panel sa
 
   const current = { ...older.hello, invoke: [...older.hello.invoke, 'chat:list-cards', 'orchestration:watch'] };
   expect(standInsFor(current, older.call)).toEqual({});
+});
+
+test('an ouid from before sessions:end, which left ending to the window, still has what goes away ended and its cards dropped', async () => {
+  const at = { projectPath: 'ssh://box/work/alpha' };
+  const ptys = [
+    { ptyId: 'pty-shell', ...at, taskId: 3 },
+    { ptyId: 'pty-hook', ...at, taskId: 3 },
+    { ptyId: 'pty-script', ...at, parentPtyId: 'pty-chat' },
+    { ptyId: 'pty-other', ...at, taskId: 4 },
+  ];
+  const done = new Set<unknown>();
+  const heard: unknown[][] = [];
+  const older = {
+    hello: { invoke: ['task:set-status', 'task:reorder', 'remove-project'] } as Hello,
+    call: async (channel: string, args: unknown[]) => {
+      if (channel === 'pty:get-active-sessions') return ptys;
+      if (channel === 'chat:list-live') return [{ ...chat('pty-chat', 'card', at.projectPath), taskId: 3 }];
+      if (channel === 'task:get-by-number') return { status: done.has(args[1]) ? 'done' : 'in_review' };
+      if (channel === 'task:set-status' || channel === 'task:reorder') done.add(args[1]);
+      else heard.push([channel, ...args]);
+      return { success: true };
+    },
+    send: (channel: string, args: unknown[]) => heard.push([channel, ...args]),
+    push: (channel: string, args: unknown[]) => heard.push([channel, ...args]),
+  };
+  const ended = async (channel: string, ...args: unknown[]) => {
+    heard.length = 0;
+    await callEndingOlder(older, channel, args);
+    return [...heard];
+  };
+  const task = { projectPath: at.projectPath, taskNumber: 3 };
+
+  expect(await ended('task:reorder', at.projectPath, 3, 'done', 0, ['pty-hook'])).toEqual([
+    ['pty:kill', 'pty-shell'],
+    ['pty:kill', 'pty-script'],
+    ['sessions:ended', { scope: task, kept: ['pty-hook'] }],
+    ['chat:stop', 'pty-chat'],
+  ]);
+  // Moved within Done, what has been opened on it since goes on.
+  expect(await ended('task:reorder', at.projectPath, 3, 'done', 1)).toEqual([]);
+  expect(await ended('sessions:end', 'pty-other')).toEqual([
+    ['pty:kill', 'pty-other'],
+    ['sessions:ended', { scope: { sessionId: 'pty-other' }, kept: [] }],
+  ]);
+
+  expect(callEndingOlder(older, 'task:set-status', [at.projectPath, 3, 'in_review'])).toBeUndefined();
+  const current = { ...older, hello: { invoke: ['sessions:end'] } as Hello };
+  expect(callEndingOlder(current, 'task:set-status', [at.projectPath, 3, 'done'])).toBeUndefined();
 });

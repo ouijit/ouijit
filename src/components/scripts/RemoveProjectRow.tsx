@@ -3,7 +3,6 @@ import { count } from '../../analysis/advice';
 import { useAppStore } from '../../stores/appStore';
 import { useProjectStore } from '../../stores/projectStore';
 import { useTerminalStore, type TerminalDisplayState } from '../../stores/terminalStore';
-import { closeProjectTerminals } from '../terminal/terminalActions';
 import { CARD, ROW_ACTION } from './sandboxStyles';
 
 /** "its open terminal", or "its 2 open terminals, 1 chat and 1 running script". Empty with nothing open. */
@@ -33,7 +32,6 @@ export function RemoveProjectRow({ projectPath }: { projectPath: string }) {
       useProjectStore.getState().addToast('Could not remove the project', 'error');
       return;
     }
-    closeProjectTerminals(projectPath);
     useAppStore.getState().select({ kind: 'none' });
     useAppStore.getState().setProjects(await window.api.refreshProjects());
   };

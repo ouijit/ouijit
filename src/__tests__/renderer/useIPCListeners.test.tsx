@@ -1,7 +1,8 @@
 import { describe, test, expect, vi, beforeEach } from 'vitest';
-import { renderHook } from '@testing-library/react';
+import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 
 import { useIPCListeners } from '../../hooks/useIPCListeners';
+import { Sidebar } from '../../components/SidebarReact';
 import { useAppStore } from '../../stores/appStore';
 import { useProjectStore } from '../../stores/projectStore';
 import { useTerminalStore } from '../../stores/terminalStore';
@@ -10,6 +11,8 @@ import { completeTask } from '../../services/taskCompletion';
 import type { TaskWithWorkspace } from '../../types';
 import { seedProject } from './seedProject';
 import { useWaitingStore } from '../../stores/waitingStore';
+import { WaitingToasts } from '../../components/waiting/WaitingToasts';
+import { dropEnded } from '../../services/endedSessions';
 import { runWaiting } from '../../components/waiting/waitingCopy';
 import { useWorktreeSettingsStore } from '../../stores/worktreeSettingsStore';
 import { useHomeChatStore } from '../../stores/homeChatStore';
@@ -311,6 +314,40 @@ describe('useIPCListeners — CLI task lifecycle', () => {
     expect(useWaitingStore.getState().items).toEqual([]);
   });
 
+  test('a done hook still asks once the card that moved its task is gone: Run runs it, and Skip or closing the toast does nothing', async () => {
+    useWaitingStore.setState({ items: [], shownOn: {} });
+    vi.mocked(window.api.hooks.get).mockResolvedValue({
+      done: { id: 'd', type: 'done', name: 'Push', command: 'git push' },
+    });
+    const stubs = installListenerStubs();
+    renderHook(() => useIPCListeners());
+    const toast = render(<WaitingToasts />);
+    const done = async () => {
+      act(() => {
+        useTerminalStore.getState().addTerminal(PROJECT, 'pty-agent', { taskId: 9 });
+        void dropEnded({ scope: { projectPath: PROJECT, taskNumber: 9 }, kept: [] });
+        stubs.cliTaskCompletedCb!(completedPayload({ fromPtyId: 'pty-agent' }));
+      });
+      await act(flush);
+    };
+
+    await done();
+    toast.getByText('Push');
+    expect(toast.queryByText('Go to')).toBeNull();
+    fireEvent.click(toast.getByText('Skip'));
+    expect(toast.queryByRole('status')).toBeNull();
+    await done();
+    fireEvent.click(toast.getByLabelText('Close'));
+    expect(toast.queryByRole('status')).toBeNull();
+    expect(completeTask).not.toHaveBeenCalled();
+
+    await done();
+    fireEvent.click(toast.getByText('Run'));
+    expect(vi.mocked(completeTask).mock.calls.map(([opts]) => [opts.hookControl, opts.skipStatusWrite])).toEqual([
+      [{ mode: 'run', command: undefined }, true],
+    ]);
+  });
+
   test("a sandboxed caller's --run-hook runs a sandboxed hook at once, and waits for the user when the hook would run on the host", async () => {
     useWaitingStore.setState({ items: [] });
     vi.mocked(window.api.hooks.get).mockResolvedValue({
@@ -480,6 +517,51 @@ describe('useIPCListeners — cli-change refreshes the resource that changed', (
     fire('scripts', '/proj/never-loaded');
     await flush();
     expect(window.api.scripts.getAll).not.toHaveBeenCalled();
+  });
+});
+
+describe('useIPCListeners — work that went away', () => {
+  test("a task or project gone from anywhere takes its ended terminals' and chats' rows with it, and no other's", async () => {
+    vi.clearAllMocks();
+    useTerminalStore.setState(useTerminalStore.getInitialState(), true);
+    const projects = [
+      { path: PROJECT, name: 'Alpha' },
+      { path: OTHER, name: 'Beta' },
+    ];
+    const kept = { ...makeTask(), taskNumber: 4, name: 'Keep me', worktreePath: '/wt/T-4', branch: 'keep-4' };
+    useAppStore.setState({ projects, viewByProject: {}, taskCacheByProject: { [PROJECT]: [makeTask(), kept] } });
+    const open = (path: string, id: string, taskId: number | null, chat = false) =>
+      useTerminalStore.getState().addTerminal(path, id, {
+        label: id,
+        taskId,
+        ...(chat ? { surface: 'chat' as const } : { exited: true }),
+      });
+    open(PROJECT, 'dead terminal', 9);
+    open(PROJECT, 'dead chat', 9, true);
+    open(PROJECT, 'live terminal', 4);
+    open(OTHER, 'beta shell', null);
+    installListenerStubs();
+    renderHook(() => useIPCListeners());
+    const onEnded = vi.mocked(window.api.sessions.onEnded).mock.lastCall![0];
+    render(<Sidebar onAddProject={() => {}} onCloneSelect={() => {}} />);
+    const sidebar = () => screen.getByLabelText('Sidebar').textContent;
+    expect(sidebar()).toContain('Wire X');
+
+    vi.mocked(window.api.task.getAll).mockResolvedValue([kept]);
+    await act(async () => onEnded({ scope: { projectPath: PROJECT, taskNumber: 9 }, kept: [] }));
+    await waitFor(() => expect(sidebar()).not.toMatch(/Wire X|T-9|dead/));
+    expect(sidebar()).toContain('Keep me');
+    expect(useTerminalStore.getState().order.sort()).toEqual(['beta shell', 'live terminal']);
+
+    // Deleted from the trash later, it is on no board here to read again.
+    vi.mocked(window.api.task.getAll).mockClear();
+    await act(async () => onEnded({ scope: { projectPath: PROJECT, taskNumber: 9 }, kept: [] }));
+    expect(window.api.task.getAll).not.toHaveBeenCalled();
+
+    vi.mocked(window.api.refreshProjects).mockResolvedValue([projects[0]]);
+    await act(async () => onEnded({ scope: { projectPath: OTHER }, kept: [] }));
+    await waitFor(() => expect(sidebar()).not.toMatch(/beta/i));
+    expect(sidebar()).toContain('Keep me');
   });
 });
 

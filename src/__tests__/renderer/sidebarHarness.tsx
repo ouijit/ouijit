@@ -6,6 +6,7 @@ import { TitleBar } from '../../components/TitleBarReact';
 import { useTerminalShortcuts } from '../../components/terminal/terminalShortcuts';
 import { addProjectTerminal } from '../../components/terminal/terminalActions';
 import { terminalInstances } from '../../components/terminal/terminalRegistry';
+import { dropEnded } from '../../services/endedSessions';
 import { useAppStore } from '../../stores/appStore';
 import { useUIStore } from '../../stores/uiStore';
 import { useTerminalStore } from '../../stores/terminalStore';
@@ -40,6 +41,7 @@ export let spawned: string[];
 /** Two projects with their tasks, nothing open, and a clock that only moves when told to. */
 export function setUpTwoProjects(): void {
   beforeEach(() => {
+    window.api.sessions.onEnded((ended) => void dropEnded(ended));
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(1_000_000);
     terminalInstances.clear();

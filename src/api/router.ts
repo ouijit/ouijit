@@ -107,7 +107,7 @@ import { fileItRuns } from '../askFile';
 import { getCustomSandboxConfig, setCustomSandboxConfig } from '../sandbox/custom/config';
 import { releaseCommand, wrapCommand } from '../sandbox/commandWrap';
 import { cliPanelRequest, cliTagRequest, cliTerminalRequest } from '../cliPanels';
-import { callerTerminal } from '../ptyManager';
+import { callerTerminal, isPtyActive } from '../ptyManager';
 import { liveNotes } from '../diffNotesService';
 import {
   isSessionLive,
@@ -151,6 +151,7 @@ import { tellAsker } from '../chat/decisions';
 import { answerFor, holdCardAsk, holdOpen } from '../cardAsks';
 import { askRecord } from '../decisions';
 import { typedPush } from '../ipc/helpers';
+import { endSessions } from '../ouid/sessions';
 import { getLogger } from '../logger';
 import { authenticateRequest, type AuthContext } from '../apiAuth';
 import type {
@@ -1651,8 +1652,12 @@ const routes: Route[] = [
     'DELETE',
     'terminals/:ptyId',
     async (r) => {
-      await runTerminalOp({ action: 'close', ptyId: r.segments[1] });
-      return { sessionId: r.segments[1], closed: true };
+      const sessionId = r.segments[1];
+      if (!isPtyActive(sessionId) && !(chatHost.isLive(sessionId) && chatHost.roleOf(sessionId) === 'card')) {
+        throw new HttpError(404, `Session ${sessionId} not found or inactive`);
+      }
+      await endSessions({ sessionId });
+      return { sessionId, closed: true };
     },
     true,
   ),
@@ -2919,6 +2924,8 @@ export async function runApi(
   // that column would otherwise re-spawn the hook / re-show the dialog).
   // Capture it before the handler overwrites it.
   let prevStatus: string | undefined;
+  // Done ends the caller's own session, which its sandbox is read from.
+  const asker: SandboxCaller = { ...caller, sandbox: callerSandbox(caller) ?? undefined };
   if (
     isStatusPatchRoute(method, segments) &&
     (body.status === 'in_progress' || body.status === 'in_review' || body.status === 'done')
@@ -3032,7 +3039,7 @@ export async function runApi(
               project,
               taskNumber,
               task,
-              ...(await cliMove({ auth: caller, body }, project, 'done')),
+              ...(await cliMove({ auth: asker, body }, project, 'done')),
             });
           }
         }

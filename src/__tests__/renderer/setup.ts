@@ -5,6 +5,7 @@
 import * as webStreams from 'node:stream/web';
 import { vi, afterEach, beforeEach } from 'vitest';
 import { cleanup, configure } from '@testing-library/react';
+import type { SessionsEnded } from '../../endedScope';
 import { NAMED_AGENT_IDS } from '../../agents/registry';
 import { agentHealth } from '../agentHealth';
 import { resetFrecencyForTests } from '../../utils/paletteFrecency';
@@ -69,6 +70,10 @@ vi.mock('../../utils/icons', () => ({
   }),
 }));
 
+const endedListeners = new Set<(ended: SessionsEnded) => void>();
+const ended = (what: SessionsEnded) => endedListeners.forEach((listener) => listener(what));
+afterEach(() => endedListeners.clear());
+
 const mockApi = {
   getProjects: vi.fn().mockResolvedValue([]),
   openProject: vi.fn().mockResolvedValue({ success: true }),
@@ -115,7 +120,6 @@ const mockApi = {
     spawn: vi.fn().mockResolvedValue({ success: true, ptyId: 'pty-test-1' }),
     write: vi.fn(),
     resize: vi.fn(),
-    kill: vi.fn(),
     setLabel: vi.fn(),
     onData: vi.fn().mockReturnValue(() => {}),
     onExit: vi.fn().mockReturnValue(() => {}),
@@ -153,12 +157,12 @@ const mockApi = {
     summary: vi.fn().mockResolvedValue([]),
     stopAll: vi.fn().mockResolvedValue({ left: 0 }),
     onConfirmStopAll: vi.fn().mockReturnValue(() => {}),
-  },
-  sessions: {
-    summary: vi.fn().mockResolvedValue([]),
-    stopAll: vi.fn().mockResolvedValue({ left: 0 }),
-    onConfirmStopAll: vi.fn().mockReturnValue(() => {}),
     onFocus: vi.fn().mockReturnValue(() => {}),
+    end: vi.fn(async (sessionId: string) => ended({ scope: { sessionId }, kept: [] })),
+    onEnded: vi.fn((listener: (ended: SessionsEnded) => void) => {
+      endedListeners.add(listener);
+      return () => endedListeners.delete(listener);
+    }),
   },
   power: {
     status: vi.fn().mockResolvedValue({ on: false, here: 0, elsewhere: [] }),

@@ -327,6 +327,7 @@ ouijit task set-name <number> <new name>
 ouijit task set-description <number> <text>   # or - to read it from stdin
 ouijit task set-merge-target <number> <branch>
 ouijit task trash <number>                    # to the trash → {branch, branchKept, unmergedCommits, uncommittedFiles, restore}
+                                              # closes its terminals and chats, as done does
                                               # branch, description and chats kept; uncommitted changes saved as a commit;
                                               # worktree to the system Trash. Deleted for good after 30 days, an unmerged branch left in place
                                               # worktreeKept: a folder recorded as its worktree that is not one, left where it is

@@ -34,6 +34,10 @@ vi.mock('../../ptyManager', () => {
   return {
     getActiveSessions: () => sessions,
     isPtyActive: (ptyId: string) => !!find(ptyId),
+    killPty: (ptyId: string) => {
+      const at = sessions.findIndex((s) => s.ptyId === ptyId);
+      if (at >= 0) sessions.splice(at, 1);
+    },
     callerTerminal: (ptyId: string) => ptyId,
     getPtySpawnContext: (ptyId: string) => {
       const s = find(ptyId);
