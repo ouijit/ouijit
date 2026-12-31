@@ -96,7 +96,7 @@ export function startHookServer(port = 0): Promise<void> {
   if (server) return Promise.resolve();
 
   return new Promise((resolve, reject) => {
-    const s = http.createServer((req, res) => {
+    const s = http.createServer(async (req, res) => {
       // REST API for CLI
       if (req.url?.startsWith('/api/')) {
         void apiReady.then(() => handleApiRequest(req, res));
@@ -113,7 +113,7 @@ export function startHookServer(port = 0): Promise<void> {
       // Any process on the host loopback can reach this endpoint — sandboxed
       // shells included, since they run on the host. Require a valid per-PTY
       // bearer token so only legitimate hook scripts succeed.
-      const auth = authenticateRequest(req.headers['authorization']);
+      const auth = await authenticateRequest(req.headers['authorization']);
       if (!auth) {
         res.writeHead(401);
         res.end();
