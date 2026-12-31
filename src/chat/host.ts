@@ -133,6 +133,14 @@ export class ChatHost {
     return row ? storedSnapshot(row) : null;
   }
 
+  /** What `snapshot` says of a session, without reading a stored one's transcript. */
+  info(id: string): ChatSessionInfo | null {
+    const live = this.sessions.get(id);
+    if (live) return live.info;
+    const row = storedRow(id);
+    return row ? storedInfo(row) : null;
+  }
+
   /** Write a live session's pending changes now rather than on the next timer. */
   flush(id: string): void {
     this.sessions.get(id)?.flush();
@@ -170,10 +178,17 @@ export class ChatHost {
   }
 
   firstAsked(id: string): string | null {
-    const asked = this.snapshot(id)?.nodes.find(
-      (node): node is UserMessageNode => node.kind === 'user_message' && !node.wake,
-    );
+    const live = this.sessions.get(id);
+    if (!live) return getChatRepo().firstAsked(id);
+    const asked = live.nodes.find((node): node is UserMessageNode => node.kind === 'user_message' && !node.wake);
     return asked?.text ?? null;
+  }
+
+  /** When its last turn began: the latest message sent to it, typed or a wake. Null with none. */
+  lastTurnAt(id: string): number | null {
+    const live = this.sessions.get(id);
+    if (!live) return getChatRepo().lastTurnAt(id);
+    return live.nodes.findLast((node) => node.kind === 'user_message')?.createdAt ?? null;
   }
 
   /** A project's card chats, by the first thing the user asked in each; one with nothing asked yet is left out. */
@@ -609,7 +624,7 @@ export class ChatHost {
   }
 
   async trashProjectChat(id: string): Promise<void> {
-    const info = this.snapshot(id)?.info;
+    const info = this.info(id);
     if (info?.role !== 'card' || info.taskId !== null) throw new Error(`Not a project's chat: ${id}`);
     await this.trash(id);
   }

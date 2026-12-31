@@ -103,7 +103,7 @@ const busy = (status: ChatSessionStatus | undefined) => status === 'running' || 
 function watchChats(): void {
   const last = new Map<string, ChatSessionStatus>();
   chatHost.subscribe((sessionId, { seq, event }) => {
-    const info = chatHost.snapshot(sessionId)?.info;
+    const info = chatHost.info(sessionId);
     // Chat's conversations have no project, and a run waking runs would feed itself.
     if (!info || info.role !== 'card') return;
     const who = info.taskId !== null ? `T-${info.taskId}` : info.label || 'A chat';

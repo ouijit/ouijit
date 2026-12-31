@@ -12,5 +12,5 @@ export async function findTask(projectPath: string, taskNumber: number): Promise
 /** A chat here or on another machine; throws when its machine is not connected. */
 export async function findChat(id: string): Promise<ChatSessionInfo | null> {
   const remote = (await getFromMachine([id], ['chats', id])) as { info: ChatSessionInfo } | null | undefined;
-  return remote === undefined ? (chatHost.snapshot(id)?.info ?? null) : (remote?.info ?? null);
+  return remote === undefined ? chatHost.info(id) : (remote?.info ?? null);
 }

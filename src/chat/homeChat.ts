@@ -105,8 +105,7 @@ function newId(): string {
 }
 
 function summary(id: string, info: ChatSessionInfo, createdAt: string): HomeChatSummary {
-  const live = chatHost.snapshot(id)?.nodes.findLast((node) => node.kind === 'user_message')?.createdAt;
-  const activeAt = live ?? getChatRepo().lastTurnAt(id) ?? Date.parse(createdAt);
+  const activeAt = chatHost.lastTurnAt(id) ?? Date.parse(createdAt);
   const working = chatHost.isLive(id) && stillWorking(info);
   return { id, title: info.label || UNTITLED_CHAT, createdAt, activeAt, working };
 }
@@ -119,13 +118,13 @@ export async function homeChatState(): Promise<HomeChatState> {
     .map((row) =>
       summary(
         row.id,
-        chatHost.isLive(row.id) ? chatHost.snapshot(row.id)!.info : (JSON.parse(row.info) as ChatSessionInfo),
+        chatHost.isLive(row.id) ? chatHost.info(row.id)! : (JSON.parse(row.info) as ChatSessionInfo),
         row.created_at,
       ),
     );
-  const live = chatHost.snapshot(currentId);
-  if (live && !chats.some((chat) => chat.id === currentId)) {
-    chats.push(summary(currentId, live.info, new Date().toISOString()));
+  const open = chatHost.info(currentId);
+  if (open && !chats.some((chat) => chat.id === currentId)) {
+    chats.push(summary(currentId, open, new Date().toISOString()));
   }
   // Most recently active first, so a conversation still going does not sink as new ones start.
   chats.sort((a, b) => b.activeAt - a.activeAt);
@@ -348,7 +347,7 @@ export function installHomeChat(): void {
   chatHost.subscribe((sessionId, { event }) => {
     if (!isHomeChat(sessionId)) return;
     if (event.type === 'session' && (event.patch.status !== undefined || event.patch.background !== undefined)) {
-      const info = chatHost.snapshot(sessionId)?.info;
+      const info = chatHost.info(sessionId);
       if (info && restartWhenFree.has(sessionId) && !stillWorking(info) && info.status !== 'starting') {
         void restartConversation(sessionId);
       }
@@ -368,7 +367,7 @@ export function installHomeChat(): void {
 
 /** Any chat with no task takes its name from the first thing it is asked, cut short at once and then summed up. */
 function nameUntitled(id: string, message: string): void {
-  const info = chatHost.snapshot(id)?.info;
+  const info = chatHost.info(id);
   if (!info || (info.label && info.label !== UNTITLED_CHAT)) return;
   const placeholder = titleFromMessage(message);
   const relabel = (label: string) => {
@@ -378,7 +377,7 @@ function nameUntitled(id: string, message: string): void {
   relabel(placeholder);
   void chatHost.suggestTitle(id, message).then((title) => {
     // Unless the user renamed it meanwhile.
-    if (title && chatHost.snapshot(id)?.info.label === placeholder) relabel(title);
+    if (title && chatHost.info(id)?.label === placeholder) relabel(title);
   });
 }
 

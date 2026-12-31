@@ -386,7 +386,7 @@ async function resumeChats(chats: LiveChat[]): Promise<void> {
     }
     recoveryLog.info('resumed a chat', { id, cutOff });
     if (!cutOff) continue;
-    const info = chatHost.snapshot(id)?.info;
+    const info = chatHost.info(id);
     if (!info) continue;
     const who = await describeSession(info);
     await wakeFollower(

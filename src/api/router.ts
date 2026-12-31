@@ -568,7 +568,7 @@ function emptyChatToReuse(r: ParsedRequest, projectPath: string, taskNumber: num
  * is still open, else in its card opened again. One whose task is done stays ended.
  */
 async function revive(id: string): Promise<void> {
-  const info = chatHost.snapshot(id)?.info;
+  const info = chatHost.info(id);
   if (info?.role !== 'card') return;
   const live = chatHost.isLive(id);
   if (live && info.status !== 'exited' && info.status !== 'error') return;
@@ -605,7 +605,7 @@ const REVIVE_WAIT_MS = 15_000;
 
 /** A chat on a card whose agent is gone has nothing running to answer or stop. */
 async function refuseEnded(id: string): Promise<void> {
-  const info = chatHost.snapshot(id)?.info;
+  const info = chatHost.info(id);
   if (info?.role !== 'card') return;
   if (chatHost.isLive(id) && info.status !== 'exited' && info.status !== 'error') return;
   throw new HttpError(409, `This chat has ended, and what it asked or was running with it. ${await carryOnHint(info)}`);
@@ -625,7 +625,7 @@ function chatsOnTask(projectPath: string, taskNumber: number): string[] {
  */
 function refuseOutsideOwnSandbox(r: ParsedRequest, id: string): void {
   const caller = callerSandbox(r.auth);
-  const info = (caller || (r.auth.sandboxed && r.auth.forwarded)) && chatHost.snapshot(id)?.info;
+  const info = (caller || (r.auth.sandboxed && r.auth.forwarded)) && chatHost.info(id);
   if (!info) return;
   if (caller && sameSandbox(info.sandbox, caller)) return;
   const instead =
@@ -698,7 +698,7 @@ async function askUser(r: ParsedRequest, ask: AskRun) {
   const from = callerTerminal(r.auth.ptyId);
   const chat = callerIsHomeChat(r.auth.ptyId);
   // The token cannot say: a sandbox at Whole board is served as the host.
-  const sandboxed = chat && chatHost.snapshot(r.auth.ptyId)?.info.sandbox != null;
+  const sandboxed = chat && chatHost.info(r.auth.ptyId)?.sandbox != null;
   const id = holdCardAsk(from, ask, message, tellAsker(from, ask), sandboxed);
   return { command: ask.command, cwd: ask.cwd, ...(await answerFor(id, ask)) };
 }
@@ -2738,9 +2738,9 @@ function homeChatAllows(
 
 /** Following only routes news to a chat, so a project's chat follows its own project's work at any access. */
 function followsInOwnProject(caller: SandboxCaller, params: Record<string, string>, query: URLSearchParams): boolean {
-  const own = chatHost.snapshot(caller.ptyId)?.info;
+  const own = chatHost.info(caller.ptyId);
   if (own?.role !== 'card') return false;
-  if (params.id !== undefined) return chatHost.snapshot(params.id)?.info.projectPath === own.projectPath;
+  if (params.id !== undefined) return chatHost.info(params.id)?.projectPath === own.projectPath;
   if (params.number !== undefined) return query.get('project') === own.projectPath;
   return true;
 }
