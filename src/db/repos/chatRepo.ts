@@ -167,13 +167,26 @@ export class ChatRepo {
     ).map((row) => row.subject);
   }
 
-  /** When its last turn began: the latest message sent to it, typed or a wake. Null with none. */
+  /** The first thing a person asked in it, not one of Ouijit's wakes. */
+  firstAsked(id: string): string | null {
+    const row = this.db
+      .prepare(
+        `SELECT json_extract(body, '$.text') AS text FROM chat_nodes
+         WHERE session_id = ? AND json_extract(body, '$.kind') = 'user_message' AND json_extract(body, '$.wake') IS NOT 1
+         ORDER BY position LIMIT 1`,
+      )
+      .get(id) as { text: string } | undefined;
+    return row?.text ?? null;
+  }
+
   lastTurnAt(id: string): number | null {
     const row = this.db
       .prepare(
-        "SELECT MAX(json_extract(body, '$.createdAt')) AS at FROM chat_nodes WHERE session_id = ? AND json_extract(body, '$.kind') = 'user_message'",
+        `SELECT json_extract(body, '$.createdAt') AS at FROM chat_nodes
+         WHERE session_id = ? AND json_extract(body, '$.kind') = 'user_message'
+         ORDER BY position DESC LIMIT 1`,
       )
-      .get(id) as { at: number | null } | undefined;
+      .get(id) as { at: number } | undefined;
     return row?.at ?? null;
   }
 

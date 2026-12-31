@@ -60,7 +60,7 @@ export function registerChatHandlers(): void {
   typedHandle('chat:empty-for-task', (projectPath, taskId) => chatHost.emptyTaskChat(projectPath, taskId));
   typedHandle('chat:card-chats', (projectPath) => chatHost.cardChats(projectPath));
   typedHandle('chat:prompt', async (id, input, delivery) => {
-    const info = chatHost.snapshot(id)?.info;
+    const info = chatHost.info(id);
     // Sent by the app rather than typed, it is the first message of whoever opened the chat or started its task.
     const opener = !input.typed && info ? chatHost.openerOf(id, info.projectPath, info.taskId) : null;
     const messageId = await chatHost.prompt(id, opener ? { ...input, from: opener, quiet: true } : input, delivery);
@@ -88,7 +88,7 @@ export function registerChatHandlers(): void {
   typedHandle('chat:stopBackground', (id, taskId) => chatHost.stopBackground(id, taskId));
   typedHandle('chat:backgroundOutput', (id, taskId) => chatHost.backgroundOutput(id, taskId));
   typedHandle('chat:fork', async (id) => {
-    const info = chatHost.snapshot(id)?.info;
+    const info = chatHost.info(id);
     await requireTask(info?.projectPath, info?.taskId);
     return chatHost.fork(id);
   });
@@ -133,7 +133,7 @@ export function registerChatHandlers(): void {
 
 /** A message the user typed sets the chat work, so whoever followed it hears that, once. */
 async function userTookOver(id: string, text: string): Promise<void> {
-  const info = chatHost.snapshot(id)?.info;
+  const info = chatHost.info(id);
   if (!info) return;
   const [who, name] = await Promise.all([describeSession(info), sessionName(info)]);
   follow(null, sessionSubject(id), {

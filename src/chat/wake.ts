@@ -118,7 +118,7 @@ export function sessionTask(id: string): TaskRef | null {
 const MAILBOX_KEY = 'homeChat:mailbox';
 
 function isCurrent(check: Check): boolean {
-  if ('idle' in check) return !busy(chatHost.snapshot(check.idle)?.info.status);
+  if ('idle' in check) return !busy(chatHost.info(check.idle)?.status);
   if ('request' in check) {
     const { session, id } = check.request;
     return pendingRequests(chatHost.snapshot(session)?.nodes ?? []).some((node) => node.id === id);
@@ -128,7 +128,7 @@ function isCurrent(check: Check): boolean {
 
 /** Its agent gone while its conversation is still open: nothing would ever make it ready again. */
 function dead(id: string): boolean {
-  const status = chatHost.snapshot(id)?.info.status;
+  const status = chatHost.info(id)?.status;
   return status !== undefined && ended(status);
 }
 
@@ -142,7 +142,7 @@ export function onChatWanted(listener: (id: string) => void): () => void {
 
 const mailbox = new Mailbox({
   exists: (id) => chatHost.roleOf(id) !== null,
-  ready: (id) => chatHost.isLive(id) && chatHost.snapshot(id)?.info.status === 'idle' && !restartingHomeChat(id),
+  ready: (id) => chatHost.isLive(id) && chatHost.info(id)?.status === 'idle' && !restartingHomeChat(id),
   wake: (id) => {
     const live = chatHost.isLive(id);
     // A card's chat is started from its card, which the window holds; one whose card is closed takes it once reopened.
@@ -210,7 +210,7 @@ export function follow(by: string | null, subject: string, told?: { text: string
 
 async function takenOver(subject: string, by: string | null): Promise<{ text: string; note: WakeNote }> {
   const [what, name] = await describeSubject(subject);
-  const info = by ? chatHost.snapshot(by)?.info : undefined;
+  const info = by ? chatHost.info(by) : undefined;
   const who = info ? `${await sessionName(info)} (chat ${info.id})` : 'a terminal';
   return {
     text: `${who} set ${what} work and follows it now. You won't hear from it again unless you message it.`,
@@ -233,7 +233,7 @@ async function describeSubject(subject: string): Promise<[string, string]> {
 /** An answer to one of its requests is told to whoever follows it, unless that is who answered. */
 export async function answered(by: string | null, id: string, requestId: string, answer: ChatAnswer): Promise<void> {
   const to = getChatRepo().follower(sessionSubject(id));
-  const info = chatHost.snapshot(id)?.info;
+  const info = chatHost.info(id);
   if (!to || to === by || !info) return;
   const said = describeAnswer(id, requestId, answer);
   const [who, name] = await Promise.all([describeSession(info), sessionName(info)]);
@@ -244,7 +244,7 @@ export async function answered(by: string | null, id: string, requestId: string,
     });
     return;
   }
-  const answerer = chatHost.snapshot(by)?.info;
+  const answerer = chatHost.info(by);
   const whoAnswered = answerer ? `${await sessionName(answerer)} (chat ${by})` : 'a terminal';
   await mailbox.post(
     to,
@@ -437,7 +437,7 @@ export function installHomeChatWakes(): void {
   void restoreMailbox();
   const lastStatus = new Map<string, ChatSessionStatus>();
   chatHost.subscribe((sessionId, { event }) => {
-    const info = chatHost.snapshot(sessionId)?.info;
+    const info = chatHost.info(sessionId);
     if (!info) return;
     if (event.type === 'session' && event.patch.status === 'idle') void mailbox.deliver(sessionId);
     if (event.type === 'session' && event.patch.status) {

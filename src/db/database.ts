@@ -32,6 +32,7 @@ import { up as migration028 } from './migrations/028-automation-runs-done';
 import { up as migration029 } from './migrations/029-automation-run-output';
 import { up as migration030 } from './migrations/030-automation-callers';
 import { up as migration031 } from './migrations/031-task-pull-requests';
+import { up as migration032 } from './migrations/032-chat-node-order';
 
 const migrations = [
   { version: 1, up: migration001 },
@@ -65,6 +66,7 @@ const migrations = [
   { version: 29, up: migration029 },
   { version: 30, up: migration030 },
   { version: 31, up: migration031 },
+  { version: 32, up: migration032 },
 ];
 
 let db: Database.Database | null = null;
