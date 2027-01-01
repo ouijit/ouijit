@@ -45,6 +45,15 @@ This will:
 4. Package the Electron app with staged binaries via `OUIJIT_CROSS_STAGING`
 5. Create `out/ouijit-linux-x64.zip`
 
+A release also carries `ouijit-linux-x64.tar.xz` and `ouijit-linux-x64.manifest`,
+which the install script and the app's own updates read. The manifest names the
+archive with its version, size and SHA-256. `npm run make` on Linux makes both
+beside the zip; from a folder that is already packaged, make them with:
+
+```bash
+node scripts/pack-linux-archive.mjs out/ouijit-linux-x64 out <version>
+```
+
 The first run also downloads Docker images for the emulation environment. Later builds skip these steps.
 
 ## Output
@@ -102,6 +111,19 @@ git clone <repo>
 cd ouijit
 npm install
 npm run make -- --targets=@electron-forge/maker-zip
-# Output: out/make/zip/linux/x64/ouijit-linux-x64-1.0.0.zip
+# Output, in out/make/zip/linux/x64/:
+#   ouijit-linux-x64.zip, ouijit-linux-x64.tar.xz, ouijit-linux-x64.manifest
 ```
 
+## Checking an install and an update
+
+On a Linux x64 machine with a systemd user session, under `xvfb-run -a`:
+
+```bash
+node scripts/smoke-linux.mjs out/make/zip/linux/x64/ouijit-linux-x64.tar.xz --update=next
+```
+
+It installs the archive with `website/public/install.sh` from a local server,
+updates it through the app to a copy numbered one higher, and uninstalls it.
+Where AppArmor restricts user namespaces it adds the profile with `sudo`, and
+removes it again.

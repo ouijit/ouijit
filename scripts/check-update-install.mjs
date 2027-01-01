@@ -123,7 +123,7 @@ async function update(zip) {
   const logFrom = logSize();
   const old = launch();
   const quit = new Promise((resolve) => old.once('exit', resolve));
-  await Promise.race([quit, new Promise((resolve) => setTimeout(resolve, UPDATE_MS))]);
+  await Promise.race([quit, new Promise((resolve) => setTimeout(resolve, UPDATE_MS).unref())]);
   if (old.exitCode === null && old.signalCode === null) fail('the app never quit to install the update');
 
   const replaced = () =>
@@ -136,7 +136,11 @@ async function update(zip) {
   const log = fs.existsSync(shipItLog) ? fs.readFileSync(shipItLog, 'utf8') : '';
   const now = fs.existsSync(installed) ? infoOf(installed) : null;
   const appLines = fs.existsSync(appLog) ? fs.readFileSync(appLog).subarray(logFrom).toString('utf8') : '';
-  const prompts = appLines.split('\n').filter((line) => line.includes('test update dialog'));
+  const prompts = appLines
+    .split('\n')
+    .filter((line) => line.includes('test update dialog'))
+    .map((line) => JSON.parse(line).message);
+  const expected = `Ouijit ${to.CFBundleShortVersionString} is available`;
   const throughCheck = appLines.includes('test update through Check for Updates');
   const problems = [
     beside.join() !== 'Ouijit.app' && `Applications holds ${beside.join(', ') || 'nothing'}`,
@@ -145,8 +149,8 @@ async function update(zip) {
       now.CFBundleShortVersionString !== to.CFBundleShortVersionString &&
       `the bundle is ${now.CFBundleShortVersionString}, not ${to.CFBundleShortVersionString}`,
     throughCheck &&
-      (prompts.length !== 1 || !prompts[0].includes('is available')) &&
-      `Check for Updates showed ${prompts.length} dialogs:\n${prompts.join('\n')}`,
+      prompts.join('\n') !== expected &&
+      `Check for Updates should show one dialog, "${expected}", but showed ${prompts.length}:\n${prompts.join('\n')}`,
     /posix_spawn:|Could not launch/.test(log) &&
       `ShipIt could not relaunch:\n${log
         .split('\n')
@@ -169,7 +173,7 @@ async function update(zip) {
   );
   say(
     throughCheck
-      ? `Check for Updates showed one dialog: ${prompts[0].slice(prompts[0].indexOf('test update dialog'))}`
+      ? `Check for Updates showed one dialog: ${prompts[0]}`
       : 'the running build installs without Check for Updates, so its dialogs were not counted',
   );
   for (const line of log.split('\n').filter((line) => /Moving bundle|launch/i.test(line))) say(`ShipIt: ${line}`);

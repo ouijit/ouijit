@@ -9,7 +9,17 @@ import started from 'electron-squirrel-startup';
 import log from './log';
 import { setLogger, type Logger } from './logger';
 import { getOuidDir, setUserDataPath } from './paths';
-import { initUpdater, cleanupUpdater, checkForUpdatesNow, installTestUpdate, cancelUpdate } from './updater';
+import {
+  initUpdater,
+  cleanupUpdater,
+  checkForUpdatesNow,
+  installTestUpdate,
+  cancelUpdate,
+  versionSettled,
+} from './updater';
+import { ownerResources } from './updates/installKind';
+import { openRightVersion } from './updates/window';
+import { checkInstall } from './checkInstall';
 import { chatsHoldingRestart } from './restartWait';
 import { hasFullDiskAccess, privacySettingsUrl } from './fullDiskAccess';
 import { QUIT_SHEET_KEY, startSessionMenus, totals } from './sessionMenus';
@@ -58,10 +68,28 @@ const execFileAsync = promisify(execFile);
 const OUID_ANSWER_MS = 30_000;
 const START_AT_LOGIN_KEY = 'ouid:startAtLogin';
 
-if (process.argv.includes('--remove-background-item')) removeBackgroundItem();
-else startApp();
+if (process.argv.includes('--check-install')) checkInstall();
+else if (process.argv.includes('--remove-background-item')) removeBackgroundItem();
+else {
+  const opened = openRightVersion((execPath, args) => app.relaunch({ execPath, args }));
+  if (opened === 'start') startApp();
+  else if (opened === 'reopened') app.exit(0);
+  else
+    refuseToStart(
+      opened === 'damaged'
+        ? `The install that ${process.execPath} is in is damaged or has been changed. Run the install command from https://ouijit.com again: it says what is wrong and how to fix it.`
+        : 'It is being updated, restarted or uninstalled in another window. Try again once that is done.',
+    );
+}
 
-/** Stops this app's ouid and deletes what it installed, as uninstalling needs. */
+function refuseToStart(reason: string): void {
+  void app.whenReady().then(() => {
+    dialog.showErrorBox('Ouijit did not open', reason);
+    app.exit(1);
+  });
+}
+
+/** Stops this app's ouid and deletes what it installed, as uninstalling needs. Fails if it leaves them. */
 function removeBackgroundItem(): void {
   const { userData } = resolveUserData();
   void app.whenReady().then(async () => {
@@ -70,8 +98,8 @@ function removeBackgroundItem(): void {
       await bootoutJob(label);
       fs.rmSync(loginAgentPath(label), { force: true });
     }
-    await uninstallLocal(userData);
-    app.quit();
+    const gone = await uninstallLocal(userData, ownerResources(process.execPath, process.resourcesPath));
+    app.exit(gone ? 0 : 1);
   });
 }
 
@@ -133,7 +161,9 @@ function ouidArgs(userData: string, extra: { worktreesRoot?: string; resourcesRo
     ...(extra.worktreesRoot ? [`--worktrees=${extra.worktreesRoot}`] : []),
     ...(extra.resourcesRoot ? [`--resources=${extra.resourcesRoot}`] : []),
     ...(ouidOwner() ? [`--exit-with=${ouidOwner()}`] : []),
-    ...(app.isPackaged && !ouidOwner() ? [`--app-resources=${process.resourcesPath}`] : []),
+    ...(app.isPackaged && !ouidOwner()
+      ? [`--app-resources=${ownerResources(process.execPath, process.resourcesPath)}`]
+      : []),
   ];
 }
 
@@ -855,7 +885,7 @@ function startApp(): void {
     client.onConnect((hello, first) => {
       bindOuidChannels(hello);
       if (app.isPackaged && hello.invoke.includes('ouid:owner'))
-        void invoke('ouid:owner', process.resourcesPath).catch(() => undefined);
+        void invoke('ouid:owner', ownerResources(process.execPath, process.resourcesPath)).catch(() => undefined);
       if (first)
         void settings
           .get(START_AT_LOGIN_KEY)
@@ -879,10 +909,11 @@ function startApp(): void {
       void initUpdater(mainWindow, settings, {
         busyChats: async () => (ouidFailure ? [] : chatsHoldingRestart(await invoke('chat:list-live'))),
         interrupt: (id) => invoke('chat:interrupt', id),
-        restarting: () => (quitDecided = true),
+        restarting: (now) => (quitDecided = now),
       });
     }
     const launch = await ouidReady;
+    versionSettled();
     appLog.info('ouid ready', {
       ms: launch.connectedAt - launch.processStartAt,
       started: launch.ouidStartAt !== null,

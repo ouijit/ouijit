@@ -4,5 +4,7 @@
     const apply = () => (document.documentElement.dataset.theme = q.matches ? 'light' : 'dark');
     apply();
     q.addEventListener('change', apply);
+    if (/Linux/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent))
+      document.documentElement.dataset.os = 'linux';
   })();
 </script>

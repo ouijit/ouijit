@@ -129,6 +129,7 @@ const mockApi = {
   },
   onOuidReconnected: vi.fn().mockReturnValue(() => {}),
   onUpdateAvailable: vi.fn().mockReturnValue(() => {}),
+  onUpdateRun: vi.fn().mockReturnValue(() => {}),
   onUpdateStatus: vi.fn().mockReturnValue(() => {}),
   checkForUpdates: vi.fn().mockResolvedValue(undefined),
   onOuidFailed: vi.fn().mockReturnValue(() => {}),

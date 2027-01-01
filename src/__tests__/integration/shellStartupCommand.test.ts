@@ -1,21 +1,13 @@
 import { describe, it, expect, beforeAll } from 'vitest';
-import { execFileSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { holderToken, spawnHolder } from '../../ouid/holderLink';
 import { installShellIntegration, resolveShellIntegration } from '../../shellIntegration';
 import { writeFakeExecutable } from '../fakeExecutable';
+import { findTool } from '../findTool';
 
-function findOnPath(name: string): string | null {
-  try {
-    return execFileSync('/usr/bin/which', [name], { encoding: 'utf8' }).trim() || null;
-  } catch {
-    return null;
-  }
-}
-
-const fish = findOnPath('fish');
+const fish = findTool('fish');
 const SHELLS = [
   { shell: '/bin/zsh', installed: fs.existsSync('/bin/zsh') },
   { shell: '/bin/bash', installed: fs.existsSync('/bin/bash') },

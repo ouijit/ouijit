@@ -12,7 +12,13 @@ const CALL_WAIT_MS = 30_000;
 const START_AFTER_MS = 3000;
 const MAX_QUEUED_SENDS = 1000;
 /** Calls to the ouid running now: one that lost its connection may have stopped it, and must not stop the next. */
-const THIS_OUID_ONLY = new Set(['ouid:stop-for-update', 'ouid:restart', 'ouid:shutdown', 'ouid:cancel-restart']);
+const THIS_OUID_ONLY = new Set([
+  'ouid:stop-for-update',
+  'ouid:retire',
+  'ouid:restart',
+  'ouid:shutdown',
+  'ouid:cancel-restart',
+]);
 /** Asks ouid to exit for good: launchd does not start it again, so the next is started as soon as it goes. */
 const EXITS_FOR_GOOD = 'ouid:stop-for-update';
 

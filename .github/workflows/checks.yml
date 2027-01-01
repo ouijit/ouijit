@@ -21,6 +21,7 @@ jobs:
       - run: npm run check
       - run: npm run docs:check
       - run: node scripts/check-beta-version.mjs
+      - run: shellcheck website/public/install.sh
 
   test:
     strategy:

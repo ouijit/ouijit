@@ -13,7 +13,7 @@ describe('notarizeDMGs', () => {
     });
 
     await notarizeDMGs(
-      ['/out/a.dmg', '/out/zip/darwin/arm64/ouijit-darwin-arm64.zip', '/out/ouijit-1.0.deb', '/out/b.dmg'],
+      ['/out/a.dmg', '/out/zip/darwin/arm64/ouijit-darwin-arm64.zip', '/out/ouijit-linux-x64.manifest', '/out/b.dmg'],
       {
         env: ciEnv,
         notarizeFn,

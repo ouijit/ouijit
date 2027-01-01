@@ -1,5 +1,9 @@
+import { spawn, spawnSync } from 'node:child_process';
+import * as fs from 'node:fs';
 import * as http from 'node:http';
 import type { AddressInfo } from 'node:net';
+import * as os from 'node:os';
+import * as path from 'node:path';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { autoUpdater } from 'electron';
 import {
@@ -11,15 +15,19 @@ import {
   _resetForTesting,
   type RestartHooks,
 } from '../updater';
+import { InstallWindow, REOPENED, openRightVersion, thisWindow } from '../updates/window';
 import { semverGt } from '../utils/semver';
+import { writeFakeExecutable } from './fakeExecutable';
 import { betaVersionProblem } from '../../scripts/check-beta-version.mjs';
 import type { AppSettings } from '../ipc/appIpc';
+import type { InstallKind } from '../updates/installKind';
 
 const mockGetVersion = vi.fn(() => '1.0.0');
 const mockFetch = vi.fn();
 const mockTypedPush = vi.fn();
 const mockCheckForUpdates = vi.fn();
 const mockQuitAndInstall = vi.fn();
+const mockRelaunch = vi.fn();
 const mockShowMessageBox = vi.fn((..._args: unknown[]) => Promise.resolve({ response: 1 }));
 const updaterHandlers = new Map<string, (...args: unknown[]) => void>();
 let isPackaged = false;
@@ -32,6 +40,8 @@ vi.mock('electron', () => ({
       return isPackaged;
     },
     getVersion: () => mockGetVersion(),
+    relaunch: (...args: unknown[]) => mockRelaunch(...args),
+    quit: () => {},
   },
   autoUpdater: {
     setFeedURL: vi.fn(),
@@ -68,12 +78,18 @@ type GitHubRelease = {
 let releases: GitHubRelease[] = [];
 
 function publish(tag: string, { prerelease = false, draft = false } = {}): void {
-  const assets = ['darwin-arm64.zip', 'darwin-arm64.dmg', 'darwin-x64.zip', 'darwin-x64.dmg', 'linux-x64.zip'].map(
-    (suffix) => ({
-      name: `ouijit-${suffix}`,
-      browser_download_url: `https://github.com/ouijit/ouijit/releases/download/${tag}/ouijit-${suffix}`,
-    }),
-  );
+  const assets = [
+    'darwin-arm64.zip',
+    'darwin-arm64.dmg',
+    'darwin-x64.zip',
+    'darwin-x64.dmg',
+    'linux-x64.zip',
+    'linux-x64.tar.xz',
+    'linux-x64.manifest',
+  ].map((suffix) => ({
+    name: `ouijit-${suffix}`,
+    browser_download_url: `https://github.com/ouijit/ouijit/releases/download/${tag}/ouijit-${suffix}`,
+  }));
   releases.unshift({
     tag_name: tag,
     html_url: `https://github.com/ouijit/ouijit/releases/tag/${tag}`,
@@ -90,7 +106,9 @@ async function github(url: string, init?: RequestInit) {
   const respond = (status: number, body: unknown) => ({ ok: status === 200, status, json: async () => body });
   const visible = releases.filter((release) => !release.draft);
   if (pathname === '/repos/ouijit/ouijit/releases') {
-    return respond(200, visible.slice(0, Number(searchParams.get('per_page') ?? 30)));
+    const perPage = Number(searchParams.get('per_page') ?? 30);
+    const from = (Number(searchParams.get('page') ?? 1) - 1) * perPage;
+    return respond(200, visible.slice(from, from + perPage));
   }
   const tag = /^\/repos\/ouijit\/ouijit\/releases\/tags\/(.+)$/.exec(pathname)?.[1];
   const release = tag && visible.find((candidate) => candidate.tag_name === tag);
@@ -163,6 +181,8 @@ describe('beta numbering', () => {
 });
 
 describe('checkForLinuxUpdate', () => {
+  const check = (kind: InstallKind = 'by-hand') => checkForLinuxUpdate(mockWindow, async () => kind);
+
   beforeEach(() => {
     _resetForTesting();
     mockGetVersion.mockReturnValue('1.12.0');
@@ -172,16 +192,17 @@ describe('checkForLinuxUpdate', () => {
     publish('v1.12.0');
     publish('v1.13.0-beta.1', { prerelease: true });
     publish('v1.13.0-beta.2');
-    await checkForLinuxUpdate(mockWindow);
+    await check();
     expect(mockTypedPush).not.toHaveBeenCalled();
 
     publish('v1.12.1');
-    await checkForLinuxUpdate(mockWindow);
-    await checkForLinuxUpdate(mockWindow);
+    await check();
+    await check();
     expect(mockTypedPush).toHaveBeenCalledTimes(1);
     expect(mockTypedPush).toHaveBeenCalledWith('update-available', {
       version: '1.12.1',
-      url: 'https://github.com/ouijit/ouijit/releases/tag/v1.12.1',
+      how: expect.stringContaining('curl -fsSL https://ouijit.com/install.sh | sh'),
+      action: { label: 'Copy Command', copy: 'curl -fsSL https://ouijit.com/install.sh | sh' },
     });
   });
 
@@ -189,22 +210,87 @@ describe('checkForLinuxUpdate', () => {
     mockGetVersion.mockReturnValue('1.13.0-beta.1');
     publish('v1.13.0-beta.1', { prerelease: true });
     publish('v1.12.1');
-    await checkForLinuxUpdate(mockWindow);
+    await check();
     expect(mockTypedPush).not.toHaveBeenCalled();
 
     publish('v1.13.0-beta.2', { prerelease: true });
-    await checkForLinuxUpdate(mockWindow);
+    await check();
+    // The install script has only stable releases.
+    expect(mockTypedPush.mock.lastCall![1].action).toEqual({
+      label: 'Download',
+      url: 'https://github.com/ouijit/ouijit/releases/tag/v1.13.0-beta.2',
+    });
     publish('v1.13.0');
     publish('v2.0.0');
-    await checkForLinuxUpdate(mockWindow);
+    await check();
     expect(mockTypedPush.mock.calls.map(([, payload]) => payload.version)).toEqual(['1.13.0-beta.2']);
+  });
+
+  it('finds the latest release behind any number of other channels’', async () => {
+    publish('v1.11.0');
+    publish('v1.12.1');
+    for (let night = 1; night <= 40; night++) publish(`nightly-1.13.0-${night}`);
+    for (let beta = 1; beta <= 30; beta++) publish(`v1.13.0-beta.${beta}`, { prerelease: true });
+    await check();
+    expect(mockTypedPush.mock.calls.map(([, notice]) => notice.version)).toEqual(['1.12.1']);
+
+    mockTypedPush.mockClear();
+    mockGetVersion.mockReturnValue('1.12.1');
+    await check();
+    expect(mockTypedPush).not.toHaveBeenCalled();
+  });
+
+  it('tells an AUR copy that its package has ended, and runs the install command for a release but not a beta', async () => {
+    const command = { run: 'curl -fsSL https://ouijit.com/install.sh | sh', cwd: os.homedir() };
+    const notice = async () => {
+      _resetForTesting();
+      await check('pacman');
+      return mockTypedPush.mock.lastCall![1];
+    };
+    publish('v1.12.1');
+    expect(await notice()).toEqual({
+      version: '1.12.1',
+      how: expect.stringMatching(/AUR package is no longer maintained.*projects and data carry over/),
+      action: { label: 'Install', ...command },
+    });
+
+    mockGetVersion.mockReturnValue('1.13.0-beta.1');
+    publish('v1.13.0-beta.2', { prerelease: true });
+    expect(await notice()).toEqual({
+      version: '1.13.0-beta.2',
+      how: 'The AUR package is no longer maintained.',
+      action: { label: 'Download', url: 'https://github.com/ouijit/ouijit/releases/tag/v1.13.0-beta.2' },
+    });
+  });
+
+  it.skipIf(process.platform !== 'linux')('runs the install command from Check for Updates… too', async () => {
+    const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-pacman-'));
+    writeFakeExecutable(path.join(bin, 'pacman'), '#!/bin/sh\n');
+    vi.stubEnv('PATH', `${bin}:${process.env.PATH}`);
+    isPackaged = true;
+    publish('v1.12.1');
+    await initUpdater(mockWindow, settings, NO_CHATS);
+    mockShowMessageBox.mockResolvedValueOnce({ response: 0 });
+    await checkForUpdatesNow(mockWindow);
+    expect(mockShowMessageBox.mock.lastCall!.at(-1)).toMatchObject({
+      detail: expect.stringContaining('The AUR package is no longer maintained.'),
+      buttons: ['Install', 'Later'],
+    });
+    expect(mockTypedPush.mock.lastCall!.slice(-2)).toEqual([
+      'update-run',
+      { run: 'curl -fsSL https://ouijit.com/install.sh | sh', cwd: os.homedir() },
+    ]);
+    cleanupUpdater();
+    isPackaged = false;
+    vi.unstubAllEnvs();
+    fs.rmSync(bin, { recursive: true });
   });
 
   it('carries on through an API error or a network failure', async () => {
     mockFetch.mockResolvedValueOnce({ ok: false, status: 403 });
-    await checkForLinuxUpdate(mockWindow);
+    await check();
     mockFetch.mockRejectedValueOnce(new Error('network failure'));
-    await checkForLinuxUpdate(mockWindow);
+    await check();
     expect(mockTypedPush).not.toHaveBeenCalled();
   });
 });
@@ -230,6 +316,211 @@ describe('initUpdater opt-out gates', () => {
   });
 });
 
+describe.skipIf(process.platform !== 'linux' || process.arch !== 'x64')('a copy the install script made', () => {
+  let root: string;
+  const realExecutable = process.execPath;
+
+  beforeEach(() => {
+    _resetForTesting();
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    root = fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-managed-'));
+    fs.mkdirSync(path.join(root, 'versions/1.0.0'), { recursive: true });
+    record(['1.0.0']);
+    fs.symlinkSync('versions/1.0.0', path.join(root, 'current'));
+    process.execPath = path.join(root, 'versions/1.0.0/ouijit');
+    isPackaged = true;
+    mockGetVersion.mockReturnValue('1.0.0');
+  });
+  afterEach(() => {
+    cleanupUpdater();
+    vi.useRealTimers();
+    process.execPath = realExecutable;
+    isPackaged = false;
+    stored.clear();
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  function record(versions: string[]): void {
+    const lists = { staging: [], temporary: [], folders: [], files: [], startupFiles: [] };
+    fs.writeFileSync(path.join(root, 'install.json'), JSON.stringify({ schema: 1, app: 'ouijit', versions, ...lists }));
+  }
+
+  it('asks again in the background for an update the user picked and the network lost', async () => {
+    publish('v1.0.1');
+    let manifestsAsked = 0;
+    mockFetch.mockImplementation((url: string, init?: RequestInit) => {
+      if (!url.endsWith('.manifest')) return github(url, init);
+      manifestsAsked++;
+      return Promise.reject(new Error('offline'));
+    });
+    stored.set('disableUpdates', '1');
+    await initUpdater(mockWindow, settings, NO_CHATS);
+    mockShowMessageBox.mockResolvedValueOnce({ response: 0 });
+    await checkForUpdatesNow(mockWindow);
+    expect(mockTypedPush.mock.lastCall).toEqual(['update-status', { kind: 'failed', reason: undefined }]);
+    expect(manifestsAsked).toBe(1);
+
+    stored.delete('disableUpdates');
+    await vi.advanceTimersByTimeAsync(60 * 60 * 1000);
+    await vi.waitFor(() => expect(manifestsAsked).toBe(2));
+  });
+
+  /** A version as it is once its download has been checked. */
+  function ready(version: string): void {
+    const versions = ['1.0.0', version];
+    for (const name of versions) {
+      fs.mkdirSync(path.join(root, 'versions', name), { recursive: true });
+      fs.writeFileSync(path.join(root, 'versions', name, '.checked'), '');
+      writeFakeExecutable(path.join(root, 'versions', name, 'ouijit'), '#!/bin/sh\n');
+    }
+    record(versions);
+  }
+
+  it('interrupts no chat for a restart that another open window rules out', async () => {
+    const other = new InstallWindow(root, '1.0.0');
+    for (const window of [other, thisWindow()!]) expect(window.instead()).toBeNull();
+    ready('1.0.1');
+    publish('v1.0.1');
+    const interrupted: string[] = [];
+    const restarting: boolean[] = [];
+    await initUpdater(mockWindow, settings, {
+      busyChats: async () => [{ id: 'a', label: 'A' }],
+      interrupt: async (id) => void interrupted.push(id),
+      restarting: (now) => void restarting.push(now),
+    });
+    mockShowMessageBox.mockResolvedValue({ response: 1 });
+    await checkForUpdatesNow(mockWindow);
+    const status = ['update-status', { kind: 'failed', reason: expect.stringMatching(/more than once/) }];
+    await vi.waitFor(() => expect(mockTypedPush.mock.lastCall).toEqual(status));
+    expect([interrupted, restarting, mockRelaunch.mock.calls]).toEqual([[], [], []]);
+
+    other.close();
+    await checkForUpdatesNow(mockWindow);
+    await vi.waitFor(() => expect(mockRelaunch).toHaveBeenCalledTimes(1));
+    expect([interrupted, restarting]).toEqual([['a'], [true]]);
+    expect(fs.readlinkSync(path.join(root, 'current'))).toBe('versions/1.0.1');
+    thisWindow()!.close();
+  });
+
+  it('does not restart once chats are done while another window is open, and does with it closed', async () => {
+    const other = new InstallWindow(root, '1.0.0');
+    for (const window of [other, thisWindow()!]) expect(window.instead()).toBeNull();
+    ready('1.0.1');
+    publish('v1.0.1');
+    let busy = [{ id: 'a', label: 'A' }];
+    const restarting: boolean[] = [];
+    await initUpdater(mockWindow, settings, {
+      busyChats: async () => busy,
+      interrupt: async () => {},
+      restarting: (now) => void restarting.push(now),
+    });
+    const whenDone = async () => {
+      busy = [{ id: 'a', label: 'A' }];
+      mockShowMessageBox.mockResolvedValue({ response: 0 });
+      await checkForUpdatesNow(mockWindow);
+      const waits = ['update-status', { kind: 'restart-waiting', chats: 1 }];
+      await vi.waitFor(() => expect(mockTypedPush.mock.lastCall).toEqual(waits));
+      busy = [];
+    };
+
+    await whenDone();
+    const status = ['update-status', { kind: 'failed', reason: expect.stringMatching(/more than once/) }];
+    await vi.waitFor(() => expect(mockTypedPush.mock.lastCall).toEqual(status), 5000);
+    expect([restarting, mockRelaunch.mock.calls]).toEqual([[], []]);
+    expect(fs.readlinkSync(path.join(root, 'current'))).toBe('versions/1.0.0');
+
+    other.close();
+    await whenDone();
+    await vi.waitFor(() => expect(mockRelaunch).toHaveBeenCalledTimes(1), 5000);
+    expect(restarting).toEqual([true]);
+    expect(fs.readlinkSync(path.join(root, 'current'))).toBe('versions/1.0.1');
+    // From here until this window has gone no other can open.
+    expect(spawnSync('flock', ['-n', path.join(root, '.starting'), 'true']).status).toBe(1);
+    thisWindow()!.close();
+  });
+
+  it('refuses to start while another process keeps the lock, with nothing opened in its place', async () => {
+    ready('1.0.1');
+    const holder = new InstallWindow(root, '1.0.0');
+    expect(holder.leave()).toBe(true);
+    const relaunch = vi.fn();
+    expect(openRightVersion(relaunch, 0.2)).toBe('refused');
+    expect(relaunch).not.toHaveBeenCalled();
+    holder.close();
+    expect(openRightVersion(relaunch)).toBe('reopened');
+    thisWindow()!.close();
+  });
+
+  it('does not start from a damaged install, and does where there is no record at all', () => {
+    const file = path.join(root, 'install.json');
+    const lock = path.join(root, '.starting');
+    const relaunch = vi.fn();
+    const whole = fs.readFileSync(file, 'utf8');
+    for (const text of ['', '{"schema": 1, "app": "ouijit"}', whole.replace('1.0.0', '0.9.0')]) {
+      fs.writeFileSync(file, text);
+      expect(openRightVersion(relaunch), text).toBe('damaged');
+    }
+    fs.writeFileSync(file, whole);
+    for (const name of ['.starting', '.open']) {
+      fs.symlinkSync('install.json', path.join(root, name));
+      expect(openRightVersion(relaunch), name).toBe('damaged');
+      fs.rmSync(path.join(root, name));
+    }
+    fs.rmSync(file);
+    fs.symlinkSync('gone', file);
+    expect(openRightVersion(relaunch)).toBe('damaged');
+    fs.rmSync(file);
+    expect(openRightVersion(relaunch)).toBe('start');
+    expect(fs.existsSync(lock)).toBe(false);
+    expect(relaunch).not.toHaveBeenCalled();
+  });
+
+  it('does not start without its lock when a damaged record is repaired as it looks', () => {
+    const file = path.join(root, 'install.json');
+    const repaired = path.join(root, 'repaired');
+    fs.renameSync(file, repaired);
+    spawnSync('mkfifo', [file]);
+    // Whoever reads it first gets a damaged one, and the next a whole one.
+    const repair = 'exec 3>"$0"; mv "$1" "$0"; echo "{" >&3';
+    spawn('sh', ['-c', repair, file, repaired], { stdio: 'ignore' });
+    const relaunch = vi.fn();
+    expect(openRightVersion(relaunch)).toBe('damaged');
+    expect(fs.existsSync(repaired)).toBe(false);
+
+    expect(openRightVersion(relaunch)).toBe('start');
+    expect(spawnSync('flock', ['-n', path.join(root, '.open'), 'true']).status).toBe(1);
+    thisWindow()!.close();
+  });
+
+  it('opens the newest version in place of an older one, and does not go on doing so', () => {
+    ready('1.0.1');
+    const relaunch = vi.fn();
+    const args = process.argv;
+    try {
+      process.argv = ['ouijit', '--here'];
+      expect(openRightVersion(relaunch)).toBe('reopened');
+      expect(relaunch).toHaveBeenCalledWith(path.join(root, 'versions/1.0.1/ouijit'), ['--here', REOPENED]);
+      thisWindow()!.close();
+      process.argv = ['ouijit', REOPENED, REOPENED, REOPENED];
+      expect(openRightVersion(relaunch)).toBe('start');
+      expect(relaunch).toHaveBeenCalledTimes(1);
+
+      // Nor does it keep others from opening when `current` cannot be switched.
+      thisWindow()!.close();
+      process.argv = ['ouijit'];
+      fs.rmSync(path.join(root, 'current'));
+      fs.symlinkSync('versions/1.0.0', path.join(root, 'current'));
+      fs.chmodSync(root, 0o555);
+      expect(openRightVersion(relaunch)).toBe('start');
+      expect(spawnSync('flock', ['-n', path.join(root, '.starting'), 'true']).status).toBe(0);
+    } finally {
+      process.argv = args;
+      fs.chmodSync(root, 0o755);
+      thisWindow()!.close();
+    }
+  });
+});
+
 describe('macOS update checks', () => {
   const hourPasses = () => vi.advanceTimersByTimeAsync(60 * 60 * 1000);
 
@@ -243,7 +534,7 @@ describe('macOS update checks', () => {
       return busy;
     },
     interrupt: async (id) => void interrupted.push(id),
-    restarting: () => void restarting++,
+    restarting: (now) => void (restarting += now ? 1 : 0),
   };
 
   const launch = async () => {

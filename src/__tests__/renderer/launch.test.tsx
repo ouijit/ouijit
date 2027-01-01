@@ -60,8 +60,23 @@ describe('launch', () => {
     act(() => vi.mocked(window.api.onUpdateStatus).mock.calls.at(-1)![0]({ kind: 'checking' }));
     expect(screen.getByText('Checking for updates…')).toBeTruthy();
     act(() => vi.mocked(window.api.onUpdateStatus).mock.calls.at(-1)![0]({ kind: 'done' }));
-    act(() => vi.mocked(window.api.onUpdateAvailable).mock.calls.at(-1)![0]({ version: '1.14.1', url: 'https://x' }));
+    act(() =>
+      vi
+        .mocked(window.api.onUpdateAvailable)
+        .mock.calls.at(-1)![0]({
+          version: '1.14.1',
+          how: '',
+          action: { label: 'Install', run: 'curl | sh', cwd: '/home/me' },
+        }),
+    );
     expect(screen.getByText('Version 1.14.1 is available')).toBeTruthy();
+    // Nothing can open a terminal yet.
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal('navigator', Object.assign(Object.create(navigator), { clipboard: { writeText } }));
+    fireEvent.click(screen.getByRole('button', { name: 'Install' }));
+    expect(await screen.findByText(/Install command copied/)).toBeTruthy();
+    expect(writeText).toHaveBeenCalledWith('curl | sh');
+    vi.unstubAllGlobals();
 
     act(() => failed({ reason: 'newer', version: '1.13.0+1765000000000' }));
     expect(screen.getByRole('alert').textContent).toContain('is newer than this app (1.13.0)');

@@ -1,17 +1,75 @@
 ---
 import arrowDown from '@phosphor-icons/core/assets/bold/arrow-down-bold.svg?raw';
 import Badge from './Badge.astro';
-import { DMG, DMG_INTEL, LINUX_ZIP, REPO, inner } from './downloads';
+import { DMG, DMG_INTEL, LINUX_INSTALL, REPO, inner } from './downloads';
 ---
-<section class="ct-tile ct-span-12 ct-closing">
+<section class="ct-tile ct-span-12 ct-closing" id="download">
   <Badge />
   <h2 class="ct-h1">Download Ouijit</h2>
   <div class="ct-actions">
-    <a class="glass-bevel relative border border-bezel ct-pill ct-pill--ink" href={DMG}>
+    <a class="glass-bevel relative border border-bezel ct-pill ct-pill--ink" href={DMG} data-mac>
       <svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true" set:html={inner(arrowDown)} />Download for macOS
     </a>
     <a class="glass-bevel relative border border-bezel ct-pill" href={DMG_INTEL}>Intel</a>
-    <a class="glass-bevel relative border border-bezel ct-pill" href={LINUX_ZIP}>Linux</a>
+    <a class="glass-bevel relative border border-bezel ct-pill" href="/docs/#install-linux" data-linux>Linux</a>
+    <div class="glass-bevel border border-bezel ct-command" id="linux-command" role="group" aria-label="Install on Linux" hidden>
+      <code>{LINUX_INSTALL}</code>
+      <button type="button" aria-label="Copy the install command">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="4 12.5 9.5 18 20 6.5"/></svg>
+      </button>
+      <span class="ct-command-said" role="status"></span>
+    </div>
   </div>
   <p class="ct-fine">Free and open source. No account, no sign-in, no telemetry. <a href="/docs/">Read the docs</a> or the source on <a href={REPO}>GitHub</a>.</p>
 </section>
+
+<script>
+  const mac = document.querySelector<HTMLElement>('.ct-closing [data-mac]')!;
+  const linux = document.querySelector<HTMLElement>('.ct-closing [data-linux]')!;
+  const command = document.querySelector<HTMLElement>('.ct-command')!;
+  const code = command.querySelector('code')!;
+  const said = command.querySelector<HTMLElement>('[role="status"]')!;
+
+  const show = (shown: boolean) => {
+    command.hidden = !shown;
+    linux.setAttribute('aria-expanded', String(shown));
+  };
+  // Without this script it is a link to the same command in the docs.
+  linux.setAttribute('role', 'button');
+  linux.setAttribute('aria-controls', command.id);
+  show(false);
+  linux.addEventListener('click', (e) => {
+    e.preventDefault();
+    show(command.hidden);
+  });
+  linux.addEventListener('keydown', (e) => {
+    if (e.key !== ' ') return;
+    e.preventDefault();
+    linux.click();
+  });
+
+  if (document.documentElement.dataset.os === 'linux') {
+    mac.classList.remove('ct-pill--ink');
+    linux.classList.add('ct-pill--ink');
+    show(true);
+  }
+
+  let done: ReturnType<typeof setTimeout>;
+  command.querySelector('button')!.addEventListener('click', async () => {
+    let copied = true;
+    try {
+      await navigator.clipboard.writeText(code.innerText);
+    } catch {
+      copied = false;
+      getSelection()?.selectAllChildren(code);
+    }
+    said.textContent = copied ? 'Copied. Paste it in a terminal.' : "Couldn't copy. The command is selected.";
+    command.dataset.said = copied ? 'copied' : 'failed';
+    clearTimeout(done);
+    done = setTimeout(() => {
+      said.textContent = '';
+      delete command.dataset.said;
+    }, 2000);
+  });
+</script>

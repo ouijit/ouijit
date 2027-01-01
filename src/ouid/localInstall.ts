@@ -11,18 +11,15 @@
  * holders, keep that version's directory until they have all gone.
  */
 
-import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { promisify } from 'node:util';
 import { ouidSocketPathFor } from '../paths';
 import { installDecision, stampsFor, type Stamps } from './installs';
 import { bootoutJob, localLabel } from './launch';
 import { connectOuid } from './secret';
 import { registerWithLaunchServices } from '../macAppBundle';
-
-const execFileAsync = promisify(execFile);
+import { usersOf } from '../utils/processes';
 
 const SERVER_APP = 'Ouijit Server.app';
 const SERVER_EXECUTABLE = path.join(SERVER_APP, 'Contents', 'MacOS', 'Ouijit Server');
@@ -40,6 +37,30 @@ export interface LocalInstall {
 
 export function installDir(userData: string): string {
   return path.join(userData, 'ouid', 'install');
+}
+
+/**
+ * Names the resources of the app that last used this ouid, or on Linux of each
+ * that has, one a line. The install script (`website/public/install.sh`) reads
+ * it before it removes ouid.
+ */
+export function ownerFile(userData: string): string {
+  return path.join(userData, 'ouid', 'owner');
+}
+
+/** Those the file names on Linux. The install script adds to it too, so it is read each time. */
+export function owners(userData: string): string[] {
+  if (process.platform !== 'linux') return [];
+  try {
+    return fs.readFileSync(ownerFile(userData), 'utf8').split('\n').filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+
+/** Whether an app whose resources these are can no longer start an ouid. */
+export function areGone(resources: string[]): boolean {
+  return resources.every((dir) => !fs.existsSync(path.join(dir, 'ouid')));
 }
 
 function runtimeOf(dir: string): string {
@@ -67,25 +88,6 @@ function installed(dir: string, upgraded: boolean): LocalInstall {
     generation: Number(stamps.generation),
     upgraded,
   };
-}
-
-/** Pids of processes with a file under `dir` open or mapped: an ouid run from it, or a holder. */
-async function usersOf(dir: string): Promise<number[]> {
-  if (process.platform === 'darwin') {
-    const { stdout } = await execFileAsync('/usr/sbin/lsof', ['-n', '-t', '+D', dir]).catch(
-      (error: { stdout?: string }) => ({ stdout: error.stdout ?? '' }),
-    );
-    return stdout.split('\n').filter(Boolean).map(Number);
-  }
-  const users: number[] = [];
-  for (const pid of fs.readdirSync('/proc').filter((name) => /^\d+$/.test(name))) {
-    try {
-      if (fs.readFileSync(`/proc/${pid}/maps`, 'utf8').includes(`${dir}/`)) users.push(Number(pid));
-    } catch {
-      // gone, or another user's
-    }
-  }
-  return users;
 }
 
 async function prune(dir: string): Promise<void> {
@@ -146,8 +148,13 @@ export async function ensureLocalInstall(options: {
   return installed(dir, true);
 }
 
-/** Stop ouid and its job, end its holders, and remove the install and the job's plist. */
-export async function uninstallLocal(userData: string): Promise<void> {
+/**
+ * Stop ouid and its job, end its holders, and remove the install and the job's
+ * plist. On Linux another copy of the app may be using the same ouid, so there
+ * only ouid itself can say that it is free to go. False if it was left.
+ */
+export async function uninstallLocal(userData: string, resources: string): Promise<boolean> {
+  if (process.platform === 'linux') return retireLocal(userData, resources);
   const label = localLabel(userData);
   if (process.platform === 'darwin') await bootoutJob(label);
   const socket = ouidSocketPathFor(userData);
@@ -169,5 +176,31 @@ export async function uninstallLocal(userData: string): Promise<void> {
     }
   }
   fs.rmSync(dir, { recursive: true, force: true });
+  fs.rmSync(ownerFile(userData), { force: true });
   fs.rmSync(path.join(userData, 'ouid', 'launchd', `${label}.plist`), { force: true });
+  return true;
+}
+
+async function retireLocal(userData: string, resources: string): Promise<boolean> {
+  const dir = installDir(userData);
+  const connection = await connectOuid(userData, { timeoutMs: 5000 }).catch(() => null);
+  if (connection) {
+    const agreed = await connection.invoke('ouid:retire', [resources]).catch(() => false);
+    connection.close();
+    if (!agreed) return false;
+    const deadline = Date.now() + 10_000;
+    while (isAlive(connection.hello.pid) && Date.now() < deadline) await new Promise((done) => setTimeout(done, 100));
+    return true;
+  }
+  // None answered, and another app may be about to start one from there.
+  return !fs.existsSync(dir);
+}
+
+function isAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
 }

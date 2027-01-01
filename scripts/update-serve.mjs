@@ -6,6 +6,7 @@
 // It reads the zip at each request, so a fresh `npm run make` needs no restart.
 // --stop ends a server this script started in the background.
 
+import { execFileSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as http from 'node:http';
 import * as os from 'node:os';
@@ -36,8 +37,19 @@ function zipPath() {
   return path.resolve(dir, zip);
 }
 
-const version = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
-zipPath();
+function versionOf(zip) {
+  const unzip = (...args) => execFileSync('unzip', args, { encoding: 'utf8' });
+  // unzip's * matches across folders, so the helper apps' plists are listed too.
+  const plist = unzip('-Z1', zip, '*.app/Contents/Info.plist')
+    .split('\n')
+    .find((name) => /^[^/]+\.app\/Contents\/Info\.plist$/.test(name));
+  const version =
+    plist && /<key>CFBundleShortVersionString<\/key>\s*<string>([^<]+)<\/string>/.exec(unzip('-p', zip, plist))?.[1];
+  if (!version) throw new Error(`no app version in ${zip}`);
+  return version;
+}
+
+versionOf(zipPath());
 
 const server = http.createServer((request, response) => {
   const zip = zipPath();
@@ -47,6 +59,14 @@ const server = http.createServer((request, response) => {
   const url = new URL(request.url, base);
   console.log(`${request.method} ${url.pathname}`);
   if (url.pathname === '/feed') {
+    let version;
+    try {
+      version = versionOf(zip);
+    } catch (error) {
+      console.error(error.message);
+      response.writeHead(500).end();
+      return;
+    }
     // Squirrel.Mac takes a 200 with JSON as an update to install, whatever its version.
     response.writeHead(200, { 'Content-Type': 'application/json' });
     response.end(

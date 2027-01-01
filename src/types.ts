@@ -875,9 +875,11 @@ export interface ElectronAPI {
   zoomWindow(direction: ZoomDirection): Promise<void>;
   /** Resolves once ouid answers and every other call can be made, however long that takes. */
   whenOuidReady(): Promise<LaunchTimes>;
-  /** Listen for app update availability (Linux only) */
-  onUpdateAvailable(callback: (info: { version: string; url: string }) => void): () => void;
-  /** Listen for what a check for updates is doing, and a restart waiting on chats (macOS) */
+  /** Listen for a version this copy of the app does not install itself (Linux packages and copies unzipped by hand) */
+  onUpdateAvailable(callback: (notice: UpdateNotice) => void): () => void;
+  /** Listen for the user choosing, in Check for Updates…, to run a command that installs one */
+  onUpdateRun(callback: (command: { run: string; cwd: string }) => void): () => void;
+  /** Listen for what a check for updates is doing, and a restart waiting on chats */
   onUpdateStatus(callback: (status: UpdateStatus) => void): () => void;
   /** Check for Updates…, as the app's menu does */
   checkForUpdates(): Promise<void>;
@@ -1582,11 +1584,25 @@ declare global {
 /** Zoom In, Zoom Out or Actual Size, from the View menu or its keys. */
 export type ZoomDirection = 'in' | 'out' | 'reset';
 
+export type UpdateAction =
+  | { label: string; url: string }
+  | { label: string; copy: string }
+  /** `run`: a shell command to run in a terminal the user can answer it in. */
+  | { label: string; run: string; cwd: string };
+
+/** A newer version the user has to install, and how. */
+export interface UpdateNotice {
+  version: string;
+  how: string;
+  action: UpdateAction;
+}
+
 export type UpdateStatus =
   | { kind: 'checking' }
   | { kind: 'downloading'; version: string | null }
   | { kind: 'up-to-date' }
-  | { kind: 'failed' }
+  /** `reason`: why, where an update was found and could not be installed. */
+  | { kind: 'failed'; reason?: string }
   | { kind: 'install-failed' }
   | { kind: 'restart-waiting'; chats: number }
   | { kind: 'done' };

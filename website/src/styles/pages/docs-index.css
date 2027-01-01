@@ -22,3 +22,9 @@
 .docs-index-tablist .ct-pill[role='tab'][aria-selected='false']:hover {
   color: var(--ct-ink);
 }
+
+/* Where the script that works the tabs does not run, every platform shows, under its name. */
+.docs-index-tablist[hidden] ~ .docs-index-tabpanel::before {
+  content: attr(data-label);
+  font-weight: 600;
+}

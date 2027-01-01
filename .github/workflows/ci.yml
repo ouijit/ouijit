@@ -17,14 +17,16 @@ jobs:
   checks:
     uses: ./.github/workflows/checks.yml
 
-  deb:
+  linux-install:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/install
-      - run: npm run make -- --targets @electron-forge/maker-deb
-      - run: xvfb-run -a node scripts/smoke-linux.mjs out/make/deb/x64/ouijit-linux-x64.deb
+      - run: npm run make -- --targets @electron-forge/maker-zip
+      # The script has to install where Ubuntu's desktop restricts user namespaces.
+      - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1
+      - run: xvfb-run -a node scripts/smoke-linux.mjs out/make/zip/linux/x64/ouijit-linux-x64.tar.xz --update=next
 
   e2e:
     strategy:

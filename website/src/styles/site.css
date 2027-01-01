@@ -631,7 +631,120 @@ body.ct-body {
   justify-content: flex-end;
 }
 
+/* A pill that holds text: the row's height, radius and shadow. Out of the
+   flow under the row, so showing it moves nothing. */
+.ct-closing .ct-actions {
+  position: relative;
+}
+
+.ct-command {
+  position: absolute;
+  top: calc(100% + 10px);
+  right: 0;
+  min-width: 100%;
+  min-height: 42px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 0 5px 0 14px;
+  border-radius: var(--ct-radius);
+  background-color: var(--ct-raised);
+  box-shadow:
+    var(--ct-key),
+    -2px -3px 10px -2px var(--ct-hi);
+}
+
+.ct-command[hidden] {
+  display: none;
+}
+
+.ct-command code {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  line-height: 1.5;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+  color: var(--ct-ink);
+}
+
+.ct-command button {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  color: var(--ct-gray);
+  cursor: pointer;
+}
+
+.ct-command button:hover {
+  background: var(--ct-quiet);
+  color: var(--ct-ink);
+}
+
+.ct-command svg {
+  width: 15px;
+  height: 15px;
+}
+
+.ct-command svg + svg,
+.ct-command[data-said='copied'] svg:first-child {
+  display: none;
+}
+
+.ct-command[data-said='copied'] svg + svg {
+  display: block;
+}
+
+.ct-command[data-said='copied'] button {
+  color: var(--ct-ink);
+}
+
+.ct-command .ct-command-said {
+  position: absolute;
+  left: 14px;
+  font-size: 14px;
+  color: var(--ct-ink);
+}
+
+.ct-command[data-said='copied'] code {
+  opacity: 0;
+}
+
+/* Under the row on a failed copy, since the command stays up to be read. */
+.ct-command[data-said='failed'] .ct-command-said {
+  top: calc(100% + 8px);
+  font-size: 13px;
+  color: var(--ct-gray);
+}
+
+/* Held down while its command is out. */
+.ct-closing .ct-pill:not(.ct-pill--ink)[aria-expanded='true'] {
+  box-shadow:
+    inset 1px 2px 5px rgb(var(--ct-shade) / calc(0.2 * var(--ct-sa))),
+    0 0 1px rgb(var(--ct-shade) / calc(0.1 * var(--ct-sa)));
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .ct-command {
+    animation: ct-command-in 160ms ease-out;
+  }
+  @keyframes ct-command-in {
+    from {
+      opacity: 0;
+      transform: translateY(-4px);
+    }
+  }
+}
+
 @media (max-width: 900px) {
+  .ct-command {
+    position: relative;
+    top: 0;
+    min-width: 0;
+  }
   .ct-closing {
     display: flex;
     flex-direction: column;
@@ -1078,6 +1191,13 @@ body.ct-body {
   }
   .ct-closing .ct-actions .ct-pill:first-child {
     flex-basis: 100%;
+  }
+  .ct-command {
+    flex-basis: 100%;
+    padding-block: 9px;
+  }
+  .ct-command code {
+    white-space: normal;
   }
   .ct-foot {
     flex-direction: column;

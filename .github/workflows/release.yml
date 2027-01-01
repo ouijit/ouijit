@@ -161,6 +161,7 @@ jobs:
           SKIP_SIGN: ${{ github.event_name == 'workflow_dispatch' && '1' || '' }}
           SKIP_NOTARIZE: ${{ github.event_name == 'workflow_dispatch' && '1' || '' }}
           OUIJIT_DMG_NOTARIZED_LATER: '1'
+        # On Linux this also makes the archive and manifest the install script and the app's updates read.
         run: npm run make -- --arch="$BUILD_ARCH"
 
       # Has to stay ahead of Publish, so a build that does not run is never uploaded.
@@ -179,11 +180,13 @@ jobs:
         timeout-minutes: 10
         run: xvfb-run -a node scripts/smoke-packaged.mjs out/make/zip/linux/${{ matrix.arch }}/ouijit-linux-${{ matrix.arch }}*.zip
 
-      # The zip is unpacked by the user who runs it. The package's files belong to root.
-      - name: Install the .deb and smoke test it as a normal user
+      # The script has to install where Ubuntu's desktop restricts user namespaces.
+      - name: Install with the script, update through the app and uninstall
         if: matrix.platform == 'linux'
         timeout-minutes: 10
-        run: xvfb-run -a node scripts/smoke-linux.mjs out/make/deb/${{ matrix.arch }}/ouijit-linux-${{ matrix.arch }}.deb
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1
+          xvfb-run -a node scripts/smoke-linux.mjs out/make/zip/linux/${{ matrix.arch }}/ouijit-linux-${{ matrix.arch }}.tar.xz --update=next
 
       # create-draft runs only once every check has passed.
       - name: Wait for the checks and the draft
