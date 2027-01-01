@@ -198,8 +198,8 @@ while (d := s.recv(65536)): sys.stdout.buffer.write(d); sys.stdout.buffer.flush(
     Custom launcher</strong> or with <code>ouijit settings sandbox set --launcher</code>.
   </p>
   <p>
-    Don't start the launcher by hand from a task terminal. That terminal's <code>OUIJIT_API_TOKEN</code> has
-    host access and would go into the sandbox with the launcher. An agent inside could then rewrite hooks and
+    Don't start the launcher by hand from a task terminal. The token in that terminal's
+    <code>OUIJIT_API_TOKEN_FILE</code> has host access, and the launcher would allow reading it. An agent inside could then rewrite hooks and
     this setting so the next spawn runs on the host. Configure the launcher here, or use <code>ouijit sandbox
     --custom -- &lt;command&gt;</code>, which gives the command a sandbox-scoped token of its own.
   </p>
@@ -208,7 +208,7 @@ while (d := s.recv(65536)): sys.stdout.buffer.write(d); sys.stdout.buffer.flush(
   <p>
     Ouijit runs <code>&lt;launcher&gt; [args] -- &lt;shell&gt; [shell args]</code> with the working directory set
     to the task worktree and the full terminal environment: <code>OUIJIT_API_URL</code> and a
-    <strong>sandbox-scoped</strong> <code>OUIJIT_API_TOKEN</code>, <code>OUIJIT_SESSION_ID</code>,
+    <strong>sandbox-scoped</strong> token in the file <code>OUIJIT_API_TOKEN_FILE</code> names, <code>OUIJIT_SESSION_ID</code>,
     <code>OUIJIT_WRAPPER_DIR</code>,
     <code>OUIJIT_SHELL_INTEGRATION_DIR</code>,
     and the shell integration's <code>ZDOTDIR</code>. The launcher's argv is exactly the configured command,

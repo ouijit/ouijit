@@ -1,4 +1,5 @@
 import { describe, test, expect, vi, beforeAll, afterAll } from 'vitest';
+import * as fs from 'node:fs';
 import * as http from 'node:http';
 
 import { startHookServer, stopHookServer } from '../hookServer';
@@ -81,7 +82,7 @@ describe('ouijit sandbox', () => {
       'claude',
       '--dangerously-skip-permissions',
     ]);
-    expect(wrapped.env.OUIJIT_API_TOKEN).toBe(wrapped.token);
+    expect(fs.readFileSync(wrapped.env.OUIJIT_API_TOKEN_FILE, 'utf8')).toBe(wrapped.token);
     expect(pushed).toHaveBeenLastCalledWith('terminal-sandbox', {
       ptyId: 'pty-1',
       sandboxProvider: 'custom',

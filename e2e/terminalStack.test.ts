@@ -151,7 +151,7 @@ test('an agent hook moves statusSince when the status changes, and repeated thin
   const envFile = path.join(testRepo.repoPath, '.hook-env');
   await appPage.locator('.project-card--active .terminal-xterm-container').click();
   await shellReady(appPage);
-  await appPage.keyboard.type(`printf '%s\\n' "$OUIJIT_API_URL" "$OUIJIT_API_TOKEN" > '${envFile}'\n`);
+  await appPage.keyboard.type(`printf '%s\\n' "$OUIJIT_API_URL" "$(cat "$OUIJIT_API_TOKEN_FILE")" > '${envFile}'\n`);
   await expect.poll(() => fs.existsSync(envFile) && fs.readFileSync(envFile, 'utf8').split('\n').length > 2).toBe(true);
   const [url, token] = fs.readFileSync(envFile, 'utf8').split('\n');
   await expect.poll(async () => (await status()).status, { timeout: 10_000 }).toBe('success');

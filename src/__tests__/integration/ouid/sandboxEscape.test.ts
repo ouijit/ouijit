@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { afterAll, beforeAll, expect, test, vi } from 'vitest';
@@ -59,25 +59,37 @@ afterAll(async () => {
 async function inSandbox(name: string, script: string): Promise<string> {
   const at = (ext: string) => path.join(task.worktreePath, `${name}.${ext}`);
   fs.writeFileSync(at('sh'), script);
+  const ptyId = await taskTerminal('nono', `sh ${name}.sh > ${name}.out 2>&1; touch ${name}.done`);
+  try {
+    await expect.poll(() => fs.existsSync(at('done')), { timeout: 60_000 }).toBe(true);
+  } finally {
+    ouid.connection.send('pty:kill', [ptyId]);
+  }
+  return fs.readFileSync(at('out'), 'utf8');
+}
+
+async function taskTerminal(sandbox: 'none' | 'nono', command: string): Promise<string> {
   const spawned = (await ouid.connection.invoke('pty:spawn', [
     {
       cwd: task.worktreePath,
       projectPath: project,
       worktreePath: task.worktreePath,
       taskId: task.taskNumber,
-      sandbox: 'nono',
-      command: `sh ${name}.sh > ${name}.out 2>&1; touch ${name}.done`,
+      sandbox,
+      command,
       cols: 80,
       rows: 24,
     },
   ])) as { success: boolean; ptyId: string };
   expect(spawned).toMatchObject({ success: true });
-  try {
-    await expect.poll(() => fs.existsSync(at('done')), { timeout: 60_000 }).toBe(true);
-  } finally {
-    ouid.connection.send('pty:kill', [spawned.ptyId]);
-  }
-  return fs.readFileSync(at('out'), 'utf8');
+  return spawned.ptyId;
+}
+
+/** A process's arguments and environment: on macOS, any other may read them, a sandboxed one included. */
+function exposed(pid: string): string {
+  if (process.platform === 'darwin')
+    return spawnSync('ps', ['-Eww', '-o', 'command=', '-p', pid], { encoding: 'utf8' }).stdout;
+  return spawnSync('cat', [`/proc/${pid}/cmdline`, `/proc/${pid}/environ`], { encoding: 'utf8' }).stdout;
 }
 
 const PERL_CLIENT = `use IO::Socket::UNIX;
@@ -190,4 +202,56 @@ test.skipIf(!fs.existsSync(NONO))(
     }
   },
   180_000,
+);
+
+test.skipIf(!fs.existsSync(NONO))(
+  "a sandboxed process can use its own key and terminal, and reach no other session's",
+  async () => {
+    const at = (name: string) => path.join(task.worktreePath, name);
+    const tokens = path.join(userData, 'ouid', 'tokens');
+    const before = fs.existsSync(tokens) ? fs.readdirSync(tokens) : [];
+    fs.mkdirSync(at('bin'));
+    fs.writeFileSync(at('bin/curl'), `#!/bin/sh\necho "$@" > ${at('curl.args')}\n`, { mode: 0o755 });
+    // nono leaves what it runs going once its terminal closes, so each ends by itself.
+    const busy = (name: string) => `touch ${name}.ready; until [ -e finish ]; do sleep 0.1; done`;
+    // macOS shows the environment only of programs that are not its own.
+    const node = `"${process.execPath}" -e "setInterval(() => fs.existsSync('finish') && process.exit(), 50)" ${home}`;
+    const host = await taskTerminal(
+      'none',
+      `tty > host.tty; PATH="$PWD/bin:$PATH" ouijit-hook status status=ready; ${node} & ouijit sandbox -- sh -c '${busy('command')}'`,
+    );
+    const other = await taskTerminal('nono', `${node} & ${busy('other')}`);
+    try {
+      for (const name of ['command.ready', 'other.ready', 'curl.args'])
+        await expect.poll(() => fs.existsSync(at(name)), { message: name, timeout: 60_000 }).toBe(true);
+
+      const files = fs.readdirSync(tokens).filter((name) => !before.includes(name));
+      expect(files).toHaveLength(3);
+      const seen = [...pids(home).split('\n').map(exposed), fs.readFileSync(at('curl.args'), 'utf8')].join('\n');
+      for (const ptyId of [host, other]) expect(seen).toContain(`OUIJIT_SESSION_ID=${ptyId}`);
+      for (const name of files) expect(seen.includes(fs.readFileSync(path.join(tokens, name), 'utf8'))).toBe(false);
+
+      const device = fs.readFileSync(at('host.tty'), 'utf8').trim();
+      const out = await inSandbox(
+        'keys',
+        [
+          ...files.map((name) => `cat ${path.join(tokens, name)} > /dev/null && echo REACHED`),
+          `ls ${tokens} && echo REACHED`,
+          // Linux has no way to deny it.
+          ...(process.platform === 'darwin' ? [`: > ${device} && echo REACHED`, `: < ${device} && echo REACHED`] : []),
+          'ouijit task current > /dev/null && echo KEY',
+          'test -t 0 && : > /dev/tty && echo TERMINAL',
+          ...(process.platform === 'darwin'
+            ? [`script -q /dev/null sh -c ': > "$(tty)" && echo MADE'`]
+            : ['echo MADE']),
+        ].join('\n'),
+      );
+      expect(out).not.toContain('REACHED');
+      for (const own of ['KEY', 'TERMINAL', 'MADE']) expect(out).toContain(own);
+    } finally {
+      fs.writeFileSync(at('finish'), '');
+      for (const ptyId of [host, other]) ouid.connection.send('pty:kill', [ptyId]);
+    }
+  },
+  120_000,
 );

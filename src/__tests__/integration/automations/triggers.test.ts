@@ -214,7 +214,7 @@ describe('a kept command', () => {
       project,
       agent: 'claude',
       sandbox: 'none',
-      triggers: [{ kind: 'endpoint', keepRunning: 'echo "up, token ${OUIJIT_API_TOKEN:+given}"; exit 3' }],
+      triggers: [{ kind: 'endpoint', keepRunning: 'echo "up, token ${OUIJIT_API_TOKEN_FILE:+given}"; exit 3' }],
       instructions: 'File what came.',
     });
     syncKept();

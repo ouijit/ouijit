@@ -3,9 +3,10 @@
  *
  * Every PTY (host or sandbox) is issued a random bearer token at spawn
  * time. The token lives in this module's in-memory map for the life of
- * the PTY. Callers inject it as OUIJIT_API_TOKEN into the PTY env; the
- * hook server and REST router validate `Authorization: Bearer <token>`
- * on every request and attach `{ ptyId, scope }` to the request context.
+ * the PTY. What runs in the PTY reads it from a file, named by
+ * OUIJIT_API_TOKEN_FILE; the hook server and REST router validate
+ * `Authorization: Bearer <token>` on every request and attach
+ * `{ ptyId, scope }` to the request context.
  *
  * Sandbox-scoped tokens can only reach a small allowlist of routes
  * (defined in api/router.ts). Host-scoped tokens can reach everything.
@@ -13,8 +14,11 @@
  * Tokens are revoked when the PTY exits.
  */
 
-import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
 import { getLogger } from './logger';
+import { getOuidDir, privateDir } from './paths';
 import type { SandboxSpec } from './sandbox/types';
 
 const authLog = getLogger().scope('apiAuth');
@@ -32,6 +36,18 @@ const tokens = new Map<string, AuthContext>();
 const ptyToToken = new Map<string, string>();
 /** Sandbox-scoped tokens handed to commands run under `ouijit sandbox` in a PTY. */
 const commandTokens = new Map<string, Set<string>>();
+
+/** Named for its token, so no sandbox granted one can read a later one there. */
+function tokenFile(token: string): string {
+  const name = createHash('sha256').update(token).digest('hex');
+  return path.join(privateDir(path.join(getOuidDir(), 'tokens')), name);
+}
+
+export function writeTokenFile(token: string): string {
+  const file = tokenFile(token);
+  fs.writeFileSync(file, token, { mode: 0o600 });
+  return file;
+}
 
 export function issueToken(ptyId: string, scope: ApiScope): string {
   const existing = ptyToToken.get(ptyId);
@@ -62,6 +78,11 @@ export function registerStaticToken(token: string, ptyId: string, scope: ApiScop
   ptyToToken.set(ptyId, token);
 }
 
+/** Gives a session that outlived ouid its token back, unless it was in its environment, as before there were files. */
+export function restoreToken(token: string, ptyId: string, scope: ApiScope): void {
+  if (fs.existsSync(tokenFile(token))) registerStaticToken(token, ptyId, scope);
+}
+
 /** A sandbox-scoped token for one command inside a PTY; it dies with the PTY at the latest. */
 export function issueCommandToken(ptyId: string, sandbox?: SandboxSpec): string {
   const token = randomBytes(32).toString('hex');
@@ -76,6 +97,7 @@ export function issueCommandToken(ptyId: string, sandbox?: SandboxSpec): string 
 export function revokeCommandToken(ptyId: string, token: string): boolean {
   if (!commandTokens.get(ptyId)?.delete(token)) return false;
   tokens.delete(token);
+  fs.rmSync(tokenFile(token), { force: true });
   return true;
 }
 
@@ -84,8 +106,9 @@ export function revokeToken(ptyId: string): void {
   if (token) {
     tokens.delete(token);
     ptyToToken.delete(ptyId);
+    fs.rmSync(tokenFile(token), { force: true });
   }
-  for (const commandToken of commandTokens.get(ptyId) ?? []) tokens.delete(commandToken);
+  for (const commandToken of commandTokens.get(ptyId) ?? []) revokeCommandToken(ptyId, commandToken);
   commandTokens.delete(ptyId);
 }
 

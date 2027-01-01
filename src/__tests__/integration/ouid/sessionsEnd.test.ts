@@ -289,7 +289,7 @@ test('whatever takes a task, a project or a session away, nothing it ran is left
   const moves: unknown[] = [];
   windows[1].connection.onPush((channel, args) => channel === 'cli:task-completed' && moves.push(args[0]));
   const { url } = await access;
-  const patch = `curl -s -X PATCH -H "Authorization: Bearer $OUIJIT_API_TOKEN" -H 'Content-Type: application/json' -d '{"status":"done","hookMode":"run"}' '${url}/api/${taskRoute(boxed, '/status')}'`;
+  const patch = `curl -s -X PATCH -H "Authorization: Bearer $(cat "$OUIJIT_API_TOKEN_FILE")" -H 'Content-Type: application/json' -d '{"status":"done","hookMode":"run"}' '${url}/api/${taskRoute(boxed, '/status')}'`;
   const at = { projectPath: repo, cwd: boxed.worktree, worktreePath: boxed.worktree, taskId: boxed.task };
   const printed = output(ouid.connection, 'pty-boxed-asker');
   expect(

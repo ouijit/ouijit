@@ -353,13 +353,23 @@ export function ensureHooksGuardProfile(checkout: string): Promise<string> {
  * Denies ouid's own files, whatever the project's profile grants: the secret
  * its socket asks for, the terminals' tokens, and the sockets themselves,
  * which can be under /tmp, where a sandbox may otherwise put its own in place.
+ * Denies the user's other terminals too.
  */
 export function ensureOuidGuardProfile(): Promise<string> {
   const ouidDir = getOuidDir();
   const socketDir = getOuidSocketDir();
   const beside = socketDir.startsWith(ouidDir + path.sep);
-  return ensureGuardProfile('ouid-guard', ouidDir, beside ? [ouidDir] : [ouidDir, path.dirname(socketDir)]);
+  const deny = beside ? [ouidDir] : [ouidDir, path.dirname(socketDir)];
+  return ensureGuardProfile('ouid-guard', ouidDir, deny, [DENY_OTHER_TERMINALS]);
 }
+
+/**
+ * Seatbelt marks a terminal made inside the sandbox with this extension, so
+ * `script` still works. The sandbox's own, made by nono, can be used but not
+ * opened by name. Metadata stays readable, which ttyname(3) needs.
+ */
+const DENY_OTHER_TERMINALS =
+  '(deny file-read-data file-write* (require-all (regex #"^/dev/ttys[0-9]+$") (require-not (extension "com.apple.sandbox.pty"))))';
 
 /**
  * A profile that takes back part of what another grants, where no narrower
@@ -367,9 +377,9 @@ export function ensureOuidGuardProfile(): Promise<string> {
  * than a path. Seatbelt only: Landlock cannot deny inside a grant, and nono
  * refuses to start rather than leave such a deny unenforced.
  */
-async function ensureGuardProfile(kind: string, of: string, deny: string[]): Promise<string> {
+async function ensureGuardProfile(kind: string, of: string, deny: string[], rules: string[] = []): Promise<string> {
   const name = `${OUIJIT_PROFILE_NAME}-${kind}-${createHash('sha1').update(of).digest('hex').slice(0, 10)}`;
-  await writeProfile({ meta: { name }, filesystem: { deny } });
+  await writeProfile({ meta: { name }, filesystem: { deny }, unsafe_macos_seatbelt_rules: rules });
   return name;
 }
 

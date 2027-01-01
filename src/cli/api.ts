@@ -5,6 +5,7 @@
  * Electron app. Uses only Node built-ins — no native dependencies.
  */
 
+import * as fs from 'node:fs';
 import * as http from 'node:http';
 
 class ApiError extends Error {
@@ -27,12 +28,18 @@ function getBaseUrl(): string {
 }
 
 function getApiToken(): string {
-  const token = process.env['OUIJIT_API_TOKEN'];
-  if (!token) {
-    console.error('ouijit: OUIJIT_API_TOKEN not set — run from an Ouijit terminal');
+  const { OUIJIT_API_TOKEN: token, OUIJIT_API_TOKEN_FILE: file } = process.env;
+  if (token) return token;
+  if (!file) {
+    console.error('ouijit: OUIJIT_API_TOKEN_FILE not set — run from an Ouijit terminal');
     process.exit(1);
   }
-  return token;
+  try {
+    return fs.readFileSync(file, 'utf8');
+  } catch {
+    console.error(`ouijit: cannot read ${file} — a sandbox has to allow reading the file $OUIJIT_API_TOKEN_FILE names`);
+    process.exit(1);
+  }
 }
 
 function request<T>(method: string, path: string, body?: Record<string, unknown>): Promise<T> {
