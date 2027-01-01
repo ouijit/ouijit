@@ -145,6 +145,10 @@ while (d := s.recv(65536)): sys.stdout.buffer.write(d); sys.stdout.buffer.flush(
     On macOS, a sandboxed agent can read the environment and command lines of your other programs. Don't export
     secrets in shells or apps that run alongside one.
   </p>
+  <p>
+    On macOS, Ouijit also denies it your other terminals. Its own is open to it, and as <code>/dev/tty</code>, but not
+    by its device name, such as <code>/dev/ttys004</code>.
+  </p>
   <h3>The profile</h3>
   <p>
     Everything else is a nono profile file. Each project gets its own, at

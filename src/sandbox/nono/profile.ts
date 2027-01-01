@@ -362,6 +362,20 @@ export function ensureOuidGuardProfile(): Promise<string> {
 }
 
 /**
+ * Denies the user's other terminals, which nono's profiles let a sandbox write
+ * to. Seatbelt marks one made inside the sandbox with an extension, so `script`
+ * and the like still work. The sandbox's own is made by nono, outside it: what
+ * runs there has it open already, and can open /dev/tty, but not its name.
+ */
+export async function ensureTerminalsGuardProfile(): Promise<string> {
+  const name = `${OUIJIT_PROFILE_NAME}-terminals-guard`;
+  const others = '(require-all (regex #"^/dev/ttys[0-9]+$") (require-not (extension "com.apple.sandbox.pty")))';
+  // Not file-read-metadata, which ttyname(3) needs.
+  await writeProfile({ meta: { name }, unsafe_macos_seatbelt_rules: [`(deny file-read-data file-write* ${others})`] });
+  return name;
+}
+
+/**
  * A profile that takes back part of what another grants, where no narrower
  * grant can. Layered on with `--extends`, which takes a profile name rather
  * than a path. Seatbelt only: Landlock cannot deny inside a grant, and nono

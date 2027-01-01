@@ -320,3 +320,28 @@ test.skipIf(!fs.existsSync(NONO))(
   },
   120_000,
 );
+
+test.skipIf(process.platform !== 'darwin' || !fs.existsSync(NONO))(
+  'a sandboxed process can use its own terminal and ones it makes, and not open another',
+  async () => {
+    const host = await taskTerminal('none', `tty > host.tty; touch host.ready; ${BUSY}`);
+    await made('host.ready');
+    const device = fs.readFileSync(inWorktree('host.tty'), 'utf8').trim();
+    expect(device).toMatch(/^\/dev\/ttys\d+$/);
+
+    const out = await inSandbox(
+      'terminals',
+      [
+        `echo reached > ${device} && echo WROTE`,
+        `exec 3< ${device} && echo READ`,
+        'test "$(tty)" != "not a tty" && test -t 0 && stty size && echo shown > /dev/tty && echo OWN',
+        `script -q /dev/null sh -c 'echo nested > "$(tty)" && echo MADE'`,
+      ].join('\n'),
+    );
+    expect(out).toContain('OWN');
+    expect(out).toContain('MADE');
+    expect(out).not.toMatch(/WROTE|READ/);
+    ouid.connection.send('pty:kill', [host]);
+  },
+  120_000,
+);
