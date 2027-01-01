@@ -98,6 +98,7 @@ async function launch(entry: Kept): Promise<void> {
   try {
     const def = requireDefinition(entry.id);
     const sandbox = await sandboxSpec(def);
+    if (entry.stopped) return;
     entry.credential?.revoke();
     entry.credential = SessionCredential.issue(tokenId(entry.id), sandbox);
     const cwd = startIn(def);

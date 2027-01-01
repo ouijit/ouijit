@@ -448,7 +448,15 @@ export async function reattachPtys(): Promise<TerminalRecord[]> {
     try {
       const { link, welcome, tail } = await attachHolder(record.holderSocket, record.holderToken ?? '');
       const credential = SessionCredential.restore(record.ptyId, record, record.sandbox);
-      if (credential.kept.token !== record.token) saveRecord(Object.assign(record, credential.kept));
+      if (credential.kept.token !== record.token) {
+        Object.assign(record, credential.kept);
+        // Thrown from here, it would have recovery start a second copy of a terminal still running.
+        try {
+          saveRecord(record);
+        } catch (error) {
+          ptyLog.error('could not save the record', { ptyId: record.ptyId, error: String(error) });
+        }
+      }
       const managed = manage(record, credential, link, welcome, { watchLaunch: false });
       const replay = managed.decoder.write(tail);
       trackAltScreen(managed, replay);

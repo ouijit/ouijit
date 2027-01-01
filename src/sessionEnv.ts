@@ -2,13 +2,10 @@ import { getApiPort } from './apiPort';
 import { refreshUserEnv, sandboxedEnv } from './userEnv';
 import { getWrapperBinDir, getUserDataPath } from './paths';
 import { getShellIntegrationDir } from './shellIntegration';
-import { CREDENTIAL_FILE_VARIABLE } from './sandbox/contract';
+import { CREDENTIAL_FILE_VARIABLE, SESSION_ONLY_VARIABLES } from './sandbox/contract';
 import { getSandboxProvider } from './sandbox/registry';
 import { sessionAgentSocket } from './sshAgent';
 import { isActiveSandbox, type SandboxBackendId, type SandboxLaunch, type SandboxSpec } from './sandbox/types';
-
-/** What the terminal Ouijit itself was started from was given, which is no other session's. */
-const NOT_PASSED_ON = new Set(['OUIJIT_API_TOKEN', CREDENTIAL_FILE_VARIABLE, 'OSC7577_TOKEN']);
 
 /**
  * The user's environment, as their shell builds it, for a process to start
@@ -21,7 +18,7 @@ export async function hostEnv(sandbox?: SandboxSpec | null): Promise<Record<stri
   const source = isActiveSandbox(sandbox?.provider) ? sandboxedEnv() : process.env;
   const env: Record<string, string> = {};
   for (const [key, value] of Object.entries(source)) {
-    if (value !== undefined && !NOT_PASSED_ON.has(key)) env[key] = value;
+    if (value !== undefined && !SESSION_ONLY_VARIABLES.has(key)) env[key] = value;
   }
   return env;
 }
@@ -58,7 +55,6 @@ export interface SandboxTarget {
   taskId?: number;
   worktreePath?: string;
   readPaths?: string[];
-  /** The session's own, which its sandbox has to let it read. */
   credentialFile?: string;
 }
 

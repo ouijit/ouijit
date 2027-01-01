@@ -10,10 +10,13 @@ import {
   type ApiScope,
 } from './apiAuth';
 import { credentialFileIn, credentialText, sessionsDirIn } from './credentialFile';
-import { getOuidDir } from './paths';
+import { getLogger } from './logger';
+import { getOuidDir, privateDir } from './paths';
 import { hostEnv, ouijitSessionEnv, sandboxLaunch, type SandboxTarget } from './sessionEnv';
 import { CREDENTIAL_FILE_VARIABLE } from './sandbox/contract';
 import { isActiveSandbox, type SandboxLaunch, type SandboxSpec } from './sandbox/types';
+
+const credentialLog = getLogger().scope('credential');
 
 export interface SessionLaunch {
   target: Omit<SandboxTarget, 'sandbox' | 'credentialFile'>;
@@ -33,8 +36,7 @@ export interface KeptCredential {
 
 /**
  * A session's access to Ouijit, from issue to revoke. Every process that may
- * call Ouijit is launched through the one it belongs to, so how the access is
- * handed over is decided here alone.
+ * call Ouijit has to be launched through the one it belongs to.
  *
  * It is a file, and a session is told only where: on macOS any process of the
  * user's, a sandboxed one included, can read another's environment and
@@ -49,27 +51,36 @@ export class SessionCredential {
     readonly file: string,
   ) {
     if (!/^[\w-][\w.-]*$/.test(id)) throw new Error(`Bad session id: ${id}`);
-    if (kept.tokenInFile) writePrivate(file, credentialText(kept.token));
   }
 
   static issue(id: string, sandbox?: SandboxSpec | null): SessionCredential {
     const scope = isActiveSandbox(sandbox?.provider) ? 'sandbox' : 'host';
-    const kept = {
-      token: issueToken(id, scope),
-      scope,
-      tokenInFile: true,
-    } as const;
-    return new SessionCredential(id, kept, sandbox ?? null, credentialFileIn(getOuidDir(), id));
+    const kept = { token: issueToken(id, scope), scope, tokenInFile: true } as const;
+    const credential = new SessionCredential(id, kept, sandbox ?? null, credentialFileIn(getOuidDir(), id));
+    try {
+      writePrivate(credential.file, credentialText(kept.token));
+    } catch (error) {
+      credential.revoke();
+      throw error;
+    }
+    return credential;
   }
 
   /**
    * The one a session still running has had since before ouid restarted. A host
    * session whose token is in its environment gets a new one in a file, which
    * `ouijit` finds by the session's id. A sandboxed one could not read a file it
-   * was not granted at launch, so its token stands until it ends.
+   * was not granted at launch, so its token stands until it ends, as does that of
+   * a host one whose file cannot be written.
    */
   static restore(id: string, kept: KeptCredential, sandbox?: SandboxSpec | null): SessionCredential {
-    if (!kept.tokenInFile && kept.scope === 'host') return SessionCredential.issue(id);
+    if (!kept.tokenInFile && kept.scope === 'host') {
+      try {
+        return SessionCredential.issue(id);
+      } catch (error) {
+        credentialLog.error('could not move a token to a file', { id, error: String(error) });
+      }
+    }
     registerStaticToken(kept.token, id, kept.scope);
     return new SessionCredential(id, kept, sandbox ?? null, credentialFileIn(getOuidDir(), id));
   }
@@ -130,6 +141,6 @@ function commandFile(sessionId: string, token: string): string {
 }
 
 function writePrivate(file: string, text: string): void {
-  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+  privateDir(path.dirname(file));
   fs.writeFileSync(file, text, { mode: 0o600 });
 }

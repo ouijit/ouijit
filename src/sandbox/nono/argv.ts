@@ -6,7 +6,6 @@ import type { SandboxGitGrants } from '../gitDir';
 export interface NonoArgvContext {
   /** Folders granted read-only, beyond the task's own. */
   readPaths?: string[];
-  /** The session's own credential. */
   credentialFile?: string;
   /** Whether the launch denies the folder that file is in. */
   guarded?: boolean;

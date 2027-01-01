@@ -5,6 +5,7 @@
 import { spawn } from 'node:child_process';
 import { constants } from 'node:os';
 import type { Command } from 'commander';
+import { SESSION_ONLY_VARIABLES } from '../../sandbox/contract';
 import { post } from '../api';
 
 interface WrappedCommand {
@@ -21,11 +22,10 @@ async function runSandboxed(argv: string[], custom: boolean): Promise<never> {
     cwd: process.cwd(),
     backend: custom ? 'custom' : 'nono',
   });
-  // The terminal's own: the command has a credential of its own, and may not say what the terminal resumes.
-  const { OUIJIT_API_TOKEN: _token, OSC7577_TOKEN: _resume, ...env } = process.env;
+  const inherited = Object.entries(process.env).filter(([name]) => !SESSION_ONLY_VARIABLES.has(name));
   const child = spawn(wrapped.file, wrapped.args, {
     cwd: wrapped.cwd,
-    env: { ...env, ...wrapped.env },
+    env: { ...Object.fromEntries(inherited), ...wrapped.env },
     stdio: 'inherit',
   });
   // The terminal sends Ctrl-C to the whole foreground group, child included;

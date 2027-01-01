@@ -20,7 +20,8 @@ import { getLogger } from './logger';
 import { handleApiRequest } from './api/router';
 import { authenticateRequest, type AuthContext } from './apiAuth';
 import { getCliCommandPath, getWrapperBinDir, resolveBundledBinary } from './paths';
-import { SANDBOX_CONTRACT } from './sandbox/contract';
+import { CREDENTIAL_FILE_VARIABLE, SANDBOX_CONTRACT } from './sandbox/contract';
+import { credentialFileIn, credentialText } from './credentialFile';
 import { getVendoredNonoPath } from './sandbox/nono/binary';
 import { setApiPort } from './apiPort';
 import { recordHookStatus, type HookStatus } from './hookStatus';
@@ -265,8 +266,8 @@ const SAFE_VALUE = '[a-zA-Z0-9._-]+';
  */
 const PRINT_AUTHORIZATION = [
   'authorization() {',
-  '  cat "${OUIJIT_CREDENTIAL_FILE:-$OUIJIT_USER_DATA/ouid/sessions/$OUIJIT_SESSION_ID/credential}" 2>/dev/null ||',
-  '    printf "Authorization: Bearer %s\\n" "$OUIJIT_API_TOKEN"',
+  `  cat "\${${CREDENTIAL_FILE_VARIABLE}:-${credentialFileIn('$OUIJIT_USER_DATA/ouid', '$OUIJIT_SESSION_ID')}}" 2>/dev/null ||`,
+  `    printf "${credentialText('%s').trim()}\\n" "$OUIJIT_API_TOKEN"`,
   '}',
 ];
 

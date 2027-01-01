@@ -86,7 +86,9 @@ export const nonoProvider: SandboxProvider = {
     const cacheDir = sandboxCacheDir(ctx.projectPath);
     const checkout = git && !ctx.worktreePath ? path.dirname(git.gitDir) : null;
     const seatbelt = process.platform === 'darwin';
-    const guards = seatbelt ? [await ensureOuidGuardProfile(), await ensureTerminalsGuardProfile()] : [];
+    const guards: string[] = seatbelt
+      ? await Promise.all([ensureOuidGuardProfile(), ensureTerminalsGuardProfile()])
+      : [];
     if (seatbelt && checkout && existsSync(path.join(checkout, '.git', 'hooks')))
       guards.push(await ensureHooksGuardProfile(checkout));
     const agents = await Promise.all(

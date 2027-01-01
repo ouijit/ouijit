@@ -11,6 +11,10 @@ function read(file: string): string | null {
   }
 }
 
+export function inSession(): boolean {
+  return !!(process.env[CREDENTIAL_FILE_VARIABLE] || process.env['OUIJIT_API_TOKEN']);
+}
+
 /** What this session's requests are authorized with; null outside one. */
 export function readAuthorization(): string | null {
   const named = process.env[CREDENTIAL_FILE_VARIABLE];

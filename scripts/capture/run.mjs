@@ -30,6 +30,7 @@ import { fileURLToPath } from 'node:url';
 import { decodePng, encodePng, composeDiagonalSlices } from './composite.mjs';
 import { frameShot } from './frame.mjs';
 import { privateTemp } from '../tests/privateTemp.mjs';
+import { authorizationIn, credentialFileIn } from '../../src/credentialFile.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -53,7 +54,7 @@ const HERO_SCALE = 3;
 
 const tempRoot = privateTemp('capture-');
 const userDataDir = path.join(tempRoot, 'userData');
-const credentialFile = path.join(userDataDir, 'ouid', 'sessions', 'capture-driver', 'credential');
+const credentialFile = credentialFileIn(path.join(userDataDir, 'ouid'), 'capture-driver');
 const home = path.join(tempRoot, 'home');
 const HOME_ENV = {
   HOME: home,
@@ -1162,7 +1163,7 @@ async function postSnapshot(apiPort, payload, outPath, { mode, settleMs = 900 })
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      Authorization: fs.readFileSync(credentialFile, 'utf8').trim().replace(/^Authorization: /, ''),
+      Authorization: authorizationIn(fs.readFileSync(credentialFile, 'utf8')),
     },
     body: JSON.stringify({ payload, outPath, settleMs, mode }),
   });
