@@ -309,7 +309,9 @@ test.skipIf(!fs.existsSync(NONO))(
       (await fetch(`${url}/api/tasks/current`, { headers: { Authorization: `Bearer ${old[ptyId]}` } })).status;
 
     for (const ptyId of [host, boxed]) {
-      await expect.poll(() => inTerminal(ptyId, 'ouijit', 'task', 'current').stdout).toContain('"taskNumber"');
+      await expect
+        .poll(() => inTerminal(ptyId, 'ouijit', 'task', 'current'), { message: ptyId === host ? 'host' : 'boxed' })
+        .toMatchObject({ stderr: '', stdout: expect.stringContaining('"taskNumber"') });
       inTerminal(ptyId, 'ouijit-hook', 'status', 'status=thinking');
       await expect
         .poll(() => inTerminal(host, 'ouijit', 'session', 'list').stdout)
