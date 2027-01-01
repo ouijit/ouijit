@@ -1,6 +1,6 @@
-import { issueCommandToken, revokeCommandToken } from '../apiAuth';
-import { getApiPort } from '../apiPort';
+import { revokeCommandToken } from '../apiAuth';
 import { typedPush } from '../ipc/helpers';
+import { SessionCredential } from '../sessionCredential';
 import { getSessionSpawnContext } from '../sessions';
 import { getSandboxProvider } from './registry';
 import { resolveSandbox } from './resolve';
@@ -25,24 +25,20 @@ export async function wrapCommand(
 ): Promise<WrappedCommand> {
   const context = getSessionSpawnContext(ptyId);
   if (!context) throw new Error('This terminal is not one Ouijit is running');
-  const provider = getSandboxProvider(backend);
-  if (!provider) throw new Error(`No sandbox called ${backend}`);
+  if (!getSandboxProvider(backend)) throw new Error(`No sandbox called ${backend}`);
   const sandbox = (await resolveSandbox({ projectPath: context.projectPath, placement: backend }))!;
   const [file, ...args] = argv;
 
-  const spawn = {
-    projectPath: context.projectPath,
-    taskId: context.taskId,
-    worktreePath: context.worktreePath,
-    settings: sandbox.settings,
-    apiPort: getApiPort(),
-  };
-  const prepared = await provider.prepare({ ...spawn, cwd });
-  const token = issueCommandToken(ptyId, sandbox);
-  const env = { ...prepared.env, OUIJIT_API_TOKEN: token };
-  const wrapped = await provider.wrapLaunch({ file, args, env }, { ...spawn, cwd: prepared.cwd });
-  typedPush('terminal-sandbox', { ptyId, sandboxProvider: backend });
-  return { ...wrapped, cwd: prepared.cwd, token };
+  const { projectPath, taskId, worktreePath } = context;
+  const credential = SessionCredential.issueForCommand(ptyId, sandbox);
+  try {
+    const wrapped = await credential.wrap({ file, args }, { projectPath, taskId, worktreePath, cwd });
+    typedPush('terminal-sandbox', { ptyId, sandboxProvider: backend });
+    return { ...wrapped.launch, cwd: wrapped.cwd, token: credential.token };
+  } catch (error) {
+    credential.revoke();
+    throw error;
+  }
 }
 
 export function releaseCommand(ptyId: string, token: string): void {

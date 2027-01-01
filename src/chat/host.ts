@@ -11,7 +11,6 @@ import {
 } from './sessionStore';
 import type { ChatSessionRow } from '../db/repos/chatRepo';
 import { resolveSandbox } from '../sandbox/resolve';
-import { revokeToken } from '../apiAuth';
 import { removeUntouchedProjectProfile } from '../sandbox/nono/profile';
 import { homeChatDir } from './homeChatDir';
 import { taskKey, taskOfKey } from './preferences';
@@ -304,7 +303,8 @@ export class ChatHost {
       session.info = { ...session.info, agentSessionId: options.resume.fork ? null : options.resume.agentSessionId };
     session.starting = launch(session, resume, {
       probe: (agent, fresh) => this.probe(agent, fresh),
-      spawn: (token, spawn) => spawnAgent(session, token, spawn, this.options.spawnProcess ?? spawnAgentProcess),
+      spawn: (credential, spawn) =>
+        spawnAgent(session, credential, spawn, this.options.spawnProcess ?? spawnAgentProcess),
     });
     if (!options.eager) await session.starting;
     return session.snapshot();
@@ -330,7 +330,7 @@ export class ChatHost {
     const run = this.options.spawnOneShot ?? (this.options.spawnProcess ? null : spawnAgentProcess);
     const oneShot = session && run && getDriver(session.info.agent).oneShot?.(titlePrompt(message));
     if (!session || !run || !oneShot) return null;
-    // Without the session's Ouijit token: a one-shot has no business with the API.
+    // Without the session's credential: a one-shot has no business with the API.
     return generateTitle((spawn) => spawnAgent(session, null, spawn, run), oneShot);
   }
 
@@ -599,7 +599,7 @@ export class ChatHost {
     session.emit({ type: 'session', patch: { status: 'exited' } });
     session.flush();
     this.sessions.delete(id);
-    revokeToken(id);
+    session.credential?.revoke();
     this.releaseChatProfile(session);
   }
 
@@ -652,7 +652,7 @@ export class ChatHost {
     session.emit({ type: 'session', patch: { status: 'exited' } });
     session.flush();
     this.sessions.delete(id);
-    revokeToken(id);
+    session.credential?.revoke();
     this.releaseChatProfile(session);
   }
 
@@ -663,7 +663,7 @@ export class ChatHost {
     for (const session of this.sessions.values()) {
       session.flush();
       for (const proc of session.processes) proc.kill('SIGTERM');
-      revokeToken(session.info.id);
+      session.credential?.revoke();
     }
     const ended = [...this.sessions.values()];
     this.sessions.clear();

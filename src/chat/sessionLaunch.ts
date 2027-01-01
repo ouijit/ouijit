@@ -2,8 +2,8 @@ import * as fs from 'node:fs';
 import { getAllProjects, getGlobalSetting, setGlobalSetting } from '../db';
 import { getWorktreesRoot } from '../paths';
 import { CHAT_AGENT_LABELS, CHAT_SETTING_KEYS, parseChatSettings } from './preferences';
-import { issueToken, revokeToken } from '../apiAuth';
-import { hostEnv, ouijitSessionEnv, sandboxLaunch } from '../sessionEnv';
+import { SessionCredential } from '../sessionCredential';
+import { hostEnv, sandboxLaunch } from '../sessionEnv';
 import { sandboxCliAccessFor, sandboxReferenceEnv } from '../sandbox/cliAccess';
 import { getCliReferencePath, readCliReference } from '../cliReferencePath';
 import type { AgentProcess, AgentSpawn, DriverProbe, DriverSink, spawnAgentProcess } from '../agents';
@@ -45,7 +45,7 @@ const LOGGED_OUT =
 
 export interface LaunchContext {
   probe: (agent: ChatAgentId, fresh?: boolean) => Promise<DriverProbe>;
-  spawn: (token: string, spawn: AgentSpawn) => Promise<AgentProcess>;
+  spawn: (credential: SessionCredential, spawn: AgentSpawn) => Promise<AgentProcess>;
 }
 
 export async function launch(
@@ -80,7 +80,8 @@ export async function launch(
     const settings = parseChatSettings((key) => stored.get(key));
     const sandbox = sandboxOf(session);
     const chosenMode = session.launchMode ?? (resume ? (session.info.pendingMode ?? session.info.mode) : undefined);
-    const token = issueToken(id, sandbox ? 'sandbox' : 'host');
+    const credential = SessionCredential.issue(id, sandbox);
+    session.credential = credential;
     const referenceEnv = await sandboxReferenceEnv(sandbox);
     session.referenceEnv = referenceEnv;
     const reference = readCliReference(referenceEnv.OUIJIT_SANDBOX_REFERENCE_FILE ?? getCliReferencePath());
@@ -92,7 +93,7 @@ export async function launch(
       sessionId: id,
       resume,
       ...(chosenMode && { mode: chosenMode }),
-      spawn: (spawn) => context.spawn(token, spawn),
+      spawn: (spawn) => context.spawn(credential, spawn),
       sink: driverSink(session, () => relaunch(session, context), login),
       preferences: { piApprovals: settings.piApprovals, acpCommand: settings.acpCommand },
       instructions: [
@@ -137,7 +138,7 @@ export async function launch(
       },
     });
     session.driver = null;
-    revokeToken(id);
+    session.credential?.revoke();
     if (loggedOut && login) watchForLogin(session, resume, context);
     if (error instanceof SandboxRefused) {
       session.retryLaunch = () => launch(session, resume, context);
@@ -278,31 +279,29 @@ function readable(dir: string): Promise<boolean> {
 
 export async function spawnAgent(
   session: HostedSession,
-  token: string | null,
+  credential: SessionCredential | null,
   spawn: AgentSpawn,
   run: typeof spawnAgentProcess,
 ): Promise<AgentProcess> {
   const sandbox = sandboxOf(session);
-  const base = await hostEnv(sandbox);
-  const env: Record<string, string> = {
-    ...base,
-    ...(token && { ...ouijitSessionEnv(session.info.id, token, base), ...session.referenceEnv }),
+  const program = (from: Record<string, string>) => {
+    const env = { ...from };
+    for (const [key, value] of Object.entries(spawn.env ?? {})) {
+      if (value === undefined) delete env[key];
+      else env[key] = value;
+    }
+    return { file: spawn.command, args: spawn.args, env };
   };
-  for (const [key, value] of Object.entries(spawn.env ?? {})) {
-    if (value === undefined) delete env[key];
-    else env[key] = value;
-  }
-  const { launch, cwd } = await sandboxLaunch(
-    { file: spawn.command, args: spawn.args, env },
-    {
-      sandbox,
-      projectPath: session.row.project_path,
-      cwd: spawn.cwd ?? session.row.cwd,
-      taskId: session.row.task_id ?? undefined,
-      worktreePath: session.row.worktree_path ?? undefined,
-      ...(session.info.role === 'home' && { readPaths: await chatReadPaths(session.background) }),
-    },
-  );
+  const target = {
+    projectPath: session.row.project_path,
+    cwd: spawn.cwd ?? session.row.cwd,
+    taskId: session.row.task_id ?? undefined,
+    worktreePath: session.row.worktree_path ?? undefined,
+    ...(session.info.role === 'home' && { readPaths: await chatReadPaths(session.background) }),
+  };
+  const { launch, cwd } = credential
+    ? await credential.launch({ target, program: (env) => program({ ...env, ...session.referenceEnv }) })
+    : await sandboxLaunch(program(await hostEnv(sandbox)), { ...target, sandbox });
   chatLog.info('spawning agent', { id: session.info.id, file: launch.file, sandbox });
   const proc = run(launch.file, launch.args, cwd, launch.env);
   session.processes.add(proc);

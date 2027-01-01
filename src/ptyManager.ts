@@ -5,11 +5,12 @@ import { getSandboxProvider } from './sandbox/registry';
 import { generateId } from './utils/ids';
 import { clearHookStatus } from './hookStatus';
 import { getShellIntegrationDir, resolveShellIntegration } from './shellIntegration';
-import { hostEnv, ouijitSessionEnv, sandboxLaunch, SandboxLaunchError } from './sessionEnv';
+import { SessionCredential } from './sessionCredential';
+import { SandboxLaunchError } from './sessionEnv';
 import { sandboxReferenceEnv } from './sandbox/cliAccess';
 import { pushRaw, typedPush } from './ipc/helpers';
 import { getLogger } from './logger';
-import { holdCallsFrom, issueToken, registerStaticToken, revokeToken, type ApiScope } from './apiAuth';
+import { holdCallsFrom } from './apiAuth';
 import { dropDecisionsFrom } from './decisions';
 import { terminalLocale } from './locale';
 import { randomBytes } from 'node:crypto';
@@ -54,6 +55,7 @@ interface ManagedPty {
   pid: number;
   decoder: StringDecoder;
   record: TerminalRecord;
+  credential: SessionCredential;
   projectPath: string;
   command: string;
   label: string;
@@ -232,27 +234,12 @@ export async function spawnPty(
     return { success: false, error: `Not connected to the machine ${options.cwd} is on` };
   const wrapper = getSandboxProvider(sandbox?.provider);
   const ptyId = options.ptyId ?? generateId('pty');
-  const scope: ApiScope = wrapper ? 'sandbox' : 'host';
   const releaseCalls = holdCallsFrom(ptyId);
+  const credential = SessionCredential.issue(ptyId, sandbox);
   try {
     const shell = getDefaultShell();
-
-    const baseEnv = await hostEnv(sandbox);
-    const finalEnv: Record<string, string> = {
-      ...baseEnv,
-      TERM: 'xterm-256color',
-      ...(await terminalLocale(baseEnv)),
-    };
-    if (options.env) {
-      for (const [key, value] of Object.entries(options.env)) {
-        if (value !== undefined) finalEnv[key] = value;
-      }
-    }
-    const token = issueToken(ptyId, scope);
     const resumeToken = randomBytes(16).toString('hex');
-    Object.assign(finalEnv, ouijitSessionEnv(ptyId, token, finalEnv));
-    Object.assign(finalEnv, await sandboxReferenceEnv(wrapper && sandbox));
-    finalEnv.OSC7577_TOKEN = resumeToken;
+    const referenceEnv = await sandboxReferenceEnv(wrapper && sandbox);
 
     const expandedCommand = buildCommandString(extras.command ?? options.command, options.env);
 
@@ -260,15 +247,19 @@ export async function spawnPty(
     // POSIX fallback for anything else) and let it build the spawn recipe: the
     // binary to exec, its argv, and any env vars it needs (e.g. zsh's ZDOTDIR).
     const integration = resolveShellIntegration(shell);
-    const launch = integration.launch({
-      shell,
-      integrationDir: getShellIntegrationDir(),
-      command: expandedCommand,
-      zdotdir: finalEnv['ZDOTDIR'],
-    });
-    if (launch.env) {
-      Object.assign(finalEnv, launch.env);
-    }
+    const program = (env: Record<string, string>) => {
+      const {
+        file,
+        args,
+        env: added,
+      } = integration.launch({
+        shell,
+        integrationDir: getShellIntegrationDir(),
+        command: expandedCommand,
+        zdotdir: env['ZDOTDIR'],
+      });
+      return { file, args, env: { ...env, ...referenceEnv, OSC7577_TOKEN: resumeToken, ...added } };
+    };
 
     // Fail-open shell (not zsh/bash/fish): it launches, but the wrapper-PATH fix
     // and OSC 133 status signals are absent. Tell the user once per shell so the
@@ -279,25 +270,24 @@ export async function spawnPty(
       typedPush('shell-unsupported', { shell });
     }
 
-    let sandboxed: Awaited<ReturnType<typeof sandboxLaunch>>;
+    let launched: Awaited<ReturnType<SessionCredential['launch']>>;
     try {
-      sandboxed = await sandboxLaunch(
-        { file: launch.file, args: launch.args, env: finalEnv },
-        {
-          sandbox: sandbox ?? undefined,
+      launched = await credential.launch({
+        target: {
           projectPath: options.projectPath || options.cwd,
           cwd: options.cwd,
           taskId: options.taskId,
           worktreePath: options.worktreePath,
         },
-      );
+        env: async (base) => ({ TERM: 'xterm-256color', ...(await terminalLocale(base)), ...options.env }),
+        program,
+      });
     } catch (error) {
       if (error instanceof SandboxLaunchError) {
         typedPush('sandbox-launch-failed', { ptyId, provider: error.provider, error: error.message });
       }
       throw error;
     }
-    Object.assign(finalEnv, sandboxed.launch.env);
 
     const cols = options.cols || 80;
     const rows = options.rows || 24;
@@ -308,10 +298,10 @@ export async function spawnPty(
       token: heldBy,
       cols,
       rows,
-      cwd: sandboxed.cwd,
-      file: sandboxed.launch.file,
-      args: sandboxed.launch.args,
-      env: finalEnv,
+      cwd: launched.cwd,
+      file: launched.launch.file,
+      args: launched.launch.args,
+      env: launched.launch.env,
     });
 
     const { ptyId: _ptyId, ...recordOptions } = options;
@@ -323,15 +313,17 @@ export async function spawnPty(
       command: expandedCommand,
       holderSocket,
       holderToken: heldBy,
-      token,
-      scope,
+      token: credential.token,
+      scope: credential.scope,
       resumeToken,
       cols,
       rows,
       createdAt: new Date().toISOString(),
     };
     saveRecord(record);
-    const managed = manage(record, link, welcome, { watchLaunch: wrapper != null && integration.isIntegrated });
+    const managed = manage(record, credential, link, welcome, {
+      watchLaunch: wrapper != null && integration.isIntegrated,
+    });
     if (extras.preface) keep(managed, extras.preface);
     // What the program printed before ouid attached, such as a launcher's banner or a fast failure.
     if (tail.length > 0) handlePtyOutput(ptyId, managed.decoder.write(tail));
@@ -340,7 +332,7 @@ export async function spawnPty(
       ptyId,
       shell,
       shellIntegration: integration.id,
-      spawnFile: launch.file,
+      spawnFile: launched.launch.file,
       cwd: options.cwd,
       pid: welcome.pid,
       label: record.label,
@@ -348,7 +340,7 @@ export async function spawnPty(
 
     return { success: true, ptyId };
   } catch (error) {
-    revokeToken(ptyId);
+    credential.revoke();
     ptyLog.error('spawn failed', { ptyId, error: error instanceof Error ? error.message : String(error) });
     return {
       success: false,
@@ -361,6 +353,7 @@ export async function spawnPty(
 
 function manage(
   record: TerminalRecord,
+  credential: SessionCredential,
   link: HolderLink,
   welcome: Welcome,
   launch: { watchLaunch: boolean },
@@ -371,6 +364,7 @@ function manage(
     pid: welcome.pid,
     decoder: new StringDecoder('utf8'),
     record,
+    credential,
     projectPath: options.projectPath || options.cwd,
     command: record.command,
     label: record.label,
@@ -402,7 +396,7 @@ function manage(
     activePtys.delete(ptyId);
     if (managed.screenTimer) clearTimeout(managed.screenTimer);
     saveScreen(ptyId, managed.outputChunks.join(''));
-    revokeToken(ptyId);
+    credential.revoke();
     ptyLog.warn('holder lost', { ptyId });
     for (const listener of lostListeners) listener(managed.record);
   });
@@ -432,7 +426,7 @@ function ended(managed: ManagedPty, status: number, exitCode: number): void {
   if (managed.screenTimer) clearTimeout(managed.screenTimer);
   managed.link.release();
   clearHookStatus(ptyId);
-  revokeToken(ptyId);
+  managed.credential.revoke();
   void dropDecisionsFrom(ptyId);
   const forget = () => {
     clearTimeout(ending.get(ptyId)?.timer);
@@ -453,8 +447,8 @@ export async function reattachPtys(): Promise<TerminalRecord[]> {
     if (activePtys.has(record.ptyId)) continue;
     try {
       const { link, welcome, tail } = await attachHolder(record.holderSocket, record.holderToken ?? '');
-      registerStaticToken(record.token, record.ptyId, record.scope);
-      const managed = manage(record, link, welcome, { watchLaunch: false });
+      const credential = SessionCredential.restore(record.ptyId, record.token, record.scope, record.sandbox);
+      const managed = manage(record, credential, link, welcome, { watchLaunch: false });
       const replay = managed.decoder.write(tail);
       trackAltScreen(managed, replay);
       keep(managed, replay);
@@ -639,7 +633,7 @@ export function killPty(ptyId: PtyId): void {
   if (managed.screenTimer) clearTimeout(managed.screenTimer);
   forgetTerminal(ptyId);
   clearHookStatus(ptyId);
-  revokeToken(ptyId);
+  managed.credential.revoke();
   void dropDecisionsFrom(ptyId);
   const status = exitStatus({ code: 0, signal: 1 });
   flushPendingForward(ptyId);

@@ -1,10 +1,9 @@
 import { spawn, type ChildProcess } from 'node:child_process';
-import { issueToken, revokeToken } from '../apiAuth';
 import { automationKey } from '../chat/preferences';
 import { wakeFollower } from '../chat/wake';
 import { getAutomationRepo } from '../db';
 import { getLogger } from '../logger';
-import { hostEnv, ouijitSessionEnv, sandboxLaunch } from '../sessionEnv';
+import { SessionCredential } from '../sessionCredential';
 import type { AutomationDefinition } from './definition';
 import { listDefinitions, readDefinition } from './folder';
 import { AutomationError, requireDefinition, sandboxSpec, setStoredState, startIn } from './service';
@@ -24,6 +23,7 @@ interface Kept {
   id: string;
   command: string;
   child: ChildProcess | null;
+  credential: SessionCredential | null;
   since: number | null;
   crashes: number[];
   backoff: number;
@@ -57,6 +57,7 @@ export function syncKept(): void {
         id,
         command,
         child: null,
+        credential: null,
         since: null,
         crashes: [],
         backoff: FIRST_BACKOFF_MS,
@@ -78,7 +79,7 @@ function stop(entry: Kept): void {
   entry.stopped = true;
   if (entry.timer) clearTimeout(entry.timer);
   entry.child?.kill('SIGTERM');
-  revokeToken(tokenId(entry.id));
+  entry.credential?.revoke();
   kept.delete(entry.id);
 }
 
@@ -97,15 +98,13 @@ async function launch(entry: Kept): Promise<void> {
   try {
     const def = requireDefinition(entry.id);
     const sandbox = await sandboxSpec(def);
-    const base = await hostEnv(sandbox);
-    revokeToken(tokenId(entry.id));
-    const token = issueToken(tokenId(entry.id), sandbox ? 'sandbox' : 'host');
-    const env = { ...base, ...ouijitSessionEnv(tokenId(entry.id), token, base) };
+    entry.credential?.revoke();
+    entry.credential = SessionCredential.issue(tokenId(entry.id), sandbox);
     const cwd = startIn(def);
-    const { launch: wrapped, cwd: where } = await sandboxLaunch(
-      { file: '/bin/sh', args: ['-c', entry.command], env },
-      { sandbox, projectPath: def.project ?? cwd, cwd },
-    );
+    const { launch: wrapped, cwd: where } = await entry.credential.launch({
+      target: { projectPath: def.project ?? cwd, cwd },
+      program: (env) => ({ file: '/bin/sh', args: ['-c', entry.command], env }),
+    });
     if (entry.stopped) return;
     const child = spawn(wrapped.file, wrapped.args, {
       cwd: where,
