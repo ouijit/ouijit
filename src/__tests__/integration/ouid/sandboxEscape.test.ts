@@ -279,7 +279,9 @@ test.skipIf(!fs.existsSync(NONO))(
   "terminals given their token in the environment still reach Ouijit after an update, which ends a host one's token",
   async () => {
     const host = await taskTerminal('none', BUSY);
-    const boxed = await taskTerminal('nono', BUSY);
+    const boxed = await taskTerminal('nono', `touch boxed.ready; ${BUSY}`);
+    // On Linux nono ends if a file it is granting goes before it has opened it.
+    await made('boxed.ready');
     const old = { [host]: tokenOf(host), [boxed]: tokenOf(boxed) };
     await ouid.stop();
     // As the version that did so left them.
