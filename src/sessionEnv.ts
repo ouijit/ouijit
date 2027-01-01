@@ -37,7 +37,8 @@ export function ouijitSessionEnv(
   const env: Record<string, string> = {
     OUIJIT_SESSION_ID: sessionId,
     OUIJIT_API_URL: `http://127.0.0.1:${getApiPort()}`,
-    OUIJIT_API_TOKEN_FILE: writeTokenFile(token, sessionId),
+    // On macOS a sandboxed process can read any other's environment and arguments, but not ouid's folder.
+    OUIJIT_API_TOKEN_FILE: writeTokenFile(token),
     // One Ouijit itself was started with, as in development.
     OUIJIT_API_TOKEN: '',
     OUIJIT_WRAPPER_DIR: wrapperBinDir,

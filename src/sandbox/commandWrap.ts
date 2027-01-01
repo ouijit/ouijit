@@ -39,7 +39,7 @@ export async function wrapCommand(
   };
   const prepared = await provider.prepare({ ...spawn, cwd });
   const token = issueCommandToken(ptyId, sandbox);
-  const env = { ...prepared.env, OUIJIT_API_TOKEN_FILE: writeTokenFile(token) };
+  const env = { ...prepared.env, OUIJIT_API_TOKEN_FILE: writeTokenFile(token), OUIJIT_API_TOKEN: '' };
   const wrapped = await provider.wrapLaunch({ file, args, env }, { ...spawn, cwd: prepared.cwd });
   typedPush('terminal-sandbox', { ptyId, sandboxProvider: backend });
   return { ...wrapped, cwd: prepared.cwd, token };

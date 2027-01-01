@@ -20,6 +20,7 @@ export interface TerminalRecord {
   holderSocket: string;
   /** Absent for a holder started before they asked for one. */
   holderToken?: string;
+  token: string;
   scope: ApiScope;
   /** The secret a program in this terminal signs its OSC 7577 resume reports with. */
   resumeToken: string;

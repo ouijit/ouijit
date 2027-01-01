@@ -259,8 +259,11 @@ function buildHookSettings(hookCmd: string): { hooks: Record<string, HookMatcher
 // Safe pattern: alphanumeric, hyphens, dots, underscores
 const SAFE_VALUE = '[a-zA-Z0-9._-]+';
 
-/** What follows passes `$token` to curl with `printf`, a builtin: other programs can see curl's arguments. */
-const READ_TOKEN = 'token="${OUIJIT_API_TOKEN:-$(cat "$OUIJIT_API_TOKEN_FILE" 2>/dev/null)}"';
+/**
+ * What follows passes `$token` to curl with `printf`, a builtin: other programs can see curl's arguments, and its
+ * environment, where one the user exports would put it.
+ */
+const READ_TOKEN = 'unset token; token="${OUIJIT_API_TOKEN:-$(cat "$OUIJIT_API_TOKEN_FILE" 2>/dev/null)}"';
 
 export const HELPER_SCRIPT = [
   '#!/bin/bash',

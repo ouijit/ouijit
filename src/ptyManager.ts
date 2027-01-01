@@ -9,7 +9,7 @@ import { hostEnv, ouijitSessionEnv, sandboxLaunch, SandboxLaunchError } from './
 import { sandboxReferenceEnv } from './sandbox/cliAccess';
 import { pushRaw, typedPush } from './ipc/helpers';
 import { getLogger } from './logger';
-import { holdCallsFrom, issueToken, revokeToken, writeTokenFile, type ApiScope } from './apiAuth';
+import { holdCallsFrom, issueToken, restoreToken, revokeToken, type ApiScope } from './apiAuth';
 import { dropDecisionsFrom } from './decisions';
 import { terminalLocale } from './locale';
 import { randomBytes } from 'node:crypto';
@@ -323,6 +323,7 @@ export async function spawnPty(
       command: expandedCommand,
       holderSocket,
       holderToken: heldBy,
+      token,
       scope,
       resumeToken,
       cols,
@@ -452,7 +453,7 @@ export async function reattachPtys(): Promise<TerminalRecord[]> {
     if (activePtys.has(record.ptyId)) continue;
     try {
       const { link, welcome, tail } = await attachHolder(record.holderSocket, record.holderToken ?? '');
-      writeTokenFile(issueToken(record.ptyId, record.scope), record.ptyId);
+      restoreToken(record.token, record.ptyId, record.scope);
       const managed = manage(record, link, welcome, { watchLaunch: false });
       const replay = managed.decoder.write(tail);
       trackAltScreen(managed, replay);
