@@ -890,14 +890,14 @@ function startApp(): void {
     const background = await resolveWindowBackgroundColor();
     if (!mainWindow.isDestroyed()) mainWindow.setBackgroundColor(background);
 
-    // Read by the e2e `chat` tests through electronApp.evaluate. `credentialFor`
+    // Read by the e2e `chat` tests through electronApp.evaluate. `tokenFor`
     // lets a test call the API as a session, Chat say, without taking the
-    // session's own access away from it.
+    // session's own token away from it.
     if (process.env.OUIJIT_E2E === '1') {
       const e2eApi = await invoke('e2e:api');
       (globalThis as Record<string, unknown>).__ouijitE2EApi = {
         url: e2eApi.url,
-        credentialFor: (ptyId: string) => invoke('e2e:credential-for', ptyId),
+        tokenFor: (ptyId: string) => invoke('e2e:token-for', ptyId),
       };
       void rendererListening.then(() => {
         // Drivers poll for this file, so it has to appear whole.

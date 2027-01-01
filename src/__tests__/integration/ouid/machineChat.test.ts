@@ -6,7 +6,7 @@ import { remoteHome, local, until, ouijit, chatWithStandin, machine, stopRemote 
 describe('another machine', () => {
   test('Chat follows a task on the machine as it does one here, and hears what happens to it there', async () => {
     const { there, cli, chat, told, freshChat } = await chatWithStandin();
-    const api = (await local.connection.invoke('e2e:api', [])) as { url: string; credentialFile: string };
+    const api = (await local.connection.invoke('e2e:api', [])) as { url: string; token: string };
 
     const started = (await chat('task', 'create-and-start', 'Followed there', '--project', there, '--skip-hook')) as {
       task: { taskNumber: number };
@@ -21,7 +21,7 @@ describe('another machine', () => {
     expect(await chat('chat', 'following')).toEqual([followed]);
 
     // Moved there by someone else, Chat is told; a hook failing there, which that machine reports, too.
-    cli(api.credentialFile, 'task', 'set-status', number, 'in_review', '--project', there);
+    cli(api.token, 'task', 'set-status', number, 'in_review', '--project', there);
     await told(`Followed there (T-${number} in followed) moved from In progress to In review.`);
     await freshChat();
     await local.connection.invoke('homeChat:wake', [
@@ -85,8 +85,8 @@ describe('another machine', () => {
     const homeDir = ((await connection.invoke('chat:snapshot', [chatId])) as ChatSnapshot).info.projectPath;
     const atAccess = async (level: string) => {
       await connection.invoke('settings:set-global', [`sandboxCliAccess:${homeDir}`, level]);
-      const credentialFile = (await connection.invoke('e2e:credential-for', [chatId])) as string;
-      return (...args: string[]) => ouijit(credentialFile, ...args);
+      const token = (await connection.invoke('e2e:token-for', [chatId])) as string;
+      return (...args: string[]) => ouijit(token, ...args);
     };
 
     const board = await atAccess('all');

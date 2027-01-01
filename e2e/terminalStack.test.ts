@@ -2,7 +2,6 @@ import { QUITTING_MS, test, expect, createTestRepo, enterProject, launchApp, ope
 import type { ElectronApplication, Page } from '@playwright/test';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { authorizationIn } from '../src/credentialFile';
 
 const modifier = process.platform === 'darwin' ? 'Meta' : 'Control';
 const diffKey = process.platform === 'darwin' ? 'd' : 'Shift+d';
@@ -152,16 +151,15 @@ test('an agent hook moves statusSince when the status changes, and repeated thin
   const envFile = path.join(testRepo.repoPath, '.hook-env');
   await appPage.locator('.project-card--active .terminal-xterm-container').click();
   await shellReady(appPage);
-  await appPage.keyboard.type(`printf '%s\\n' "$OUIJIT_API_URL" "$OUIJIT_CREDENTIAL_FILE" > '${envFile}'\n`);
+  await appPage.keyboard.type(`printf '%s\\n' "$OUIJIT_API_URL" "$(cat "$OUIJIT_API_TOKEN_FILE")" > '${envFile}'\n`);
   await expect.poll(() => fs.existsSync(envFile) && fs.readFileSync(envFile, 'utf8').split('\n').length > 2).toBe(true);
-  const [url, file] = fs.readFileSync(envFile, 'utf8').split('\n');
-  const authorization = authorizationIn(fs.readFileSync(file, 'utf8'));
+  const [url, token] = fs.readFileSync(envFile, 'utf8').split('\n');
   await expect.poll(async () => (await status()).status, { timeout: 10_000 }).toBe('success');
   const success = await status();
   const hook = async (next: 'thinking' | 'ready') => {
     const res = await fetch(`${url}/hook`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: authorization },
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
       body: JSON.stringify({ ptyId, action: 'status', status: next }),
     });
     expect(res.ok).toBe(true);

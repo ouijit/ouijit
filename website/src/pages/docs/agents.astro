@@ -29,7 +29,7 @@ import Docs from '../../layouts/Docs.astro';
     </thead>
     <tbody>
       <tr><td><code>OUIJIT_API_URL</code></td><td>Base URL of the local REST API the CLI talks to. Unset outside Ouijit terminals, so scripts can detect the environment.</td></tr>
-      <tr><td><code>OUIJIT_CREDENTIAL_FILE</code></td><td>The file the CLI authorizes its requests from. It holds one <code>Authorization</code> header, scoped to this terminal session, so a script can call the API with <code>curl -H @"$OUIJIT_CREDENTIAL_FILE"</code>.</td></tr>
+      <tr><td><code>OUIJIT_API_TOKEN_FILE</code></td><td>File holding the bearer token scoped to this terminal session.</td></tr>
       <tr><td><code>OUIJIT_SESSION_ID</code></td><td>This terminal's id. Every command that takes a <code>[session-id]</code> defaults to it.</td></tr>
     </tbody>
   </table>

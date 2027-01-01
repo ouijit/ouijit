@@ -1,8 +1,8 @@
+import { writeTokenFile } from './apiAuth';
 import { getApiPort } from './apiPort';
 import { refreshUserEnv, sandboxedEnv } from './userEnv';
 import { getWrapperBinDir, getUserDataPath } from './paths';
 import { getShellIntegrationDir } from './shellIntegration';
-import { CREDENTIAL_FILE_VARIABLE, SESSION_ONLY_VARIABLES } from './sandbox/contract';
 import { getSandboxProvider } from './sandbox/registry';
 import { sessionAgentSocket } from './sshAgent';
 import { isActiveSandbox, type SandboxBackendId, type SandboxLaunch, type SandboxSpec } from './sandbox/types';
@@ -18,26 +18,28 @@ export async function hostEnv(sandbox?: SandboxSpec | null): Promise<Record<stri
   const source = isActiveSandbox(sandbox?.provider) ? sandboxedEnv() : process.env;
   const env: Record<string, string> = {};
   for (const [key, value] of Object.entries(source)) {
-    if (value !== undefined && !SESSION_ONLY_VARIABLES.has(key)) env[key] = value;
+    if (value !== undefined) env[key] = value;
   }
   return env;
 }
 
 /**
  * The OUIJIT_* contract every session process gets, terminal or chat agent:
- * its id and where its credential is, so the `ouijit` CLI and agent hooks inside
- * it reach the hook server as that session, and the wrapper dir first on PATH.
+ * its id and API token, so the `ouijit` CLI and agent hooks inside it reach the
+ * hook server as that session, and the wrapper dir first on PATH.
  */
 export function ouijitSessionEnv(
   sessionId: string,
-  credentialFile: string,
+  token: string,
   base: Record<string, string>,
 ): Record<string, string> {
   const wrapperBinDir = getWrapperBinDir();
   const env: Record<string, string> = {
     OUIJIT_SESSION_ID: sessionId,
     OUIJIT_API_URL: `http://127.0.0.1:${getApiPort()}`,
-    [CREDENTIAL_FILE_VARIABLE]: credentialFile,
+    OUIJIT_API_TOKEN_FILE: writeTokenFile(token, sessionId),
+    // One Ouijit itself was started with, as in development.
+    OUIJIT_API_TOKEN: '',
     OUIJIT_WRAPPER_DIR: wrapperBinDir,
     OUIJIT_SHELL_INTEGRATION_DIR: getShellIntegrationDir(),
     PATH: `${wrapperBinDir}:${base['PATH'] || ''}`,
@@ -55,7 +57,6 @@ export interface SandboxTarget {
   taskId?: number;
   worktreePath?: string;
   readPaths?: string[];
-  credentialFile?: string;
 }
 
 export class SandboxLaunchError extends Error {
@@ -87,7 +88,6 @@ export async function sandboxLaunch(
     worktreePath: target.worktreePath,
     apiPort: getApiPort(),
     readPaths: target.readPaths,
-    credentialFile: target.credentialFile,
     settings: target.sandbox.settings,
   };
   try {

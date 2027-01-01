@@ -22,15 +22,15 @@
  */
 
 import { spawn, spawnSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as http from 'node:http';
 import { createRequire } from 'node:module';
+import * as os from 'node:os';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { decodePng, encodePng, composeDiagonalSlices } from './composite.mjs';
 import { frameShot } from './frame.mjs';
-import { privateTemp } from '../tests/privateTemp.mjs';
-import { authorizationIn, credentialFileIn } from '../../src/credentialFile.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -52,9 +52,8 @@ const NATIVE = process.env.OUIJIT_CAPTURE_NATIVE === '1';
 const SCALE = Number(process.env.OUIJIT_CAPTURE_SCALE ?? 2);
 const HERO_SCALE = 3;
 
-const tempRoot = privateTemp('capture-');
+const tempRoot = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-capture-')));
 const userDataDir = path.join(tempRoot, 'userData');
-const credentialFile = credentialFileIn(path.join(userDataDir, 'ouid'), 'capture-driver');
 const home = path.join(tempRoot, 'home');
 const HOME_ENV = {
   HOME: home,
@@ -65,6 +64,8 @@ const HOME_ENV = {
   ZDOTDIR: path.join(home, '.zdotdir'),
 };
 for (const dir of [userDataDir, ...Object.values(HOME_ENV)]) fs.mkdirSync(dir, { recursive: true });
+
+const captureToken = randomBytes(32).toString('hex');
 
 const PROJECT_NAME = 'ouijit';
 // The app shortens /Users/<name> to ~, and this one is nobody's home.
@@ -1163,7 +1164,7 @@ async function postSnapshot(apiPort, payload, outPath, { mode, settleMs = 900 })
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      Authorization: authorizationIn(fs.readFileSync(credentialFile, 'utf8')),
+      Authorization: `Bearer ${captureToken}`,
     },
     body: JSON.stringify({ payload, outPath, settleMs, mode }),
   });
@@ -1206,6 +1207,7 @@ async function main() {
         ...HOME_ENV,
         ...(!NATIVE && { OUIJIT_TEST_HIDDEN: '1' }),
         OUIJIT_CAPTURE_MODE: '1',
+        OUIJIT_CAPTURE_TOKEN: captureToken,
         OUIJIT_CAPTURE_PROJECT_PATH: projectPath,
         OUIJIT_CAPTURE_PROJECT_NAME: PROJECT_NAME,
         OUIJIT_TEST_USER_DATA: userDataDir,

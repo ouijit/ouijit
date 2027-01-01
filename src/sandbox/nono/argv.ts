@@ -6,9 +6,6 @@ import type { SandboxGitGrants } from '../gitDir';
 export interface NonoArgvContext {
   /** Folders granted read-only, beyond the task's own. */
   readPaths?: string[];
-  credentialFile?: string;
-  /** Whether the launch denies the folder that file is in. */
-  guarded?: boolean;
   /** The task worktree — granted read+write. */
   worktreePath: string;
   /** The project's repository; none for a plain folder. */
@@ -46,7 +43,8 @@ export interface NonoArgvContext {
  *   - the task worktree, read+write
  *   - the main `.git` read-only, with only what the task's own commits touch
  *     writable
- *   - what SANDBOX_CONTRACT names: the Ouijit dir and the hook-server port
+ *   - what SANDBOX_CONTRACT names: the Ouijit dir, the session's token file and
+ *     the hook-server port
  */
 export function buildNonoLaunch(nonoPath: string, launch: SandboxLaunch, ctx: NonoArgvContext): SandboxLaunch {
   const { git } = ctx;
@@ -70,9 +68,11 @@ export function buildNonoLaunch(nonoPath: string, launch: SandboxLaunch, ctx: No
   for (const dir of ctx.readPaths ?? []) args.push('--read', dir);
 
   args.push('--read', ctx.wrapperDir);
-  if (ctx.credentialFile) {
-    args.push('--read-file', ctx.credentialFile);
-    if (ctx.guarded) args.push('--bypass-protection', ctx.credentialFile);
+  const tokenFile = launch.env.OUIJIT_API_TOKEN_FILE;
+  if (tokenFile) {
+    args.push('--read-file', tokenFile);
+    // The guard denies the folder it is in.
+    if (process.platform === 'darwin') args.push('--bypass-protection', tokenFile);
   }
   // nono resolves the file to run before it applies the sandbox, then refuses
   // one the profile cannot read, such as an agent binary in a folder of its own.

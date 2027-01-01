@@ -2,7 +2,6 @@ import { execFileSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { leftovers, settled } from '../../scripts/tests/leftovers.mjs';
-import { privateTemp } from '../../scripts/tests/privateTemp.mjs';
 
 interface Holder {
   pid: number;
@@ -63,7 +62,8 @@ export async function noneLeft(runDir: string): Promise<void> {
  * run's count.
  */
 export function guardRun(prefix: string): { runDir: string; teardown: () => Promise<void> } {
-  const runDir = privateTemp(prefix);
+  // Under /tmp rather than macOS's per-user temp folder, whose length leaves sockets beneath it over sun_path's 104 bytes.
+  const runDir = fs.realpathSync(fs.mkdtempSync(path.join('/tmp', prefix)));
   process.env.TMPDIR = runDir;
   return {
     runDir,

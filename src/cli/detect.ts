@@ -2,7 +2,6 @@ import { execSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { get } from './api';
-import { inSession } from './credential';
 import { printError } from './output';
 
 /**
@@ -54,7 +53,8 @@ export async function requireProject(explicitPath?: string): Promise<string> {
     if (!fs.existsSync(resolved)) return printError(`No project at ${resolved}`);
     return resolved;
   }
-  if (inSession()) return (await get<{ projectPath: string }>('/api/projects/current')).projectPath;
+  if (process.env['OUIJIT_API_TOKEN'] || process.env['OUIJIT_API_TOKEN_FILE'])
+    return (await get<{ projectPath: string }>('/api/projects/current')).projectPath;
   return (
     resolveGitRoot(process.cwd()) ??
     printError('Could not detect project. Use --project <path> or run from within a git repo.')

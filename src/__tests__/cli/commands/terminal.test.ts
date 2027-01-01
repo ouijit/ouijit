@@ -1,7 +1,6 @@
 import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest';
 import * as path from 'node:path';
 import { Command } from 'commander';
-import { tokenFile } from '../../tokenFile';
 
 import { registerTerminalCommands } from '../../../cli/commands/terminal';
 import { registerSessionCommands } from '../../../cli/commands/session';
@@ -106,7 +105,7 @@ beforeEach(async () => {
   initCliPanels();
   await startHookServer();
   vi.stubEnv('OUIJIT_API_URL', `http://127.0.0.1:${getApiPort()}`);
-  vi.stubEnv('OUIJIT_CREDENTIAL_FILE', tokenFile(issueToken('pty-a', 'host')));
+  vi.stubEnv('OUIJIT_API_TOKEN', issueToken('pty-a', 'host'));
   vi.stubEnv('OUIJIT_SESSION_ID', 'pty-a');
 });
 
@@ -146,7 +145,7 @@ describe('ouijit session', () => {
     await expect(ouijit('session', 'read', 'pty-gone')).rejects.toThrow(/not found/);
 
     // A sandbox reads its own screen; another session's, and typing into any, are the host's.
-    vi.stubEnv('OUIJIT_CREDENTIAL_FILE', tokenFile(issueToken('pty-a', 'sandbox')));
+    vi.stubEnv('OUIJIT_API_TOKEN', issueToken('pty-a', 'sandbox'));
     expect(await ouijit('session', 'read', 'pty-a')).toEqual(expect.objectContaining({ sessionId: 'pty-a' }));
     await expect(ouijit('session', 'read', 'pty-new')).rejects.toThrow(/Forbidden/);
     await expect(ouijit('session', 'paste', 'pty-a', 'hi')).rejects.toThrow(/Forbidden/);

@@ -37,11 +37,11 @@ const inTrash = (name: string) =>
 test('a trashed task’s worktree and a purged conversation’s folder go to the Trash the user’s shell finds', async () => {
   ouid = await startOuid(path.join(root, 'data'), { HOME: home });
   const { connection } = ouid;
-  const api = (await connection.invoke('e2e:api', [])) as { url: string; credentialFile: string };
+  const api = (await connection.invoke('e2e:api', [])) as { url: string; token: string };
   const ouijit = (...args: string[]) =>
     JSON.parse(
       execFileSync(process.execPath, [path.resolve(__dirname, '../../../../dist-cli/ouijit.js'), ...args], {
-        env: { ...process.env, OUIJIT_API_URL: api.url, OUIJIT_CREDENTIAL_FILE: api.credentialFile },
+        env: { ...process.env, OUIJIT_API_URL: api.url, OUIJIT_API_TOKEN: api.token },
         encoding: 'utf8',
       }),
     );

@@ -123,7 +123,6 @@ export interface SandboxSpawnContext {
   apiPort: number;
   /** Folders it may also read, and not write, such as every project for Chat. */
   readPaths?: string[];
-  credentialFile?: string;
   /** Where its profile and launcher are kept: `SandboxSpec.settings`. */
   settings: string;
 }

@@ -22,7 +22,6 @@ import { chromium } from '@playwright/test';
 import koffi from 'koffi';
 import { NAMED_AGENTS } from './agents.mjs';
 import { askForDockIcon } from './dockIcon.mjs';
-import { privateTemp } from './tests/privateTemp.mjs';
 
 askForDockIcon();
 
@@ -34,7 +33,7 @@ const arg = (name) => process.argv.find((a) => a.startsWith(`--${name}=`))?.slic
 const fromZip = arg('from');
 const toZip = arg('to') ?? path.join('out', 'make', 'zip', 'darwin', process.arch, `ouijit-darwin-${process.arch}.zip`);
 
-const root = privateTemp('up-');
+const root = fs.realpathSync(fs.mkdtempSync('/tmp/ouid-up-'));
 const home = path.join(root, 'home');
 const userData = path.join(root, 'd');
 const bin = path.join(root, 'bin');
@@ -115,7 +114,6 @@ function env() {
     USER: os.userInfo().username,
     TMPDIR: os.tmpdir(),
     OUIJIT_E2E: '1',
-    OUIJIT_E2E_RUN_DIR: root,
     OUIJIT_E2E_STUB_AGENTS: '1',
     OUIJIT_E2E_CHAT: path.join(cassettes, 'chat-turn'),
     OUIJIT_TEST_USER_DATA: userData,
@@ -163,13 +161,9 @@ async function launch(label) {
   const [command, ...first] = fs.existsSync(script)
     ? [process.execPath, script]
     : [path.join(home, '.config', 'Ouijit', 'bin', 'ouijit')];
-  // The published version takes only a token, from its environment.
-  const access = api.credentialFile
-    ? { OUIJIT_CREDENTIAL_FILE: api.credentialFile }
-    : { OUIJIT_API_TOKEN: api.token };
   const cli = (...args) => {
     const result = spawnSync(command, [...first, '--project', project, ...args], {
-      env: { ...env(), OUIJIT_API_URL: api.url, ...access },
+      env: { ...env(), OUIJIT_API_URL: api.url, OUIJIT_API_TOKEN: api.token },
       encoding: 'utf8',
       cwd: project,
     });

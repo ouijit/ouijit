@@ -4,7 +4,6 @@ import type { ChatSessionRow } from '../db/repos/chatRepo';
 import { keepImages } from './keptImages';
 import { pendingWrites, persistedInfo } from './sessionStore';
 import type { SandboxSpec } from '../sandbox/types';
-import type { SessionCredential } from '../sessionCredential';
 import type { AgentProcess, DriverSession } from '../agents';
 import {
   applyChatEvent,
@@ -74,7 +73,6 @@ export class HostedSession {
   starting: Promise<void> | null = null;
   stopping: Promise<void> | null = null;
   referenceEnv: Record<string, string> = {};
-  credential: SessionCredential | null = null;
   instructions = '';
   launchMode: string | undefined;
   launchModel: string | undefined;

@@ -5,7 +5,6 @@
 import { spawn } from 'node:child_process';
 import { constants } from 'node:os';
 import type { Command } from 'commander';
-import { SESSION_ONLY_VARIABLES } from '../../sandbox/contract';
 import { post } from '../api';
 
 interface WrappedCommand {
@@ -22,10 +21,9 @@ async function runSandboxed(argv: string[], custom: boolean): Promise<never> {
     cwd: process.cwd(),
     backend: custom ? 'custom' : 'nono',
   });
-  const inherited = Object.entries(process.env).filter(([name]) => !SESSION_ONLY_VARIABLES.has(name));
   const child = spawn(wrapped.file, wrapped.args, {
     cwd: wrapped.cwd,
-    env: { ...Object.fromEntries(inherited), ...wrapped.env },
+    env: { ...process.env, ...wrapped.env },
     stdio: 'inherit',
   });
   // The terminal sends Ctrl-C to the whole foreground group, child included;

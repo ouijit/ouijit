@@ -65,7 +65,7 @@ describe('another machine', () => {
   }, 90_000);
 
   test('the CLI does what Settings → Machines does, installing only when told to, and only from a host terminal', async () => {
-    const api = (await local.connection.invoke('e2e:api', [])) as { url: string; credentialFile: string };
+    const api = (await local.connection.invoke('e2e:api', [])) as { url: string; token: string };
     const ouijit = (...args: (string | Record<string, string>)[]) =>
       execFileSync(
         process.execPath,
@@ -78,7 +78,7 @@ describe('another machine', () => {
           env: {
             ...process.env,
             OUIJIT_API_URL: api.url,
-            OUIJIT_CREDENTIAL_FILE: api.credentialFile,
+            OUIJIT_API_TOKEN: api.token,
             ...args.find((a) => typeof a !== 'string'),
           },
           encoding: 'utf8',
@@ -143,8 +143,8 @@ describe('another machine', () => {
     expect(cli('set', 'desk', '--enabled', 'on')).toMatchObject({ enabled: true });
     expect(() => ouijit('reconnect', 'nowhere')).toThrow(/No machine named nowhere/);
 
-    const sandboxed = (await local.connection.invoke('e2e:credential-for', ['pty-none'])) as string;
-    expect(() => ouijit('remove', 'desk', { OUIJIT_CREDENTIAL_FILE: sandboxed })).toThrow(/Forbidden/);
+    const sandboxed = (await local.connection.invoke('e2e:token-for', ['pty-none'])) as string;
+    expect(() => ouijit('remove', 'desk', { OUIJIT_API_TOKEN: sandboxed })).toThrow(/Forbidden/);
 
     fs.writeFileSync(sshDown, 'cli@locked\n');
     cli('set', 'desk', '--enabled', 'off');

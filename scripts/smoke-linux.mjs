@@ -15,8 +15,8 @@
 import { execFileSync, spawn } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as net from 'node:net';
+import * as os from 'node:os';
 import * as path from 'node:path';
-import { privateTemp } from './tests/privateTemp.mjs';
 
 const ANSWER_TIMEOUT_MS = 90_000;
 const CHAT_CASSETTE = path.join(import.meta.dirname, '..', 'e2e', 'cassettes', 'chat-switching');
@@ -28,7 +28,7 @@ const DEB_APP = '/usr/lib/ouijit/ouijit';
 const build = process.argv.slice(2).find((arg) => !arg.startsWith('--'));
 const update = process.argv.find((arg) => arg.startsWith('--update='))?.slice(9);
 // A socket path has to fit in sun_path, so the user-data directory stays short.
-const root = privateTemp('smoke-');
+const root = fs.realpathSync(fs.mkdtempSync('/tmp/ouijit-linux-smoke-'));
 const userData = path.join(root, 'd');
 const home = path.join(root, 'home');
 const project = path.join(root, 'project');
@@ -108,7 +108,6 @@ function launch(executable) {
     XDG_STATE_HOME: path.join(home, '.local', 'state'),
     OUIJIT_TEST_USER_DATA: userData,
     OUIJIT_E2E: '1',
-    OUIJIT_E2E_RUN_DIR: root,
     OUIJIT_E2E_STUB_AGENTS: '1',
     OUIJIT_E2E_CHAT: CHAT_CASSETTE,
     OUIJIT_RETIRE_IDLE_MS: String(APP_GONE_MS),

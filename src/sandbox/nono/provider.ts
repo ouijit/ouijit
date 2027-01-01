@@ -12,7 +12,6 @@ import {
   ensureAgentProfile,
   ensureHooksGuardProfile,
   ensureOuidGuardProfile,
-  ensureTerminalsGuardProfile,
   ensureUnionProfile,
   missingPacks,
 } from './profile';
@@ -86,9 +85,7 @@ export const nonoProvider: SandboxProvider = {
     const cacheDir = sandboxCacheDir(ctx.projectPath);
     const checkout = git && !ctx.worktreePath ? path.dirname(git.gitDir) : null;
     const seatbelt = process.platform === 'darwin';
-    const guards: string[] = seatbelt
-      ? await Promise.all([ensureOuidGuardProfile(), ensureTerminalsGuardProfile()])
-      : [];
+    const guards = seatbelt ? [await ensureOuidGuardProfile()] : [];
     if (seatbelt && checkout && existsSync(path.join(checkout, '.git', 'hooks')))
       guards.push(await ensureHooksGuardProfile(checkout));
     const agents = await Promise.all(
@@ -109,8 +106,6 @@ export const nonoProvider: SandboxProvider = {
       apiPort: ctx.apiPort,
       wrapperDir: getOuijitDir(),
       cacheDir,
-      credentialFile: ctx.credentialFile,
-      guarded: seatbelt,
       profile: profile.path,
       extends: [...agents, ...guards],
       // nono skips a grant for a missing path but stops on one it may not look at. A guarded one is left to it

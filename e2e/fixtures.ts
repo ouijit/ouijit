@@ -75,7 +75,7 @@ export async function enterProject(appPage: Page, repoPath: string): Promise<voi
 
 interface ApiCredentials {
   url: string;
-  credentialFile: string;
+  token: string;
 }
 
 function apiCredentialsPath(userDataDir: string): string {
@@ -380,7 +380,7 @@ export async function ouidPid(userDataDir: string): Promise<number> {
   throw new Error(`No ouid answers for ${userDataDir}`);
 }
 
-/** The ouijit CLI as the e2e driver, whose credential belongs to no terminal, against the app under `userDataDir`. */
+/** The ouijit CLI as the e2e driver, whose token belongs to no terminal, against the app under `userDataDir`. */
 export function cliFor(userDataDir: string): Cli {
   const cliPath = path.resolve(__dirname, '..', 'dist-cli', 'ouijit.js');
   let credentials: Promise<ApiCredentials> | undefined;
@@ -390,7 +390,7 @@ export function cliFor(userDataDir: string): Cli {
     // The runner may itself be inside an Ouijit terminal, whose session would
     // otherwise answer the markdown and preview commands.
     const { OUIJIT_SESSION_ID: _, ...env } = process.env;
-    // The driver's credential belongs to no terminal, so a command that needs a
+    // The driver's token belongs to no terminal, so a command that needs a
     // project has to name one.
     const projectFlag = project ? '--project "$OUIJIT_E2E_PROJECT" ' : '';
     try {
@@ -403,7 +403,7 @@ export function cliFor(userDataDir: string): Cli {
             ...env,
             ...homeEnv(userDataDir),
             OUIJIT_API_URL: api.url,
-            OUIJIT_CREDENTIAL_FILE: api.credentialFile,
+            OUIJIT_API_TOKEN: api.token,
             OUIJIT_E2E_NODE: process.execPath,
             OUIJIT_E2E_CLI: cliPath,
             OUIJIT_E2E_PROJECT: project ?? '',

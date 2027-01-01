@@ -5,7 +5,6 @@ import * as http from 'node:http';
 import { startHookServer, stopHookServer } from '../hookServer';
 import { getApiPort } from '../apiPort';
 import { issueToken } from '../apiAuth';
-import { credentialText } from '../credentialFile';
 import { onPush } from '../ipc/helpers';
 import { registerSandboxProviders } from '../sandbox';
 import { setCustomSandboxConfig } from '../sandbox/custom/config';
@@ -83,9 +82,7 @@ describe('ouijit sandbox', () => {
       'claude',
       '--dangerously-skip-permissions',
     ]);
-    const credentialFile = wrapped.env.OUIJIT_CREDENTIAL_FILE;
-    expect(fs.readFileSync(credentialFile, 'utf8')).toBe(credentialText(wrapped.token));
-    expect(JSON.stringify([wrapped.file, wrapped.args, wrapped.env])).not.toContain(wrapped.token);
+    expect(fs.readFileSync(wrapped.env.OUIJIT_API_TOKEN_FILE, 'utf8')).toBe(wrapped.token);
     expect(pushed).toHaveBeenLastCalledWith('terminal-sandbox', {
       ptyId: 'pty-1',
       sandboxProvider: 'custom',
@@ -96,7 +93,6 @@ describe('ouijit sandbox', () => {
     expect((await request('GET', '/api/hooks', wrapped.token)).status).toBe(403);
 
     expect((await request('POST', '/api/sandbox/release', host, { token: wrapped.token })).status).toBe(200);
-    expect(fs.existsSync(credentialFile)).toBe(false);
     expect((await request('GET', '/api/tasks/current', wrapped.token)).status).toBe(401);
     expect(pushed).toHaveBeenLastCalledWith('terminal-sandbox', {
       ptyId: 'pty-1',

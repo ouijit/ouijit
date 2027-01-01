@@ -7,7 +7,6 @@ import { execFile, execFileSync, spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { promisify } from 'node:util';
 import { transformSync } from 'esbuild';
-import { tokenFile } from './tokenFile';
 
 import {
   startHookServer,
@@ -900,7 +899,7 @@ describe('ouijit-hook script → hook server integration', () => {
     await runHookScript('status', ['status=thinking'], {
       OUIJIT_API_URL: `http://127.0.0.1:${port}`,
       OUIJIT_SESSION_ID: 'pty-integration-1',
-      OUIJIT_CREDENTIAL_FILE: tokenFile(issueToken('pty-integration-1', 'host')),
+      OUIJIT_API_TOKEN: issueToken('pty-integration-1', 'host'),
       PATH: process.env['PATH'] || '',
     });
 
@@ -912,7 +911,7 @@ describe('ouijit-hook script → hook server integration', () => {
     await runHookScript('status', ['status=ready'], {
       OUIJIT_API_URL: `http://127.0.0.1:${port}`,
       OUIJIT_SESSION_ID: 'pty-integration-2',
-      OUIJIT_CREDENTIAL_FILE: tokenFile(issueToken('pty-integration-2', 'host')),
+      OUIJIT_API_TOKEN: issueToken('pty-integration-2', 'host'),
       PATH: process.env['PATH'] || '',
     });
 
@@ -923,7 +922,7 @@ describe('ouijit-hook script → hook server integration', () => {
   test('script exits silently when OUIJIT_API_URL is unset', async () => {
     await runHookScript('status', ['status=thinking'], {
       OUIJIT_SESSION_ID: 'pty-integration-3',
-      OUIJIT_CREDENTIAL_FILE: tokenFile(issueToken('pty-integration-3', 'host')),
+      OUIJIT_API_TOKEN: issueToken('pty-integration-3', 'host'),
       PATH: process.env['PATH'] || '',
     });
 
@@ -931,7 +930,7 @@ describe('ouijit-hook script → hook server integration', () => {
     expect(mockSend).not.toHaveBeenCalled();
   });
 
-  test('script exits silently when it has no credential', async () => {
+  test('script exits silently when OUIJIT_API_TOKEN is unset', async () => {
     await runHookScript('status', ['status=thinking'], {
       OUIJIT_API_URL: `http://127.0.0.1:${port}`,
       OUIJIT_SESSION_ID: 'pty-integration-notoken',
@@ -946,7 +945,7 @@ describe('ouijit-hook script → hook server integration', () => {
     await runHookScript('status', ['status=thinking'], {
       OUIJIT_API_URL: `http://127.0.0.1:${port}`,
       OUIJIT_SESSION_ID: 'pty with spaces',
-      OUIJIT_CREDENTIAL_FILE: tokenFile('some-token'),
+      OUIJIT_API_TOKEN: 'some-token',
       PATH: process.env['PATH'] || '',
     });
 
@@ -1022,7 +1021,7 @@ describe('wrapper → ouijit-hook → hook server (end-to-end)', () => {
         HOME: tmpHome,
         OUIJIT_API_URL: `http://127.0.0.1:${port}`,
         OUIJIT_SESSION_ID: 'pty-e2e-1',
-        OUIJIT_CREDENTIAL_FILE: tokenFile(issueToken('pty-e2e-1', 'host')),
+        OUIJIT_API_TOKEN: issueToken('pty-e2e-1', 'host'),
       },
     });
 
@@ -1059,7 +1058,7 @@ describe('wrapper → ouijit-hook → hook server (end-to-end)', () => {
         HOME: tmpHome,
         OUIJIT_API_URL: `http://127.0.0.1:${port}`,
         OUIJIT_SESSION_ID: 'pty-e2e-2',
-        OUIJIT_CREDENTIAL_FILE: tokenFile(issueToken('pty-e2e-2', 'host')),
+        OUIJIT_API_TOKEN: issueToken('pty-e2e-2', 'host'),
         OUIJIT_WRAPPER_DIR: binDir,
         OUIJIT_SHELL_INTEGRATION_DIR: integrationDir,
       },
@@ -1092,7 +1091,7 @@ describe('wrapper → ouijit-hook → hook server (end-to-end)', () => {
         ZDOTDIR: path.join(integrationDir, 'zsh'),
         OUIJIT_API_URL: `http://127.0.0.1:${port}`,
         OUIJIT_SESSION_ID: 'pty-e2e-zsh-hook',
-        OUIJIT_CREDENTIAL_FILE: tokenFile(issueToken('pty-e2e-zsh-hook', 'host')),
+        OUIJIT_API_TOKEN: issueToken('pty-e2e-zsh-hook', 'host'),
         OUIJIT_WRAPPER_DIR: binDir,
         OUIJIT_SHELL_INTEGRATION_DIR: integrationDir,
         OUIJIT_ZSH_ZDOTDIR: '',
@@ -1750,7 +1749,7 @@ describe('Antigravity in a terminal', () => {
           PWD: cwd,
           STUB_HELP: '',
           OUIJIT_API_URL: `http://127.0.0.1:${getApiPort()}`,
-          OUIJIT_CREDENTIAL_FILE: tokenFile(token),
+          OUIJIT_API_TOKEN: token,
           OUIJIT_SESSION_ID: 'pty-agy',
         },
       });

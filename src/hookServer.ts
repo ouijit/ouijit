@@ -20,8 +20,7 @@ import { getLogger } from './logger';
 import { handleApiRequest } from './api/router';
 import { authenticateRequest, type AuthContext } from './apiAuth';
 import { getCliCommandPath, getWrapperBinDir, resolveBundledBinary } from './paths';
-import { CREDENTIAL_FILE_VARIABLE, SANDBOX_CONTRACT } from './sandbox/contract';
-import { credentialFileIn, credentialText } from './credentialFile';
+import { SANDBOX_CONTRACT } from './sandbox/contract';
 import { getVendoredNonoPath } from './sandbox/nono/binary';
 import { setApiPort } from './apiPort';
 import { recordHookStatus, type HookStatus } from './hookStatus';
@@ -260,23 +259,16 @@ function buildHookSettings(hookCmd: string): { hooks: Record<string, HookMatcher
 // Safe pattern: alphanumeric, hyphens, dots, underscores
 const SAFE_VALUE = '[a-zA-Z0-9._-]+';
 
-/**
- * Prints the session's Authorization header for curl's `-H @-`: as an argument,
- * any process could read it. It looks where src/cli/credential.ts does, in the same order.
- */
-const PRINT_AUTHORIZATION = [
-  'authorization() {',
-  `  cat "\${${CREDENTIAL_FILE_VARIABLE}:-${credentialFileIn('$OUIJIT_USER_DATA/ouid', '$OUIJIT_SESSION_ID')}}" 2>/dev/null ||`,
-  `    printf "${credentialText('%s').trim()}\\n" "$OUIJIT_API_TOKEN"`,
-  '}',
-];
+/** What follows passes `$token` to curl with `printf`, a builtin: other programs can see curl's arguments. */
+const READ_TOKEN = 'token="${OUIJIT_API_TOKEN:-$(cat "$OUIJIT_API_TOKEN_FILE" 2>/dev/null)}"';
 
 export const HELPER_SCRIPT = [
   '#!/bin/bash',
   '# Ouijit API client for Claude Code hooks',
   '# Usage: ouijit-hook <action> [key=value ...]',
   '[ -z "$OUIJIT_API_URL" ] && exit 0',
-  '[ -z "$OUIJIT_CREDENTIAL_FILE$OUIJIT_API_TOKEN" ] && exit 0',
+  READ_TOKEN,
+  '[ -z "$token" ] && exit 0',
   '',
   '# Validate inputs to prevent malformed JSON',
   `[[ "$OUIJIT_SESSION_ID" =~ ^${SAFE_VALUE}$ ]] || exit 0`,
@@ -291,8 +283,7 @@ export const HELPER_SCRIPT = [
   '  json="$json,\\"$key\\":\\"$val\\""',
   'done',
   '',
-  ...PRINT_AUTHORIZATION,
-  'authorization | curl -sf -o /dev/null -X POST "$OUIJIT_API_URL/hook" \\',
+  'printf "Authorization: Bearer %s" "$token" | curl -sf -o /dev/null -X POST "$OUIJIT_API_URL/hook" \\',
   '  -H "Content-Type: application/json" \\',
   '  -H @- \\',
   '  -d "{$json}" 2>/dev/null &',
@@ -1388,12 +1379,12 @@ export const AGY_WRAPPER = [
   'needs_own_process "$@" && set -- --no-server "$@"',
   '',
   'export OUIJIT_REFERENCE_FILE="${OUIJIT_SANDBOX_REFERENCE_FILE:-$HOME/.config/Ouijit/ouijit-cli-reference.md}"',
-  ...PRINT_AUTHORIZATION,
   'if [ -n "$OUIJIT_API_URL" ]; then',
   '  export OUIJIT_HOOK_BIN="$HOME/.config/Ouijit/bin/ouijit-hook"',
   '  # Not ouijit-hook, which does not wait: agy reads its trusted folders as it starts.',
   '  cwd="${PWD//\\\\/\\\\\\\\}"',
-  '  authorization | curl -sf -o /dev/null --max-time 2 -X POST "$OUIJIT_API_URL/hook" \\',
+  `  ${READ_TOKEN}`,
+  '  printf "Authorization: Bearer %s" "$token" | curl -sf -o /dev/null --max-time 2 -X POST "$OUIJIT_API_URL/hook" \\',
   '    -H @- \\',
   '    -d "{\\"ptyId\\":\\"$OUIJIT_SESSION_ID\\",\\"action\\":\\"trust-antigravity\\",\\"cwd\\":\\"${cwd//\\"/\\\\\\"}\\"}" 2>/dev/null',
   'fi',

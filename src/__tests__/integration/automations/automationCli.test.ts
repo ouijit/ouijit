@@ -20,7 +20,6 @@ import { _resetCacheForTesting, addProject } from '../../../db';
 import { setAutomationsRoot } from '../../../paths';
 import { trashed } from '../../agentGuard';
 import { parseDefinition } from '../../../automations/folder';
-import { tokenFile } from '../../tokenFile';
 
 vi.mock('../../../ptyManager', () => ({
   isPtyActive: () => false,
@@ -69,7 +68,7 @@ async function ouijit(...args: string[]): Promise<any> {
 
 function as(scope: 'host' | 'sandbox'): void {
   revokeAllTokens();
-  vi.stubEnv('OUIJIT_CREDENTIAL_FILE', tokenFile(issueToken(`pty-${scope}`, scope)));
+  vi.stubEnv('OUIJIT_API_TOKEN', issueToken(`pty-${scope}`, scope));
   vi.stubEnv('OUIJIT_SESSION_ID', `pty-${scope}`);
 }
 

@@ -1,5 +1,6 @@
 import { spawn, type ChildProcess } from 'node:child_process';
-import { SessionCredential } from '../sessionCredential';
+import { issueToken, revokeToken } from '../apiAuth';
+import { hostEnv, ouijitSessionEnv, sandboxLaunch } from '../sessionEnv';
 import type { AutomationDefinition } from './definition';
 import { sandboxSpec, startIn } from './service';
 
@@ -24,13 +25,15 @@ export async function runCommand(
   started: (child: ChildProcess) => void,
 ): Promise<CommandResult> {
   const sandbox = await sandboxSpec(def);
-  const credential = SessionCredential.issue(runId, sandbox);
+  const base = await hostEnv(sandbox);
+  const token = issueToken(runId, sandbox ? 'sandbox' : 'host');
   try {
+    const env = { ...base, ...ouijitSessionEnv(runId, token, base), ...extra };
     const cwd = startIn(def);
-    const { launch, cwd: where } = await credential.launch({
-      target: { projectPath: def.project ?? cwd, cwd },
-      program: (env) => ({ file: '/bin/sh', args: ['-c', def.command!], env: { ...env, ...extra } }),
-    });
+    const { launch, cwd: where } = await sandboxLaunch(
+      { file: '/bin/sh', args: ['-c', def.command!], env },
+      { sandbox, projectPath: def.project ?? cwd, cwd },
+    );
     return await new Promise<CommandResult>((resolve, reject) => {
       // Its own process group, so stopping the run ends what the command started too.
       const child = spawn(launch.file, launch.args, {
@@ -53,7 +56,7 @@ export async function runCommand(
       child.on('close', (code, signal) => resolve({ code, signal, stdout, output }));
     });
   } finally {
-    credential.revoke();
+    revokeToken(runId);
   }
 }
 

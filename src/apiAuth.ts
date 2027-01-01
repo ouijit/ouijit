@@ -3,8 +3,10 @@
  *
  * Every PTY (host or sandbox) is issued a random bearer token at spawn
  * time. The token lives in this module's in-memory map for the life of
- * the PTY. SessionCredential hands it over in a file; the hook server and
- * REST router validate `Authorization: Bearer <token>` on every request and attach `{ ptyId, scope }` to the request context.
+ * the PTY. What runs in the PTY reads it from a file, named by
+ * OUIJIT_API_TOKEN_FILE; the hook server and REST router validate
+ * `Authorization: Bearer <token>` on every request and attach
+ * `{ ptyId, scope }` to the request context.
  *
  * Sandbox-scoped tokens can only reach a small allowlist of routes
  * (defined in api/router.ts). Host-scoped tokens can reach everything.
@@ -12,8 +14,11 @@
  * Tokens are revoked when the PTY exits.
  */
 
-import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
 import { getLogger } from './logger';
+import { getUserDataPath, privateDir } from './paths';
 import type { SandboxSpec } from './sandbox/types';
 
 const authLog = getLogger().scope('apiAuth');
@@ -32,6 +37,24 @@ const ptyToToken = new Map<string, string>();
 /** Sandbox-scoped tokens handed to commands run under `ouijit sandbox` in a PTY. */
 const commandTokens = new Map<string, Set<string>>();
 
+const tokenFile = (name: string) => path.join(getUserDataPath(), 'ouid', 'tokens', name);
+const nameOf = (token: string) => createHash('sha256').update(token).digest('hex');
+
+/**
+ * Puts a token in a file, as a session's by its id or a command's. On macOS a
+ * sandboxed process can read any other's environment and arguments, but no
+ * sandbox may read ouid's folder, except for a file it was granted.
+ */
+export function writeTokenFile(token: string, name = nameOf(token)): string {
+  const file = tokenFile(name);
+  privateDir(path.dirname(file));
+  // In place: on Linux a running sandbox's grant is on the file, not its path.
+  fs.writeFileSync(file, token, { mode: 0o600 });
+  return file;
+}
+
+const dropTokenFile = (name: string) => fs.rmSync(tokenFile(name), { force: true });
+
 export function issueToken(ptyId: string, scope: ApiScope): string {
   const existing = ptyToToken.get(ptyId);
   if (existing) {
@@ -48,7 +71,10 @@ export function issueToken(ptyId: string, scope: ApiScope): string {
   return token;
 }
 
-/** Register a token issued before ouid restarted, for a session still running. */
+/**
+ * Register a caller-supplied token instead of a random one. Only used by
+ * capture mode so an external driver can authenticate without spawning a PTY.
+ */
 export function registerStaticToken(token: string, ptyId: string, scope: ApiScope): void {
   if (ptyToToken.has(ptyId)) {
     const existing = ptyToToken.get(ptyId)!;
@@ -72,6 +98,7 @@ export function issueCommandToken(ptyId: string, sandbox?: SandboxSpec): string 
 export function revokeCommandToken(ptyId: string, token: string): boolean {
   if (!commandTokens.get(ptyId)?.delete(token)) return false;
   tokens.delete(token);
+  dropTokenFile(nameOf(token));
   return true;
 }
 
@@ -80,8 +107,9 @@ export function revokeToken(ptyId: string): void {
   if (token) {
     tokens.delete(token);
     ptyToToken.delete(ptyId);
+    dropTokenFile(ptyId);
   }
-  for (const commandToken of commandTokens.get(ptyId) ?? []) tokens.delete(commandToken);
+  for (const commandToken of commandTokens.get(ptyId) ?? []) revokeCommandToken(ptyId, commandToken);
   commandTokens.delete(ptyId);
 }
 

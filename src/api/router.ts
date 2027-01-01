@@ -2792,7 +2792,7 @@ async function handleAsync(req: IncomingMessage, res: ServerResponse): Promise<v
 
   // Capture-only routes: gated on OUIJIT_CAPTURE_MODE at runtime so they
   // simply don't exist in production builds. Auth is already required
-  // (the driver reads the credential issued to `capture-driver`).
+  // (driver uses OUIJIT_CAPTURE_TOKEN registered via registerStaticToken).
   if (isCaptureMode() && method === 'POST' && segments[0] === 'capture') {
     let body: Record<string, unknown> = {};
     try {

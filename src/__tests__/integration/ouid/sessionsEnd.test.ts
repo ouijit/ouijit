@@ -2,7 +2,6 @@ import Database from 'better-sqlite3';
 import { execFileSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { authorizationIn } from '../../../credentialFile';
 import { afterAll, expect, test, vi } from 'vitest';
 import { inScope, type EndedScope, type SessionsEnded } from '../../../endedScope';
 import { connectOuid } from '../../../ouid/secret';
@@ -32,8 +31,8 @@ afterAll(async () => {
 
 const invoke = <T>(channel: string, ...args: unknown[]) => ouid.connection.invoke(channel, args) as Promise<T>;
 
-/** Asked for once per ouid: each answer ends the access before it. */
-let access: Promise<{ url: string; credentialFile: string }>;
+/** Asked for once per ouid: each answer ends the token before it. */
+let access: Promise<{ url: string; token: string }>;
 
 async function start(): Promise<void> {
   ouid = await startOuid(userData, env);
@@ -41,13 +40,10 @@ async function start(): Promise<void> {
 }
 
 async function api<T = unknown>(method: string, route: string, body?: unknown): Promise<T> {
-  const { url, credentialFile } = await access;
+  const { url, token } = await access;
   const response = await fetch(`${url}/api/${route}`, {
     method,
-    headers: {
-      Authorization: authorizationIn(fs.readFileSync(credentialFile, 'utf8')),
-      'Content-Type': 'application/json',
-    },
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
     ...(body !== undefined && { body: JSON.stringify(body) }),
   });
   const answer = (await response.json()) as { data: T };
@@ -293,7 +289,7 @@ test('whatever takes a task, a project or a session away, nothing it ran is left
   const moves: unknown[] = [];
   windows[1].connection.onPush((channel, args) => channel === 'cli:task-completed' && moves.push(args[0]));
   const { url } = await access;
-  const patch = `curl -s -X PATCH -H @"$OUIJIT_CREDENTIAL_FILE" -H 'Content-Type: application/json' -d '{"status":"done","hookMode":"run"}' '${url}/api/${taskRoute(boxed, '/status')}'`;
+  const patch = `curl -s -X PATCH -H "Authorization: Bearer $(cat "$OUIJIT_API_TOKEN_FILE")" -H 'Content-Type: application/json' -d '{"status":"done","hookMode":"run"}' '${url}/api/${taskRoute(boxed, '/status')}'`;
   const at = { projectPath: repo, cwd: boxed.worktree, worktreePath: boxed.worktree, taskId: boxed.task };
   const printed = output(ouid.connection, 'pty-boxed-asker');
   expect(

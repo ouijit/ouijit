@@ -1,5 +1,6 @@
+import { issueCommandToken, revokeCommandToken, writeTokenFile } from '../apiAuth';
+import { getApiPort } from '../apiPort';
 import { typedPush } from '../ipc/helpers';
-import { CommandCredential } from '../sessionCredential';
 import { getSessionSpawnContext } from '../sessions';
 import { getSandboxProvider } from './registry';
 import { resolveSandbox } from './resolve';
@@ -13,7 +14,8 @@ export interface WrappedCommand extends SandboxLaunch {
 
 /**
  * Wraps one command from a host terminal or chat in a sandbox, with the grants that
- * terminal's task would get. The caller runs the result.
+ * terminal's task would get. The caller runs the result and must not pass it
+ * the terminal's own token: that one is host-scoped.
  */
 export async function wrapCommand(
   ptyId: string,
@@ -23,23 +25,27 @@ export async function wrapCommand(
 ): Promise<WrappedCommand> {
   const context = getSessionSpawnContext(ptyId);
   if (!context) throw new Error('This terminal is not one Ouijit is running');
-  if (!getSandboxProvider(backend)) throw new Error(`No sandbox called ${backend}`);
+  const provider = getSandboxProvider(backend);
+  if (!provider) throw new Error(`No sandbox called ${backend}`);
   const sandbox = (await resolveSandbox({ projectPath: context.projectPath, placement: backend }))!;
   const [file, ...args] = argv;
 
-  const { projectPath, taskId, worktreePath } = context;
-  const credential = new CommandCredential(ptyId, sandbox);
-  try {
-    const wrapped = await credential.launch({ file, args }, { projectPath, taskId, worktreePath, cwd });
-    typedPush('terminal-sandbox', { ptyId, sandboxProvider: backend });
-    return { ...wrapped.launch, cwd: wrapped.cwd, token: credential.token };
-  } catch (error) {
-    CommandCredential.revoke(ptyId, credential.token);
-    throw error;
-  }
+  const spawn = {
+    projectPath: context.projectPath,
+    taskId: context.taskId,
+    worktreePath: context.worktreePath,
+    settings: sandbox.settings,
+    apiPort: getApiPort(),
+  };
+  const prepared = await provider.prepare({ ...spawn, cwd });
+  const token = issueCommandToken(ptyId, sandbox);
+  const env = { ...prepared.env, OUIJIT_API_TOKEN_FILE: writeTokenFile(token) };
+  const wrapped = await provider.wrapLaunch({ file, args, env }, { ...spawn, cwd: prepared.cwd });
+  typedPush('terminal-sandbox', { ptyId, sandboxProvider: backend });
+  return { ...wrapped, cwd: prepared.cwd, token };
 }
 
 export function releaseCommand(ptyId: string, token: string): void {
-  if (!CommandCredential.revoke(ptyId, token)) return;
+  if (!revokeCommandToken(ptyId, token)) return;
   typedPush('terminal-sandbox', { ptyId, sandboxProvider: getSessionSpawnContext(ptyId)?.sandbox?.provider });
 }

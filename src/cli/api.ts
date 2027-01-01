@@ -5,8 +5,8 @@
  * Electron app. Uses only Node built-ins — no native dependencies.
  */
 
+import * as fs from 'node:fs';
 import * as http from 'node:http';
-import { readAuthorization } from './credential';
 
 class ApiError extends Error {
   constructor(
@@ -27,20 +27,24 @@ function getBaseUrl(): string {
   return url;
 }
 
-function getAuthorization(): string {
-  try {
-    const authorization = readAuthorization();
-    if (authorization) return authorization;
-    console.error('ouijit: no credential for this session — run from an Ouijit terminal');
-  } catch (error) {
-    console.error(`ouijit: ${(error as Error).message}`);
+function getApiToken(): string {
+  const { OUIJIT_API_TOKEN: token, OUIJIT_API_TOKEN_FILE: file } = process.env;
+  if (token) return token;
+  if (!file) {
+    console.error('ouijit: OUIJIT_API_TOKEN_FILE not set — run from an Ouijit terminal');
+    process.exit(1);
   }
-  process.exit(1);
+  try {
+    return fs.readFileSync(file, 'utf8');
+  } catch {
+    console.error(`ouijit: cannot read ${file} — a sandbox has to allow reading the file $OUIJIT_API_TOKEN_FILE names`);
+    process.exit(1);
+  }
 }
 
 function request<T>(method: string, path: string, body?: Record<string, unknown>): Promise<T> {
   const base = getBaseUrl();
-  const authorization = getAuthorization();
+  const token = getApiToken();
   const url = new URL(path, base);
 
   const payload = body ? JSON.stringify(body) : undefined;
@@ -50,7 +54,7 @@ function request<T>(method: string, path: string, body?: Record<string, unknown>
     port: url.port,
     path: url.pathname + url.search,
     headers: {
-      Authorization: authorization,
+      Authorization: `Bearer ${token}`,
       ...(payload ? { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload) } : {}),
     },
   };

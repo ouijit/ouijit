@@ -39,7 +39,6 @@ vi.mock('../sandbox/nono/profile', () => ({
   ensureHooksGuardProfile: (checkout: string) => ensureHooksGuardProfile(checkout),
   ensureAgentProfile: (_nono: string, id: string) => Promise.resolve(`ouijit-${id}`),
   ensureOuidGuardProfile: () => Promise.resolve('ouijit-ouid-guard-test'),
-  ensureTerminalsGuardProfile: () => Promise.resolve('ouijit-terminals-guard'),
 }));
 vi.mock('../paths', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../paths')>()),
@@ -192,16 +191,12 @@ describe('nonoProvider', () => {
         '0',
       ]);
       const guards = (args: string[]) => args.filter((_, i) => args[i - 1] === '--extends');
-      expect(guards(project.args)).toEqual([
-        'ouijit-ouid-guard-test',
-        'ouijit-terminals-guard',
-        'ouijit-hooks-guard-test',
-      ]);
+      expect(guards(project.args)).toEqual(['ouijit-ouid-guard-test', 'ouijit-hooks-guard-test']);
 
       ensureHooksGuardProfile.mockClear();
       const task = await nonoProvider.wrapLaunch(launch, ctx);
       expect(ensureHooksGuardProfile).not.toHaveBeenCalled();
-      expect(guards(task.args)).toEqual(['ouijit-ouid-guard-test', 'ouijit-terminals-guard']);
+      expect(guards(task.args)).toEqual(['ouijit-ouid-guard-test']);
     },
   );
 

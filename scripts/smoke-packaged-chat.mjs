@@ -19,7 +19,6 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { askForDockIcon } from './dockIcon.mjs';
-import { privateTemp } from './tests/privateTemp.mjs';
 
 askForDockIcon();
 
@@ -79,7 +78,7 @@ function check(ok, what) {
 }
 
 const binary = packagedBinary();
-const userData = privateTemp('smoke-');
+const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-smoke-'));
 console.log(`# ${path.relative(root, binary)}, user data in ${userData}`);
 
 let app = null;

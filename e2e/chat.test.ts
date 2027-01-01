@@ -184,16 +184,16 @@ function sampleFrames(page: Page, id: string) {
 }
 
 async function asChat(app: ElectronApplication, id: string, repo: string, args: string[]): Promise<unknown> {
-  const { url, file } = await app.evaluate(async (_electron, ptyId) => {
-    const api = (globalThis as { __ouijitE2EApi?: { url: string; credentialFor: (id: string) => Promise<string> } })
+  const { url, token } = await app.evaluate(async (_electron, ptyId) => {
+    const api = (globalThis as { __ouijitE2EApi?: { url: string; tokenFor: (id: string) => Promise<string> } })
       .__ouijitE2EApi!;
-    return { url: api.url, file: await api.credentialFor(ptyId) };
+    return { url: api.url, token: await api.tokenFor(ptyId) };
   }, id);
   const { stdout } = await execFileAsync(
     process.execPath,
     [path.resolve(__dirname, '..', 'dist-cli', 'ouijit.js'), '--project', repo, ...args],
     {
-      env: { ...process.env, OUIJIT_API_URL: url, OUIJIT_CREDENTIAL_FILE: file, OUIJIT_SESSION_ID: id },
+      env: { ...process.env, OUIJIT_API_URL: url, OUIJIT_API_TOKEN: token, OUIJIT_SESSION_ID: id },
     },
   );
   return JSON.parse(stdout);
