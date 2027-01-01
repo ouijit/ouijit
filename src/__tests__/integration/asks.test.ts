@@ -3,6 +3,8 @@ import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import * as os from 'node:os';
 import { Command } from 'commander';
+import { authorizationIn } from '../../credentialFile';
+import { tokenFile } from '../tokenFile';
 
 import { registerAskCommands } from '../../cli/commands/ask';
 import { startHookServer, stopHookServer } from '../../hookServer';
@@ -49,13 +51,13 @@ async function until<T>(read: () => T | undefined | null | false, what: string):
   }
 }
 
-/** An ask read back over the API as `token`'s terminal, for while another command is still running. */
+/** An ask read back over the API as the terminal `file` is the credential of, for while another command is still running. */
 async function readBack(
   id: string,
-  token = process.env['OUIJIT_API_TOKEN'],
+  file = process.env['OUIJIT_CREDENTIAL_FILE']!,
 ): Promise<{ status: number; data: unknown }> {
   const res = await fetch(`http://127.0.0.1:${getApiPort()}/api/ask/${id}`, {
-    headers: { authorization: `Bearer ${token}` },
+    headers: { authorization: authorizationIn(await fs.readFile(file, 'utf8')) },
   });
   return { status: res.status, data: ((await res.json()) as { data?: unknown }).data };
 }
@@ -90,7 +92,7 @@ beforeAll(async () => {
   if (!spawned.success) throw new Error(spawned.error);
   ptyId = spawned.ptyId!;
   vi.stubEnv('OUIJIT_API_URL', `http://127.0.0.1:${getApiPort()}`);
-  vi.stubEnv('OUIJIT_API_TOKEN', issueToken(ptyId, 'host'));
+  vi.stubEnv('OUIJIT_CREDENTIAL_FILE', tokenFile(issueToken(ptyId, 'host')));
   vi.stubEnv('OUIJIT_SESSION_ID', ptyId);
 });
 
@@ -164,7 +166,7 @@ describe("a terminal's ask", () => {
     expect(await ouijit('ask', 'get', serving.id)).toMatchObject({ status: 'exited', exitCode: 0, stopped: true });
 
     // Only whoever asked reads it back.
-    expect((await readBack(pushing.id, issueToken('pty_stranger', 'host'))).status).toBe(404);
+    expect((await readBack(pushing.id, tokenFile(issueToken('pty_stranger', 'host')))).status).toBe(404);
 
     const tagging = (await ouijit('ask', 'run', '--', 'git', 'tag', 'v2')) as { id: string };
     const deploying = ouijit('ask', 'run', '--wait', '--', 'make', 'deploy');

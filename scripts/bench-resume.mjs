@@ -32,6 +32,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { parseArgs } from 'node:util';
 import { MAIN, holdBuild, launchableElectron } from '../e2e/launchable.cjs';
+import { privateTemp } from './tests/privateTemp.mjs';
 
 const { values: opts } = parseArgs({
   options: {
@@ -54,7 +55,7 @@ const taskCount = Number(opts.tasks ?? (chatCount ? 0 : 90));
 const timeoutMs = Number(opts.timeout) * 1000;
 const repoRoot = path.resolve(import.meta.dirname, '..');
 
-const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-bench-resume-')));
+const root = privateTemp('bench-');
 const home = path.join(root, 'home');
 const userData = path.join(root, 'userdata');
 const repoPath = path.join(root, 'bench-project');
@@ -144,6 +145,7 @@ const env = {
   ZDOTDIR: home,
   OUIJIT_TEST_USER_DATA: userData,
   OUIJIT_E2E: '1',
+  OUIJIT_E2E_RUN_DIR: root,
   OUIJIT_E2E_OWNER: String(process.pid),
   OUIJIT_OUID_NODE: process.execPath,
   OUIJIT_E2E_STUB_AGENTS: '1',
@@ -152,6 +154,7 @@ if (chatCount) env.OUIJIT_E2E_CHAT = idleAgentCassettes();
 delete env.OUIJIT_SESSION_ID;
 delete env.OUIJIT_API_URL;
 delete env.OUIJIT_API_TOKEN;
+delete env.OUIJIT_CREDENTIAL_FILE;
 
 /**
  * Every agent start answers Claude Code's handshake and nothing more, its

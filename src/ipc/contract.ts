@@ -646,9 +646,9 @@ export interface IpcInvokeContract {
   'ouid:restart': { args: []; return: void };
   /** Resolves once no chat has a turn running, then ouid exits without being started again. */
   'ouid:stop-for-update': { args: []; return: void };
-  'e2e:api': { args: []; return: { url: string; token: string } };
-  /** A sandboxed command's token in that terminal, or with `host`, the token a host chat or terminal is given. */
-  'e2e:token-for': { args: [ptyId: string, host?: boolean]; return: string };
+  'e2e:api': { args: []; return: { url: string; credentialFile: string } };
+  /** The credential file of a sandboxed command in that terminal, or with `host`, of a host chat or terminal. */
+  'e2e:credential-for': { args: [ptyId: string, host?: boolean]; return: string };
   'ouid:shutdown': { args: []; return: void };
   /** Where this machine's paths live, so another machine's ouid can tell them in what it relays. */
   'ouid:roots': { args: []; return: string[] };

@@ -21,9 +21,11 @@ async function runSandboxed(argv: string[], custom: boolean): Promise<never> {
     cwd: process.cwd(),
     backend: custom ? 'custom' : 'nono',
   });
+  // The terminal's own: the command has a credential of its own, and may not say what the terminal resumes.
+  const { OUIJIT_API_TOKEN: _token, OSC7577_TOKEN: _resume, ...env } = process.env;
   const child = spawn(wrapped.file, wrapped.args, {
     cwd: wrapped.cwd,
-    env: { ...process.env, ...wrapped.env },
+    env: { ...env, ...wrapped.env },
     stdio: 'inherit',
   });
   // The terminal sends Ctrl-C to the whole foreground group, child included;

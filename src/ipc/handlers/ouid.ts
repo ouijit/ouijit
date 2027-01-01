@@ -6,7 +6,7 @@ import { getApiPort } from '../../apiPort';
 import { forwardedCaller, runApi } from '../../api/router';
 import { answerRelay } from '../../ouid/linearRelay';
 import { adoptLegacyCredential, legacyCredentials } from '../../linear/credentials';
-import { issueCommandToken, issueToken } from '../../apiAuth';
+import { CommandCredential, SessionCredential } from '../../sessionCredential';
 import { onPtyExit } from '../../ptyManager';
 import { cardStates, forgetCard, setCardState } from '../../ouid/cards';
 import {
@@ -90,9 +90,11 @@ export function registerOuidHandlers(): void {
   if (process.env.OUIJIT_E2E === '1') {
     typedHandle('e2e:api', () => ({
       url: `http://127.0.0.1:${getApiPort()}`,
-      token: issueToken('e2e-driver', 'host'),
+      credentialFile: SessionCredential.issue('e2e-driver').file,
     }));
-    typedHandle('e2e:token-for', (ptyId, host) => (host ? issueToken(ptyId, 'host') : issueCommandToken(ptyId)));
+    typedHandle('e2e:credential-for', (ptyId, host) =>
+      host ? SessionCredential.issue(ptyId).file : new CommandCredential(ptyId).file,
+    );
     typedHandle('ouid:shutdown', () => {
       void shutdownOuid();
     });

@@ -141,6 +141,10 @@ while (d := s.recv(65536)): sys.stdout.buffer.write(d); sys.stdout.buffer.flush(
     Ouijit also grants a per-project package cache and keeps its status port reachable, so agent status reports
     back even when the network is blocked. All of this is derived from the task at spawn time.
   </p>
+  <p>
+    On macOS, a sandboxed agent can read the environment and command lines of your other programs. Don't export
+    secrets in shells or apps that run alongside one.
+  </p>
   <h3>The profile</h3>
   <p>
     Everything else is a nono profile file. Each project gets its own, at
@@ -198,18 +202,17 @@ while (d := s.recv(65536)): sys.stdout.buffer.write(d); sys.stdout.buffer.flush(
     Custom launcher</strong> or with <code>ouijit settings sandbox set --launcher</code>.
   </p>
   <p>
-    Don't start the launcher by hand from a task terminal. That terminal's <code>OUIJIT_API_TOKEN</code> has
-    host access and would go into the sandbox with the launcher. An agent inside could then rewrite hooks and
+    Don't start the launcher by hand from a task terminal. That terminal's <code>OUIJIT_CREDENTIAL_FILE</code>
+    names a file with host access, which the launcher would let the sandbox read. An agent inside could then rewrite hooks and
     this setting so the next spawn runs on the host. Configure the launcher here, or use <code>ouijit sandbox
-    --custom -- &lt;command&gt;</code>, which gives the command a sandbox-scoped token of its own.
+    --custom -- &lt;command&gt;</code>, which gives the command a sandbox-scoped file of its own.
   </p>
 
   <h3>What Ouijit passes</h3>
   <p>
     Ouijit runs <code>&lt;launcher&gt; [args] -- &lt;shell&gt; [shell args]</code> with the working directory set
-    to the task worktree and the full terminal environment: <code>OUIJIT_API_URL</code> and a
-    <strong>sandbox-scoped</strong> <code>OUIJIT_API_TOKEN</code>, <code>OUIJIT_SESSION_ID</code>,
-    <code>OUIJIT_WRAPPER_DIR</code>,
+    to the task worktree and the full terminal environment: <code>OUIJIT_API_URL</code>,
+    <code>OUIJIT_CREDENTIAL_FILE</code>, <code>OUIJIT_SESSION_ID</code>, <code>OUIJIT_WRAPPER_DIR</code>,
     <code>OUIJIT_SHELL_INTEGRATION_DIR</code>,
     and the shell integration's <code>ZDOTDIR</code>. The launcher's argv is exactly the configured command,
     split on whitespace with shell-style quoting. Nothing is expanded except a leading <code>~/</code> on the
@@ -227,6 +230,7 @@ while (d := s.recv(65536)): sys.stdout.buffer.write(d); sys.stdout.buffer.flush(
       <tr><td><code>OUIJIT_SANDBOX_GIT_DIR</code></td><td>The repository's <code>.git</code>, read-only. Unset for a folder that is not a repository.</td></tr>
       <tr><td><code>OUIJIT_SANDBOX_GIT_WRITABLE_DIRS</code></td><td>Colon-separated directories under it to make writable: <code>objects</code>, and the task's entry under <code>worktrees</code>.</td></tr>
       <tr><td><code>OUIJIT_SANDBOX_GIT_WRITABLE_FILES</code></td><td>Colon-separated files under it to make writable: the task branch's ref, its <code>.lock</code>, its reflog, and <code>packed-refs.lock</code>. Empty outside a task.</td></tr>
+      <tr><td><code>OUIJIT_CREDENTIAL_FILE</code></td><td>The session's own <strong>sandbox-scoped</strong> credential, read-only. It is inside the <code>ouid</code> folder, which stays unreadable otherwise.</td></tr>
       <tr><td><code>OUIJIT_SANDBOX_HOOK_PORT</code></td><td>The localhost port that must stay reachable for agent status to report back.</td></tr>
       <tr><td><code>OUIJIT_SANDBOX_CACHE_DIR</code></td><td>A per-project package-manager cache outside any worktree, read+write. Shared by every task of the project.</td></tr>
       <tr><td><code>OUIJIT_SANDBOX_WRAPPER_DIR</code></td><td>The agent shims and the CLI reference, read-only. Its <code>bin/</code> is first on <code>PATH</code>.</td></tr>
@@ -238,7 +242,7 @@ while (d := s.recv(65536)): sys.stdout.buffer.write(d); sys.stdout.buffer.flush(
   <ul>
     <li>Exec the argv after <code>--</code> with the inherited environment intact: at least <code>PATH</code>, <code>ZDOTDIR</code>, every <code>OUIJIT_*</code> variable, <code>TERM</code>, <code>HOME</code>, <code>SHELL</code>, and the locale. Shell integration, the status dot, and the <code>ouijit</code> and agent shims are all carried by the environment. A launcher that scrubs it starts a bare shell.</li>
     <li>Own the boundary. Ouijit adds no <code>--allow</code> or <code>--read</code> flags.</li>
-    <li>Keep the <code>ouid</code> folder in Ouijit's data folder unreadable: <code>~/Library/Application Support/ouijit/ouid</code> on macOS, <code>~/.config/ouijit/ouid</code> on Linux. It holds the key to Ouijit's background server, which runs commands outside any sandbox.</li>
+    <li>Keep the <code>ouid</code> folder in Ouijit's data folder unreadable: <code>~/Library/Application Support/ouijit/ouid</code> on macOS, <code>~/.config/ouijit/ouid</code> on Linux. It holds the key to Ouijit's background server, which runs commands outside any sandbox, and every other session's credential. Allow the one file <code>OUIJIT_CREDENTIAL_FILE</code> names, never its folder.</li>
     <li>{SANDBOX_CONTRACT} That is all the <code>ouijit</code> command needs to work inside.</li>
     <li>Exit non-zero to refuse. Whatever the launcher wrote to stderr appears in the terminal, the exit line prints
     red, and Ouijit raises a "sandbox failed to start" notice. Ouijit never falls back to an unsandboxed

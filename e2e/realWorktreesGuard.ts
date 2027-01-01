@@ -40,7 +40,7 @@ export default function globalSetup(): () => Promise<void> {
     releaseBuild();
     throw error;
   }
-  const holders = guardRun('ouijit-e2e-run-');
+  const holders = guardRun('e2e-');
   const runDir = holders.runDir;
   process.env.OUIJIT_E2E_RUN_DIR = runDir;
   makeTemplateRepo(runDir);

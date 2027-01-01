@@ -1,7 +1,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { getOuidDir } from '../paths';
-import type { ApiScope } from '../apiAuth';
+import type { KeptCredential } from '../sessionCredential';
 import type { PtyId, PtySpawnOptions } from '../types';
 import type { SandboxSpec } from '../sandbox/types';
 
@@ -10,7 +10,7 @@ import type { SandboxSpec } from '../sandbox/types';
  * reattach to its holder, and one after a reboot can start it again in the
  * same place and the same sandbox.
  */
-export interface TerminalRecord {
+export interface TerminalRecord extends KeptCredential {
   ptyId: PtyId;
   /** As the terminal was asked for, less its sandbox placement: `sandbox` is what that resolved to. */
   options: Omit<PtySpawnOptions, 'sandbox' | 'ptyId'>;
@@ -20,8 +20,6 @@ export interface TerminalRecord {
   holderSocket: string;
   /** Absent for a holder started before they asked for one. */
   holderToken?: string;
-  token: string;
-  scope: ApiScope;
   /** The secret a program in this terminal signs its OSC 7577 resume reports with. */
   resumeToken: string;
   cols: number;

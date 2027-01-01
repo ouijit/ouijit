@@ -8,6 +8,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { askForDockIcon } from './dockIcon.mjs';
+import { privateTemp } from './tests/privateTemp.mjs';
 
 askForDockIcon();
 
@@ -20,7 +21,7 @@ const QUIT_TIMEOUT_MS = 20_000;
 const TERMINAL_COMMAND = `ouijit task current | grep -q '"taskNumber"' && echo ouijit-smoke-$((6*7))`;
 const TERMINAL_OUTPUT = 'ouijit-smoke-42';
 
-const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-smoke-')));
+const root = privateTemp('smoke-');
 const dirs = {
   home: path.join(root, 'home'),
   userData: path.join(root, 'user-data'),
@@ -136,6 +137,7 @@ function launch(executable) {
     XDG_CACHE_HOME: path.join(dirs.home, '.cache'),
     OUIJIT_TEST_USER_DATA: dirs.userData,
     OUIJIT_E2E: '1',
+    OUIJIT_E2E_RUN_DIR: root,
   };
   // Chromium keeps its cookie key in the OS keyring, which a fresh HOME has
   // none of: macOS then blocks quitting on SecItemAdd. On Linux, unprivileged
@@ -162,7 +164,7 @@ function makeCli(api) {
     try {
       const stdout = execFileSync(command, args, {
         cwd: root,
-        env: { ...cleanEnv(), OUIJIT_API_URL: api.url, OUIJIT_API_TOKEN: api.token },
+        env: { ...cleanEnv(), OUIJIT_API_URL: api.url, OUIJIT_CREDENTIAL_FILE: api.credentialFile },
         encoding: 'utf8',
         stdio: ['ignore', 'pipe', 'pipe'],
         // until() cannot interrupt a synchronous call, and the CLI waits on

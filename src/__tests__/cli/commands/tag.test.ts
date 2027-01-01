@@ -1,5 +1,6 @@
 import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest';
 import { Command } from 'commander';
+import { tokenFile } from '../../tokenFile';
 
 import { registerTagCommands } from '../../../cli/commands/tag';
 import { startHookServer, stopHookServer } from '../../../hookServer';
@@ -81,7 +82,7 @@ beforeEach(async () => {
   initCliPanels();
   await startHookServer();
   vi.stubEnv('OUIJIT_API_URL', `http://127.0.0.1:${getApiPort()}`);
-  vi.stubEnv('OUIJIT_API_TOKEN', issueToken('pty-a', 'host'));
+  vi.stubEnv('OUIJIT_CREDENTIAL_FILE', tokenFile(issueToken('pty-a', 'host')));
   vi.stubEnv('OUIJIT_SESSION_ID', 'pty-a');
 });
 

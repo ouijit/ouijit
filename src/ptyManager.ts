@@ -235,8 +235,9 @@ export async function spawnPty(
   const wrapper = getSandboxProvider(sandbox?.provider);
   const ptyId = options.ptyId ?? generateId('pty');
   const releaseCalls = holdCallsFrom(ptyId);
-  const credential = SessionCredential.issue(ptyId, sandbox);
+  let credential: SessionCredential | undefined;
   try {
+    credential = SessionCredential.issue(ptyId, sandbox);
     const shell = getDefaultShell();
     const resumeToken = randomBytes(16).toString('hex');
     const referenceEnv = await sandboxReferenceEnv(wrapper && sandbox);
@@ -313,8 +314,7 @@ export async function spawnPty(
       command: expandedCommand,
       holderSocket,
       holderToken: heldBy,
-      token: credential.token,
-      scope: credential.scope,
+      ...credential.kept,
       resumeToken,
       cols,
       rows,
@@ -340,7 +340,7 @@ export async function spawnPty(
 
     return { success: true, ptyId };
   } catch (error) {
-    credential.revoke();
+    credential?.revoke();
     ptyLog.error('spawn failed', { ptyId, error: error instanceof Error ? error.message : String(error) });
     return {
       success: false,
@@ -447,7 +447,8 @@ export async function reattachPtys(): Promise<TerminalRecord[]> {
     if (activePtys.has(record.ptyId)) continue;
     try {
       const { link, welcome, tail } = await attachHolder(record.holderSocket, record.holderToken ?? '');
-      const credential = SessionCredential.restore(record.ptyId, record.token, record.scope, record.sandbox);
+      const credential = SessionCredential.restore(record.ptyId, record, record.sandbox);
+      if (credential.kept.token !== record.token) saveRecord(Object.assign(record, credential.kept));
       const managed = manage(record, credential, link, welcome, { watchLaunch: false });
       const replay = managed.decoder.write(tail);
       trackAltScreen(managed, replay);

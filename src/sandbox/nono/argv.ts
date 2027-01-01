@@ -6,6 +6,10 @@ import type { SandboxGitGrants } from '../gitDir';
 export interface NonoArgvContext {
   /** Folders granted read-only, beyond the task's own. */
   readPaths?: string[];
+  /** The session's own credential. */
+  credentialFile?: string;
+  /** Whether the launch denies the folder that file is in. */
+  guarded?: boolean;
   /** The task worktree — granted read+write. */
   worktreePath: string;
   /** The project's repository; none for a plain folder. */
@@ -67,6 +71,10 @@ export function buildNonoLaunch(nonoPath: string, launch: SandboxLaunch, ctx: No
   for (const dir of ctx.readPaths ?? []) args.push('--read', dir);
 
   args.push('--read', ctx.wrapperDir);
+  if (ctx.credentialFile) {
+    args.push('--read-file', ctx.credentialFile);
+    if (ctx.guarded) args.push('--bypass-protection', ctx.credentialFile);
+  }
   // nono resolves the file to run before it applies the sandbox, then refuses
   // one the profile cannot read, such as an agent binary in a folder of its own.
   if (path.isAbsolute(launch.file)) args.push('--read-file', launch.file);

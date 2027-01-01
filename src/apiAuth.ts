@@ -3,9 +3,8 @@
  *
  * Every PTY (host or sandbox) is issued a random bearer token at spawn
  * time. The token lives in this module's in-memory map for the life of
- * the PTY. Callers inject it as OUIJIT_API_TOKEN into the PTY env; the
- * hook server and REST router validate `Authorization: Bearer <token>`
- * on every request and attach `{ ptyId, scope }` to the request context.
+ * the PTY. SessionCredential hands it over in a file; the hook server and
+ * REST router validate `Authorization: Bearer <token>` on every request and attach `{ ptyId, scope }` to the request context.
  *
  * Sandbox-scoped tokens can only reach a small allowlist of routes
  * (defined in api/router.ts). Host-scoped tokens can reach everything.
@@ -49,10 +48,7 @@ export function issueToken(ptyId: string, scope: ApiScope): string {
   return token;
 }
 
-/**
- * Register a caller-supplied token instead of a random one. Only used by
- * capture mode so an external driver can authenticate without spawning a PTY.
- */
+/** Register a token issued before ouid restarted, for a session still running. */
 export function registerStaticToken(token: string, ptyId: string, scope: ApiScope): void {
   if (ptyToToken.has(ptyId)) {
     const existing = ptyToToken.get(ptyId)!;

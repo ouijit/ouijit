@@ -143,8 +143,7 @@ test('what a new terminal asks of Ouijit while ouid is too busy to have attached
   installShellIntegration(getShellIntegrationDir());
 
   const [status, task, answered] = ['status', 'task', 'answered'].map((name) => path.join(tmp, name));
-  const call = (request: string, to: string) =>
-    `curl -sv -H "Authorization: Bearer $OUIJIT_API_TOKEN" ${request} >${to} 2>${to}.sent`;
+  const call = (request: string, to: string) => `curl -sv -H @"$OUIJIT_CREDENTIAL_FILE" ${request} >${to} 2>${to}.sent`;
   const command = [
     call(`-d '{"action":"status","ptyId":"pty-early","status":"thinking"}' "$OUIJIT_API_URL/hook"`, status),
     call('"$OUIJIT_API_URL/api/tasks/current"', task),

@@ -32,9 +32,10 @@ import { purgeTrash } from '../trash';
 import { cancelAllClones } from '../services/cloneRegistry';
 import { abortLensRuns } from '../lens/runRegistry';
 import { chatHost } from '../chat/host';
-import { getCaptureToken, isCaptureMode } from '../capture/captureMode';
+import { isCaptureMode } from '../capture/captureMode';
 import { seedCaptureAutomations, seedCaptureFixture } from '../capture/fixture';
-import { registerStaticToken } from '../apiAuth';
+import { SessionCredential } from '../sessionCredential';
+import { loadRecords } from './terminalRecords';
 import { useRecordedAgents as replayRecordedAgents } from '../chat/e2eAgent';
 import { setGlobalSetting } from '../db';
 import { detachAllPtys, endAllPtys } from '../ptyManager';
@@ -205,8 +206,6 @@ export async function runOuid(options: OuidOptions): Promise<void> {
   if (!isCaptureMode()) await importAll(db, new ProjectRepo(db), new TaskRepo(db), new HookRepo(db));
   step('import');
   if (isCaptureMode()) {
-    const token = getCaptureToken();
-    if (token) registerStaticToken(token, 'capture-driver', 'host');
     const projectPath = process.env.OUIJIT_CAPTURE_PROJECT_PATH;
     const projectName = process.env.OUIJIT_CAPTURE_PROJECT_NAME;
     if (projectPath && projectName) {
@@ -222,6 +221,8 @@ export async function runOuid(options: OuidOptions): Promise<void> {
       await replayRecordedAgents(process.env.OUIJIT_E2E_CHAT, process.env.OUIJIT_E2E_CHAT_RECORD === '1');
   }
 
+  SessionCredential.sweep(new Set(loadRecords().map((record) => record.ptyId)));
+  if (isCaptureMode()) SessionCredential.issue('capture-driver');
   await registerIpcHandlers(previousApiPort());
   step('handlers');
   rememberApiPort(getApiPort());

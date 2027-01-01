@@ -259,12 +259,23 @@ function buildHookSettings(hookCmd: string): { hooks: Record<string, HookMatcher
 // Safe pattern: alphanumeric, hyphens, dots, underscores
 const SAFE_VALUE = '[a-zA-Z0-9._-]+';
 
+/**
+ * Prints the session's Authorization header for curl's `-H @-`: as an argument,
+ * any process could read it. It looks where src/cli/credential.ts does, in the same order.
+ */
+const PRINT_AUTHORIZATION = [
+  'authorization() {',
+  '  cat "${OUIJIT_CREDENTIAL_FILE:-$OUIJIT_USER_DATA/ouid/sessions/$OUIJIT_SESSION_ID/credential}" 2>/dev/null ||',
+  '    printf "Authorization: Bearer %s\\n" "$OUIJIT_API_TOKEN"',
+  '}',
+];
+
 export const HELPER_SCRIPT = [
   '#!/bin/bash',
   '# Ouijit API client for Claude Code hooks',
   '# Usage: ouijit-hook <action> [key=value ...]',
   '[ -z "$OUIJIT_API_URL" ] && exit 0',
-  '[ -z "$OUIJIT_API_TOKEN" ] && exit 0',
+  '[ -z "$OUIJIT_CREDENTIAL_FILE$OUIJIT_API_TOKEN" ] && exit 0',
   '',
   '# Validate inputs to prevent malformed JSON',
   `[[ "$OUIJIT_SESSION_ID" =~ ^${SAFE_VALUE}$ ]] || exit 0`,
@@ -279,9 +290,10 @@ export const HELPER_SCRIPT = [
   '  json="$json,\\"$key\\":\\"$val\\""',
   'done',
   '',
-  'curl -sf -o /dev/null -X POST "$OUIJIT_API_URL/hook" \\',
+  ...PRINT_AUTHORIZATION,
+  'authorization | curl -sf -o /dev/null -X POST "$OUIJIT_API_URL/hook" \\',
   '  -H "Content-Type: application/json" \\',
-  '  -H "Authorization: Bearer $OUIJIT_API_TOKEN" \\',
+  '  -H @- \\',
   '  -d "{$json}" 2>/dev/null &',
   '',
 ].join('\n');
@@ -1375,12 +1387,13 @@ export const AGY_WRAPPER = [
   'needs_own_process "$@" && set -- --no-server "$@"',
   '',
   'export OUIJIT_REFERENCE_FILE="${OUIJIT_SANDBOX_REFERENCE_FILE:-$HOME/.config/Ouijit/ouijit-cli-reference.md}"',
+  ...PRINT_AUTHORIZATION,
   'if [ -n "$OUIJIT_API_URL" ]; then',
   '  export OUIJIT_HOOK_BIN="$HOME/.config/Ouijit/bin/ouijit-hook"',
   '  # Not ouijit-hook, which does not wait: agy reads its trusted folders as it starts.',
   '  cwd="${PWD//\\\\/\\\\\\\\}"',
-  '  curl -sf -o /dev/null --max-time 2 -X POST "$OUIJIT_API_URL/hook" \\',
-  '    -H "Authorization: Bearer $OUIJIT_API_TOKEN" \\',
+  '  authorization | curl -sf -o /dev/null --max-time 2 -X POST "$OUIJIT_API_URL/hook" \\',
+  '    -H @- \\',
   '    -d "{\\"ptyId\\":\\"$OUIJIT_SESSION_ID\\",\\"action\\":\\"trust-antigravity\\",\\"cwd\\":\\"${cwd//\\"/\\\\\\"}\\"}" 2>/dev/null',
   'fi',
   'exec "$REAL_BIN" "$@"',

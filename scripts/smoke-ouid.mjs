@@ -28,6 +28,7 @@ import * as path from 'node:path';
 import { build as esbuild } from 'esbuild';
 import koffi from 'koffi';
 import { askForDockIcon } from './dockIcon.mjs';
+import { privateTemp } from './tests/privateTemp.mjs';
 
 const STAY_UP_MS = 1000 * Number(process.argv.find((arg) => arg.startsWith('--seconds='))?.slice(10) ?? 35);
 const ANSWER_TIMEOUT_MS = 30_000;
@@ -46,7 +47,7 @@ const updateZip = process.argv.find((arg) => arg.startsWith('--update='))?.slice
 if (updateZip) askForDockIcon();
 
 // A socket path has to fit in sun_path, so the user-data directory stays short.
-const root = fs.realpathSync(fs.mkdtempSync('/tmp/ouid-smoke-'));
+const root = privateTemp('smoke-');
 const userData = path.join(root, 'd');
 const home = path.join(root, 'home');
 const mount = path.join(root, 'mount');
@@ -227,7 +228,7 @@ async function installAndStart(code, build) {
         USER: os.userInfo().username,
         TMPDIR: os.tmpdir(),
         // Chats whose agents replay a recording, live across the update.
-        ...(updateZip && { OUIJIT_E2E: '1', OUIJIT_E2E_STUB_AGENTS: '1', OUIJIT_E2E_CHAT: CHAT_CASSETTE }),
+        ...(updateZip && { OUIJIT_E2E: '1', OUIJIT_E2E_RUN_DIR: root, OUIJIT_E2E_STUB_AGENTS: '1', OUIJIT_E2E_CHAT: CHAT_CASSETTE }),
       },
     },
     path.join(userData, 'ouid', 'launchd', `${job}.plist`),
@@ -411,6 +412,7 @@ async function runUpdatedApp(installed, chats, pin) {
       USER: os.userInfo().username,
       TMPDIR: os.tmpdir(),
       OUIJIT_E2E: '1',
+      OUIJIT_E2E_RUN_DIR: root,
       OUIJIT_E2E_STUB_AGENTS: '1',
       OUIJIT_E2E_CHAT: CHAT_CASSETTE,
       OUIJIT_TEST_USER_DATA: userData,

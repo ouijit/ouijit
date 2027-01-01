@@ -1,6 +1,5 @@
-import { revokeCommandToken } from '../apiAuth';
 import { typedPush } from '../ipc/helpers';
-import { SessionCredential } from '../sessionCredential';
+import { CommandCredential } from '../sessionCredential';
 import { getSessionSpawnContext } from '../sessions';
 import { getSandboxProvider } from './registry';
 import { resolveSandbox } from './resolve';
@@ -14,8 +13,7 @@ export interface WrappedCommand extends SandboxLaunch {
 
 /**
  * Wraps one command from a host terminal or chat in a sandbox, with the grants that
- * terminal's task would get. The caller runs the result and must not pass it
- * the terminal's own token: that one is host-scoped.
+ * terminal's task would get. The caller runs the result.
  */
 export async function wrapCommand(
   ptyId: string,
@@ -30,18 +28,18 @@ export async function wrapCommand(
   const [file, ...args] = argv;
 
   const { projectPath, taskId, worktreePath } = context;
-  const credential = SessionCredential.issueForCommand(ptyId, sandbox);
+  const credential = new CommandCredential(ptyId, sandbox);
   try {
-    const wrapped = await credential.wrap({ file, args }, { projectPath, taskId, worktreePath, cwd });
+    const wrapped = await credential.launch({ file, args }, { projectPath, taskId, worktreePath, cwd });
     typedPush('terminal-sandbox', { ptyId, sandboxProvider: backend });
     return { ...wrapped.launch, cwd: wrapped.cwd, token: credential.token };
   } catch (error) {
-    credential.revoke();
+    CommandCredential.revoke(ptyId, credential.token);
     throw error;
   }
 }
 
 export function releaseCommand(ptyId: string, token: string): void {
-  if (!revokeCommandToken(ptyId, token)) return;
+  if (!CommandCredential.revoke(ptyId, token)) return;
   typedPush('terminal-sandbox', { ptyId, sandboxProvider: getSessionSpawnContext(ptyId)?.sandbox?.provider });
 }

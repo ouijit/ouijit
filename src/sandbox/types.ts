@@ -123,6 +123,8 @@ export interface SandboxSpawnContext {
   apiPort: number;
   /** Folders it may also read, and not write, such as every project for Chat. */
   readPaths?: string[];
+  /** What its session calls Ouijit with: the one file of Ouijit's own data it has to read. */
+  credentialFile?: string;
   /** Where its profile and launcher are kept: `SandboxSpec.settings`. */
   settings: string;
 }

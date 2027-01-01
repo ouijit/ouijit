@@ -60,11 +60,11 @@ describe('another machine', () => {
     expect(sessions).toContainEqual(expect.objectContaining({ ptyId: spawned.ptyId, projectPath: remoteRepo }));
 
     // The CLI here lists the terminal there, and works on the machine's own tasks.
-    const api = (await connection.invoke('e2e:api', [])) as { url: string; token: string };
+    const api = (await connection.invoke('e2e:api', [])) as { url: string; credentialFile: string };
     const cli = (...args: string[]) =>
       JSON.parse(
         execFileSync(process.execPath, [path.resolve(__dirname, '../../../../dist-cli/ouijit.js'), ...args], {
-          env: { ...process.env, OUIJIT_API_URL: api.url, OUIJIT_API_TOKEN: api.token },
+          env: { ...process.env, OUIJIT_API_URL: api.url, OUIJIT_CREDENTIAL_FILE: api.credentialFile },
           encoding: 'utf8',
         }),
       ) as unknown;

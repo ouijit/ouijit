@@ -55,8 +55,8 @@ describe('another machine', () => {
     expect(await projects()).toContain(opened);
 
     // The CLI does both by the machine's name or a path there; the project is made by the server on the machine.
-    const api = (await connection.invoke('e2e:api', [])) as { url: string; token: string };
-    const cli = (...args: string[]) => JSON.parse(ouijit(api.token, ...args)) as unknown;
+    const api = (await connection.invoke('e2e:api', [])) as { url: string; credentialFile: string };
+    const cli = (...args: string[]) => JSON.parse(ouijit(api.credentialFile, ...args)) as unknown;
     expect(cli('project', 'create', 'From The CLI', '--machine', 'devbox')).toEqual({
       success: true,
       projectPath: `${folder}/From The CLI`,

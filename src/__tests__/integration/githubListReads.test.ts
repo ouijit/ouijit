@@ -4,6 +4,7 @@ import * as path from 'node:path';
 import * as os from 'node:os';
 import { execSync } from 'node:child_process';
 import { Command } from 'commander';
+import { tokenFile } from '../tokenFile';
 
 import { registerPrCommands } from '../../cli/commands/pr';
 import { registerIssueCommands } from '../../cli/commands/issue';
@@ -171,7 +172,7 @@ beforeEach(async () => {
   });
   await startHookServer();
   vi.stubEnv('OUIJIT_API_URL', `http://127.0.0.1:${getApiPort()}`);
-  vi.stubEnv('OUIJIT_API_TOKEN', issueToken('pty-agent', 'sandbox'));
+  vi.stubEnv('OUIJIT_CREDENTIAL_FILE', tokenFile(issueToken('pty-agent', 'sandbox')));
   vi.stubEnv('OUIJIT_SESSION_ID', 'pty-agent');
 });
 

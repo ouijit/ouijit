@@ -4,6 +4,7 @@ import * as path from 'node:path';
 import * as os from 'node:os';
 import { execSync } from 'node:child_process';
 import { Command } from 'commander';
+import { tokenFile } from '../tokenFile';
 
 import { registerTerminalCommands } from '../../cli/commands/terminal';
 import { registerSessionCommands } from '../../cli/commands/session';
@@ -89,7 +90,7 @@ async function ouijit(...args: string[]): Promise<unknown> {
 
 function as(ptyId: string, scope: 'host' | 'sandbox'): string {
   const token = issueToken(ptyId, scope);
-  vi.stubEnv('OUIJIT_API_TOKEN', token);
+  vi.stubEnv('OUIJIT_CREDENTIAL_FILE', tokenFile(token));
   vi.stubEnv('OUIJIT_SESSION_ID', ptyId);
   return token;
 }
@@ -394,7 +395,7 @@ describe('what an agent can see and do from the CLI', () => {
       });
 
       process.chdir(elsewhere);
-      vi.stubEnv('OUIJIT_API_TOKEN', '');
+      vi.stubEnv('OUIJIT_CREDENTIAL_FILE', '');
       expect(await ouijit('link', 'pr', '12')).toEqual({ url: 'ouijit://elsewhere/pulls/12' });
     } finally {
       process.chdir(home);

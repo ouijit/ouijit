@@ -214,9 +214,9 @@ export async function until<T>(read: () => Promise<T>, ok: (value: T) => boolean
   }
 }
 
-export function ouijit(token: string, ...args: string[]): string {
+export function ouijit(credentialFile: string, ...args: string[]): string {
   return execFileSync(process.execPath, [path.resolve(__dirname, '../../../../dist-cli/ouijit.js'), ...args], {
-    env: { ...process.env, OUIJIT_API_URL: apiUrl, OUIJIT_API_TOKEN: token },
+    env: { ...process.env, OUIJIT_API_URL: apiUrl, OUIJIT_CREDENTIAL_FILE: credentialFile },
     encoding: 'utf8',
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -227,7 +227,7 @@ let standinChat: Promise<ChatWithStandin> | null = null;
 interface ChatWithStandin {
   there: string;
   chatId: string;
-  cli: (token: string, ...args: string[]) => unknown;
+  cli: (credentialFile: string, ...args: string[]) => unknown;
   /** As Chat, on the host. */
   chat: (...args: string[]) => Promise<unknown>;
   told: (needle: string) => Promise<unknown>;
@@ -255,14 +255,14 @@ export function chatWithStandin(): Promise<ChatWithStandin> {
     const chatId = ((await connection.invoke('homeChat:start', [])) as ChatSnapshot).info.id;
     const transcript = () => connection.invoke('chat:snapshot', [chatId]) as Promise<ChatSnapshot>;
     await until(transcript, (snapshot) => snapshot.info.status === 'idle', 'Chat never started');
-    const cli = (token: string, ...args: string[]) => JSON.parse(ouijit(token, ...args)) as unknown;
+    const cli = (credentialFile: string, ...args: string[]) => JSON.parse(ouijit(credentialFile, ...args)) as unknown;
     return {
       there,
       chatId,
       cli,
-      // Issued for each call: Chat's own token goes when it stops, and comes back new when it starts.
+      // Issued for each call: Chat's own access goes when it stops, and comes back new when it starts.
       chat: async (...args: string[]) =>
-        cli((await connection.invoke('e2e:token-for', [chatId, true])) as string, ...args),
+        cli((await connection.invoke('e2e:credential-for', [chatId, true])) as string, ...args),
       told: (needle: string) =>
         until(
           transcript,

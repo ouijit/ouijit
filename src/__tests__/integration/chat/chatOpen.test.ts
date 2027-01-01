@@ -28,6 +28,7 @@ import type { ActiveSession } from '../../../ptyManager';
 import type { CliTerminalOp, CliTerminalResponse } from '../../../types';
 import { loadCassette, loadCassettes, replayingSpawn } from './cassette';
 import { writeFakeExecutable } from '../../fakeExecutable';
+import { tokenFile } from '../../tokenFile';
 
 const { sessions, dataDir } = vi.hoisted(() => ({
   sessions: [] as ActiveSession[],
@@ -185,7 +186,7 @@ afterAll(async () => {
 
 describe('ouijit chat open', () => {
   test('opens a new chat on a started task with its first message, Chat follows it, and only the host may', async () => {
-    vi.stubEnv('OUIJIT_API_TOKEN', issueToken(chat, 'host'));
+    vi.stubEnv('OUIJIT_CREDENTIAL_FILE', tokenFile(issueToken(chat, 'host')));
 
     // Only a task already under way has a worktree to open it in.
     await expect(ouijit('chat', 'open', '--task', '1')).rejects.toThrow(
@@ -226,13 +227,13 @@ describe('ouijit chat open', () => {
 
     // From a sandbox at View it is the host's, as opening a terminal is.
     await setGlobalSetting(sandboxCliAccessSettingKey(homeChatDir()), 'read');
-    vi.stubEnv('OUIJIT_API_TOKEN', issueToken(chat, 'sandbox'));
+    vi.stubEnv('OUIJIT_CREDENTIAL_FILE', tokenFile(issueToken(chat, 'sandbox')));
     await expect(ouijit('chat', 'open', '--task', '2')).rejects.toThrow(/Forbidden/);
     expect(opened).toHaveLength(1);
   });
 
   test('opens a chat on the project with its first message, which Chat follows and reads as any chat', async () => {
-    vi.stubEnv('OUIJIT_API_TOKEN', issueToken(chat, 'host'));
+    vi.stubEnv('OUIJIT_CREDENTIAL_FILE', tokenFile(issueToken(chat, 'host')));
     await expect(ouijit('chat', 'open', '--from', 'pty-earlier')).rejects.toThrow(/needs --task/);
 
     const result = await ouijit('chat', 'open', '--prompt', 'plan the billing work', '--agent', 'codex');
@@ -253,7 +254,7 @@ describe('ouijit chat open', () => {
 
     // From a sandbox below Whole board it is the host's, as a task's chat is.
     await setGlobalSetting(sandboxCliAccessSettingKey(homeChatDir()), 'read');
-    vi.stubEnv('OUIJIT_API_TOKEN', issueToken(chat, 'sandbox'));
+    vi.stubEnv('OUIJIT_CREDENTIAL_FILE', tokenFile(issueToken(chat, 'sandbox')));
     const before = opened.length;
     await expect(ouijit('chat', 'open', '--prompt', 'again')).rejects.toThrow(/Forbidden/);
     expect(opened).toHaveLength(before);
@@ -261,7 +262,7 @@ describe('ouijit chat open', () => {
   });
 
   test('opens a chat that carries on another chat of the task, trimmed to its most recent part, as an ended one says to', async () => {
-    vi.stubEnv('OUIJIT_API_TOKEN', issueToken(chat, 'host'));
+    vi.stubEnv('OUIJIT_CREDENTIAL_FILE', tokenFile(issueToken(chat, 'host')));
     await createTask(repo, 3, 'Other work', {
       status: 'in_progress',
       branch: 'T-3',
@@ -345,7 +346,7 @@ describe('ouijit chat open', () => {
   });
 
   test('refuses a model its agent lacks, naming those it has, before the chat is sent anything', async () => {
-    vi.stubEnv('OUIJIT_API_TOKEN', issueToken(chat, 'host'));
+    vi.stubEnv('OUIJIT_CREDENTIAL_FILE', tokenFile(issueToken(chat, 'host')));
     await expect(ouijit('chat', 'open', '--model', 'gpt-0', '--prompt', 'plan it')).rejects.toThrow(
       /^No model called gpt-0 for Claude Code\. Choose one of: .*\bsonnet\b/,
     );
@@ -355,7 +356,7 @@ describe('ouijit chat open', () => {
   });
 
   test('on a task whose chat has nothing sent to it yet, sends it the prompt rather than opening a second, until that chat is under way or another agent is asked for', async () => {
-    vi.stubEnv('OUIJIT_API_TOKEN', issueToken(chat, 'host'));
+    vi.stubEnv('OUIJIT_CREDENTIAL_FILE', tokenFile(issueToken(chat, 'host')));
     await createTask(repo, 4, 'Watchers', {
       status: 'in_progress',
       branch: 'T-4',

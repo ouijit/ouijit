@@ -17,6 +17,7 @@ import { invoke, onPush } from '../../ipc/helpers';
 import { answerSquare, type SquareRequest } from '../../ouid/iconRelay';
 import { squareProjectIcon } from '../../projectIconImage';
 import type { Project, ProjectIconResult } from '../../types';
+import { tokenFile } from '../tokenFile';
 
 const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 
@@ -138,7 +139,7 @@ beforeEach(async () => {
   registerProjectHandlers();
   await startHookServer();
   vi.stubEnv('OUIJIT_API_URL', `http://127.0.0.1:${getApiPort()}`);
-  vi.stubEnv('OUIJIT_API_TOKEN', issueToken('pty-host', 'host'));
+  vi.stubEnv('OUIJIT_CREDENTIAL_FILE', tokenFile(issueToken('pty-host', 'host')));
 });
 
 afterEach(async () => {
@@ -229,7 +230,7 @@ describe("a project's image", () => {
 
   test('is not changed from a sandbox that can only view the board', async () => {
     await setGlobalSetting(sandboxCliAccessSettingKey(alpha), 'read');
-    vi.stubEnv('OUIJIT_API_TOKEN', issueToken('pty-sbx', 'sandbox'));
+    vi.stubEnv('OUIJIT_CREDENTIAL_FILE', tokenFile(issueToken('pty-sbx', 'sandbox')));
     const logo = path.join(tmpDir, 'logo.png');
     await fs.writeFile(logo, png(64, 64, 'x'.repeat(100_000)));
     await expect(ouijit('--project', alpha, 'project', 'icon', 'set', logo)).rejects.toThrow('Forbidden');

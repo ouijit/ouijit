@@ -106,6 +106,8 @@ export const nonoProvider: SandboxProvider = {
       apiPort: ctx.apiPort,
       wrapperDir: getOuijitDir(),
       cacheDir,
+      credentialFile: ctx.credentialFile,
+      guarded: seatbelt,
       profile: profile.path,
       extends: [...agents, ...guards],
       // nono skips a grant for a missing path but stops on one it may not look at. A guarded one is left to it

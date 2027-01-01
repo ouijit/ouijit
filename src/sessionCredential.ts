@@ -1,3 +1,6 @@
+import { createHash } from 'node:crypto';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
 import {
   issueCommandToken,
   issueToken,
@@ -6,69 +9,127 @@ import {
   revokeToken,
   type ApiScope,
 } from './apiAuth';
+import { credentialFileIn, credentialText, sessionsDirIn } from './credentialFile';
+import { getOuidDir } from './paths';
 import { hostEnv, ouijitSessionEnv, sandboxLaunch, type SandboxTarget } from './sessionEnv';
+import { CREDENTIAL_FILE_VARIABLE } from './sandbox/contract';
 import { isActiveSandbox, type SandboxLaunch, type SandboxSpec } from './sandbox/types';
 
 export interface SessionLaunch {
-  target: Omit<SandboxTarget, 'sandbox'>;
+  target: Omit<SandboxTarget, 'sandbox' | 'credentialFile'>;
   /** What the session has besides the user's environment; Ouijit's own variables win over it. */
   env?: (base: Record<string, string>) => Record<string, string> | Promise<Record<string, string>>;
   /** What runs, given the environment it starts from. */
   program: (env: Record<string, string>) => SandboxLaunch | Promise<SandboxLaunch>;
 }
 
+/** What is kept of a session that outlives ouid, to give its access back. */
+export interface KeptCredential {
+  token: string;
+  scope: ApiScope;
+  /** Absent for a session started when the token was in its environment. */
+  tokenInFile?: boolean;
+}
+
 /**
  * A session's access to Ouijit, from issue to revoke. Every process that may
  * call Ouijit is launched through the one it belongs to, so how the access is
  * handed over is decided here alone.
+ *
+ * It is a file, and a session is told only where: on macOS any process of the
+ * user's, a sandboxed one included, can read another's environment and
+ * arguments, and no sandbox can stop it. The file is in ouid's folder, which
+ * no sandbox may read but for the one file that is its own.
  */
 export class SessionCredential {
   private constructor(
     private readonly id: string,
-    readonly token: string,
-    readonly scope: ApiScope,
+    readonly kept: KeptCredential,
     private readonly sandbox: SandboxSpec | null,
-    private readonly take: () => boolean,
-  ) {}
+    readonly file: string,
+  ) {
+    if (!/^[\w-][\w.-]*$/.test(id)) throw new Error(`Bad session id: ${id}`);
+    if (kept.tokenInFile) writePrivate(file, credentialText(kept.token));
+  }
 
   static issue(id: string, sandbox?: SandboxSpec | null): SessionCredential {
     const scope = isActiveSandbox(sandbox?.provider) ? 'sandbox' : 'host';
-    return SessionCredential.of(id, issueToken(id, scope), scope, sandbox);
+    const kept = {
+      token: issueToken(id, scope),
+      scope,
+      tokenInFile: true,
+    } as const;
+    return new SessionCredential(id, kept, sandbox ?? null, credentialFileIn(getOuidDir(), id));
   }
 
-  /** The one a session still running was given before ouid restarted. */
-  static restore(id: string, token: string, scope: ApiScope, sandbox?: SandboxSpec | null): SessionCredential {
-    registerStaticToken(token, id, scope);
-    return SessionCredential.of(id, token, scope, sandbox);
+  /**
+   * The one a session still running has had since before ouid restarted. A host
+   * session whose token is in its environment gets a new one in a file, which
+   * `ouijit` finds by the session's id. A sandboxed one could not read a file it
+   * was not granted at launch, so its token stands until it ends.
+   */
+  static restore(id: string, kept: KeptCredential, sandbox?: SandboxSpec | null): SessionCredential {
+    if (!kept.tokenInFile && kept.scope === 'host') return SessionCredential.issue(id);
+    registerStaticToken(kept.token, id, kept.scope);
+    return new SessionCredential(id, kept, sandbox ?? null, credentialFileIn(getOuidDir(), id));
   }
 
-  /** For one sandboxed command run inside the session `id`; it dies with that session at the latest. */
-  static issueForCommand(id: string, sandbox: SandboxSpec): SessionCredential {
-    const token = issueCommandToken(id, sandbox);
-    return new SessionCredential(id, token, 'sandbox', sandbox, () => revokeCommandToken(id, token));
-  }
-
-  private static of(id: string, token: string, scope: ApiScope, sandbox?: SandboxSpec | null): SessionCredential {
-    return new SessionCredential(id, token, scope, sandbox ?? null, () => {
-      revokeToken(id);
-      return true;
-    });
+  /** Lets go of what sessions that ended without ouid left behind. Call before any is started. */
+  static sweep(running: Set<string>): void {
+    const dir = sessionsDirIn(getOuidDir());
+    const left = fs.existsSync(dir) ? fs.readdirSync(dir) : [];
+    for (const id of left) if (!running.has(id)) fs.rmSync(path.join(dir, id), { recursive: true, force: true });
   }
 
   async launch({ target, env, program }: SessionLaunch): Promise<{ launch: SandboxLaunch; cwd: string }> {
     const base = await hostEnv(this.sandbox);
     const own = { ...base, ...(await env?.(base)) };
-    const launch = await program({ ...own, ...ouijitSessionEnv(this.id, this.token, own) });
-    return sandboxLaunch(launch, { ...target, sandbox: this.sandbox });
+    const launch = await program({ ...own, ...ouijitSessionEnv(this.id, this.file, own) });
+    return sandboxLaunch(launch, { ...target, sandbox: this.sandbox, credentialFile: this.file });
   }
 
-  /** `launch` for a command its caller starts from an environment it already has: only what to add to that. */
-  wrap(command: Omit<SandboxLaunch, 'env'>, target: Omit<SandboxTarget, 'sandbox'>) {
-    return sandboxLaunch({ ...command, env: { OUIJIT_API_TOKEN: this.token } }, { ...target, sandbox: this.sandbox });
+  revoke(): void {
+    revokeToken(this.id);
+    fs.rmSync(path.dirname(this.file), { recursive: true, force: true });
+  }
+}
+
+/** The access of one sandboxed command run inside a session, which it does not outlive. */
+export class CommandCredential {
+  readonly token: string;
+  readonly file: string;
+
+  constructor(
+    sessionId: string,
+    private readonly sandbox?: SandboxSpec,
+  ) {
+    this.token = issueCommandToken(sessionId, sandbox);
+    this.file = commandFile(sessionId, this.token);
+    writePrivate(this.file, credentialText(this.token));
   }
 
-  /** False if it was already taken back. */
-  revoke(): boolean {
-    return this.take();
+  /** Its launch, with only what to add to the environment its caller starts it from. */
+  launch(command: Omit<SandboxLaunch, 'env'>, target: SessionLaunch['target']) {
+    return sandboxLaunch(
+      { ...command, env: { [CREDENTIAL_FILE_VARIABLE]: this.file } },
+      { ...target, sandbox: this.sandbox ?? null, credentialFile: this.file },
+    );
   }
+
+  /** False if it is not one of the session's, or went with it already. */
+  static revoke(sessionId: string, token: string): boolean {
+    if (!revokeCommandToken(sessionId, token)) return false;
+    fs.rmSync(commandFile(sessionId, token), { force: true });
+    return true;
+  }
+}
+
+function commandFile(sessionId: string, token: string): string {
+  const name = createHash('sha256').update(token).digest('hex').slice(0, 16);
+  return path.join(path.dirname(credentialFileIn(getOuidDir(), sessionId)), `command-${name}`);
+}
+
+function writePrivate(file: string, text: string): void {
+  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+  fs.writeFileSync(file, text, { mode: 0o600 });
 }
